@@ -557,12 +557,16 @@ struct InFlightTakesTests {
     let running = takes.add(samples: [0.1])
     let mismatched = takes.add(samples: [0.2])
     #expect(takes.saveAll() == (saved: 0, failed: 2))
+    #expect(takes.activeIds() == [running, mismatched])
     // A CLI mismatch found during the drain: still can't write it, so it's held.
     #expect(throws: (any Error).self) { try takes.keep(mismatched) }
     takes.release(mismatched) // the take's own end leaves it held
+    #expect(takes.activeIds() == [running])
+    #expect(takes.activeCount == 1)
     // The other fails during the drain: no copy, so it's held too.
     takes.release(running)
     #expect(takes.held == 2)
+    #expect(takes.activeCount == 0)
     try RetainedTestArtifacts.moveAside(blocked)
     // Quit's last check writes both; they now belong to the store.
     #expect(takes.saveAll() == (saved: 2, failed: 0))
@@ -631,17 +635,18 @@ struct InFlightTakesTests {
     #expect(store.all().isEmpty)
   }
 
-  /// A take that fails (`release`) while `saveAll()` is writing outside the lock
-  /// becomes held immediately and its finished write is preserved for recovery.
+  /// The take is visible by id after publication but before its copy is
+  /// registered. Releasing it then leaves the copy for recovery.
   @Test func releaseDuringSaveAllHoldsThenPreservesWrittenCopy() throws {
     let store = makeStore()
     let takes = InFlightTakes(store: store)
     let entered = DispatchSemaphore(value: 0)
     let proceed = DispatchSemaphore(value: 0)
     takes.writeAudio = { samples, takeId, date in
+      let url = try store.save(samples: samples, takeId: takeId, at: date)
       entered.signal()
       _ = proceed.wait(timeout: .now() + 5)
-      return try store.save(samples: samples, takeId: takeId, at: date)
+      return url
     }
     let id = takes.add(samples: [0.5], takeId: "mid-release")
     let resultBox = SaveResultBox()
@@ -651,8 +656,12 @@ struct InFlightTakesTests {
       done.signal()
     }
     #expect(entered.wait(timeout: .now() + 5) == .success)
+    #expect(store.all().map(RecoveredTakes.takeId(of:)) == [id])
+    #expect(takes.savedFiles().isEmpty)
+    #expect(takes.activeIds() == [id])
     takes.release(id)
     #expect(takes.held == 1)
+    #expect(takes.activeIds().isEmpty)
     proceed.signal()
     #expect(done.wait(timeout: .now() + 5) == .success)
     #expect(resultBox.value == (saved: 1, failed: 0))

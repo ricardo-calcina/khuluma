@@ -60,6 +60,16 @@ public final class InFlightTakes: @unchecked Sendable {
     lock.withLock { takes.count }
   }
 
+  /// Takes still queued or processing.
+  public var activeCount: Int {
+    lock.withLock { takes.values.count(where: { !$0.held }) }
+  }
+
+  /// Identifies active takes even before a concurrent Quit save registers its copy.
+  public func activeIds() -> Set<String> {
+    lock.withLock { Set(takes.compactMap { takeId, entry in entry.held ? nil : takeId }) }
+  }
+
   /// Takes that are over but whose audio couldn't be written yet.
   public var held: Int {
     lock.withLock { takes.values.filter(\.held).count }

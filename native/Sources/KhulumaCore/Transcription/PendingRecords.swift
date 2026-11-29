@@ -159,7 +159,11 @@ public struct PendingRecords: Sendable {
     try FileManager.default.createDirectory(
       at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     // An existing directory keeps its old mode, so enforce it.
-    if chmod(dir.path, 0o700) != 0 { throw DataFiles.posix("cannot set the mode of", dir.path) }
+    let path = dir.path
+    if chmod(path, 0o700) != 0 {
+      let code = errno
+      throw DataFiles.posix("cannot set the mode of", path, code)
+    }
   }
 
   /// Renames the file into `quarantine/` without overwriting anything there;

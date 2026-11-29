@@ -1,4 +1,5 @@
 import Darwin
+import Darwin
 import Foundation
 
 /// The recording on disk while it is being made ("transcribe while
@@ -17,24 +18,33 @@ public struct LiveSpool: Sendable {
   }
 
   public func open(takeId: String) throws -> Writer {
-    try FileManager.default.createDirectory(
-      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try DataFiles.ensureDirectory(directory)
     let url = directory.appendingPathComponent("\(takeId).pcm")
-    var fd: Int32
-    repeat { fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600) }
-    while fd < 0 && errno == EINTR
+    let path = url.path
+    let fd = DataFiles.openRetrying(path, O_WRONLY | O_CREAT | O_NOFOLLOW, DataFiles.fileMode)
     guard fd >= 0 else {
-      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: url.path])
+      let code = errno
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: path])
+    }
+    guard fchmod(fd, DataFiles.fileMode) == 0, ftruncate(fd, 0) == 0 else {
+      let code = errno
+      close(fd)
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: path])
     }
     return Writer(url: url, fileDescriptor: fd)
   }
 
-  /// Launch: turn every leftover spool file into a recovered take and delete
+  /// Names present before recording is enabled. Does not read audio.
+  public func snapshotNames() -> [String] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    return names.filter { $0.hasSuffix(".pcm") }
+  }
+
+  /// Turn the listed launch spool files into recovered takes and delete
   /// it. Returns how many were recovered; a failure leaves the file for the
   /// next launch, an empty file is just deleted.
   @discardableResult
-  public func recoverAll(into recovered: RecoveredTakes) -> Int {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+  public func recoverAll(into recovered: RecoveredTakes, only names: [String]) -> Int {
     var count = 0
     for name in names where name.hasSuffix(".pcm") {
       let url = directory.appendingPathComponent(name)

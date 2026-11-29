@@ -65,21 +65,18 @@ final class HotkeyCoordinator {
 
   /// The toggle from freshly applied settings. Mid-take it waits (the latest
   /// settings win: a change back to the current key clears it); otherwise it
-  /// is bound along with the other always-on keys. Returns whether it was
-  /// bound now.
-  @discardableResult
-  func adoptToggle(_ spec: HotkeySpec) -> Bool {
+  /// is bound along with the other always-on keys.
+  func adoptToggle(_ spec: HotkeySpec, onBound: () -> Void) {
     if isBusy() {
       pendingToggle = spec != toggleKey.binding ? spec : nil
       if let pendingToggle {
         Log.write("settings: hotkey change to \(pendingToggle.display) waits for the current take to end")
       }
-      return false
+      return
     }
     pendingToggle = nil
-    let bound = registerToggle(spec)
+    if registerToggle(spec) { onBound() }
     syncAlwaysOnKeys()
-    return bound
   }
 
   /// Settings with an unusable toggle: nothing waits; the other keys still follow Settings.

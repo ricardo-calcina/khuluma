@@ -23,6 +23,7 @@ final class RetryCoordinator {
   /// Serializes timed-out store scans/removals off the main thread.
   private let timedOutQueue = DispatchQueue(label: "khuluma.timedout", qos: .userInitiated)
   private var refreshGeneration = 0
+  private var shownEntries: [TimedOutTakes.Entry] = []
 
   var pipeline: () -> TakePipeline? = { nil }
   /// A take is recording, starting, processing or in flight.
@@ -64,6 +65,7 @@ final class RetryCoordinator {
   }
 
   private func show(_ entries: [TimedOutTakes.Entry]) {
+    shownEntries = entries
     if let pending = retried, !entries.contains(pending.entry) {
       retried = nil // expired or removed
     }
@@ -82,12 +84,13 @@ final class RetryCoordinator {
   }
 
   func discard() {
-    guard !pastingRetry else { return }
+    let entries = shownEntries
+    guard !retrying, !pastingRetry, !entries.isEmpty else { return }
     retried = nil
-    menu.showTimedOut(retry: nil, paste: nil, discard: nil)
+    refreshGeneration += 1
+    show([])
     let timedOut = self.timedOut
     timedOutQueue.async { [weak self] in
-      let entries = timedOut.all()
       entries.forEach(timedOut.remove)
       Log.write("retry: discarded \(entries.count) timed-out recording(s)")
       onMainRunLoop { self?.refresh() }
@@ -98,14 +101,15 @@ final class RetryCoordinator {
   /// the user chooses "Paste retried dictation" in the app they want it in:
   /// by now, focus may be anywhere.
   func retry() {
-    guard let pipeline = pipeline(), !retrying, retried == nil else { return }
+    guard let entry = shownEntries.last, let pipeline = pipeline(), !retrying, retried == nil else { return }
     retrying = true
-    menu.showTimedOut(retry: nil, paste: nil, discard: nil)
+    show(shownEntries)
     processingStarted()
-    let timedOut = self.timedOut
     work.async { [weak self] in
       guard let self else { return }
-      guard let entry = timedOut.all().last else {
+      // A refresh may already have handed this entry off to recovery.
+      let stillKept = self.timedOutQueue.sync { FileManager.default.fileExists(atPath: entry.wav.path) }
+      guard stillKept else {
         DispatchQueue.main.async {
           self.retrying = false
           self.finishProcessing(nil, nil)

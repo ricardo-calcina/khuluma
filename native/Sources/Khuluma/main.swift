@@ -1,14 +1,24 @@
 import AppKit
 import KhulumaCore
 
-let app = NSApplication.shared
 #if DEBUG
 // Dev-only harnesses (tools/test-affected.sh renders the snapshot from the
 // debug binary); release builds leave them out.
 if let directory = UserDefaults.standard.string(forKey: "KhulumaStatsSnapshot") {
+  _ = NSApplication.shared
   exit(MainActor.assumeIsolated { StatsSnapshot.write(to: directory) })
 }
+#else
+if UserDefaults.standard.object(forKey: "KhulumaStatsSnapshot") != nil {
+  FileHandle.standardError.write(Data("KhulumaStatsSnapshot requires a debug build.\n".utf8))
+  exit(2)
+}
+if UserDefaults.standard.object(forKey: "KhulumaUIPreview") != nil {
+  FileHandle.standardError.write(Data("KhulumaUIPreview requires a debug build.\n".utf8))
+  exit(2)
+}
 #endif
+let app = NSApplication.shared
 do {
   try AppRuntimePaths.prepareIsolation()
 } catch {

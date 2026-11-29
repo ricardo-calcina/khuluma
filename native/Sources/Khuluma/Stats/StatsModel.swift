@@ -40,7 +40,7 @@ final class StatsModel: ObservableObject {
     didSet { if !fixture { AppRuntimePaths.defaults.set(activityView.rawValue, forKey: Self.viewKey) } }
   }
 
-  private let source: () -> Source
+  private let source: @Sendable () -> Source
   private let fixture: Bool
   private let queue = DispatchQueue(label: "khuluma.stats", qos: .utility)
   private var refresh = StatsRefresh()
@@ -54,7 +54,7 @@ final class StatsModel: ObservableObject {
   private var debounce: Timer?
   private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
-  init(source: @escaping () -> Source) {
+  init(source: @escaping @Sendable () -> Source) {
     self.source = source
     fixture = false
     let stored = AppRuntimePaths.defaults.integer(forKey: Self.rangeKey)
@@ -141,9 +141,10 @@ final class StatsModel: ObservableObject {
   }
 
   private func load(_ generation: Int) {
-    let wpm = UsageReportBuilder.typingWPM(source().typingWPM)
+    let source = self.source
     let url = Self.ledgerURL
     queue.async { [weak self] in
+      let wpm = UsageReportBuilder.typingWPM(source().typingWPM)
       // The ledger as it was before the read: a write after this point is
       // seen as a change once the watcher is up.
       let before = FileSignature(path: url.path)

@@ -17,9 +17,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   private lazy var menu = MainActor.assumeIsolated { StatusMenu(stats: statsModel, settings: settingsModel) }
   private lazy var statsModel = MainActor.assumeIsolated {
-    StatsModel { [weak self] in
+    let store = settingsFile.store
+    return StatsModel {
       // Read fresh each time, so a reload or a hand edit of settings.json counts.
-      StatsModel.Source(typingWPM: self?.settingsFile.store.load().settings.history.typingWpm)
+      StatsModel.Source(typingWPM: store.load().settings.history.typingWpm)
     }
   }
   private lazy var settingsModel = MainActor.assumeIsolated { SettingsModel() }
@@ -69,6 +70,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   private var recordingOrStarting: Bool { take != nil || starter.isStarting }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    quit.snapshotLiveSpool()
     // A previous run that crashed mid-take may have left the output muted.
     environment.restoreAfterLaunch()
     hud.level = { [weak self] in self?.recorder.takeLevel() ?? 0 }
@@ -203,7 +205,11 @@ final class AppController: NSObject, NSApplicationDelegate {
       self.quit.recoverLeftovers(config: config)
     }
     quit.config = { [weak self] in self?.config }
-    quit.setRecorderQuitting = { [weak self] in self?.recorder.setQuitting($0) }
+    quit.setRecorderQuitting = { [weak self] quitting in
+      guard let self else { return }
+      self.recorder.setQuitting(quitting)
+      if !quitting { self.hotkeys.applyPending() }
+    }
     quit.stopActiveTake = { [weak self] in self?.stopForQuit() }
     quit.fail = { [weak self] in self?.fail($0) }
 
@@ -214,7 +220,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     retries.pipeline = { [weak self] in self?.pipeline }
     retries.takeBusy = { [weak self] in
       guard let self else { return true }
-      return self.recordingOrStarting || self.status.processing > 0 || self.quit.inFlight.count > 0
+      return self.recordingOrStarting || self.status.processing > 0 || self.quit.inFlight.activeCount > 0
     }
     retries.restoreClipboard = { [weak self] in self?.config?.inline.restoreClipboard ?? false }
     retries.processingStarted = { [weak self] in self?.status.processingStarted() }
@@ -290,10 +296,13 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// Ends the take still recording for Quit and hands over its audio.
   private func stopForQuit() -> (take: Take, samples: [Float])? {
     guard let take else { return nil }
+    take.chime.cancel()
     environment.end()
     hotkeys.unbindTakeKeys()
     let samples = recorder.stop()
     self.take = nil
+    drainPendingSoundReload()
+    status.recordingCancelled()
     return (take, samples)
   }
 
@@ -503,7 +512,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     status.processingStarted()
     processor.process(samples: samples, take: take, recordMs: recordMs, stopAt: stopAt,
-                      pipeline: pipeline, cachedConfig: config)
+                      pipeline: pipeline, cachedConfig: config, cachedSettings: loadedSettings)
   }
 
   private func cancelRecording() {
@@ -618,7 +627,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       let spec = try HotkeySpec.parse(config.hotkey)
       Log.write("settings: hotkey \(spec.display), settings.json (\(config.config.source)), pipeline "
                 + (config.nativePipelineBlocker.map { "takes kept (\($0))" } ?? "ready"))
-      if hotkeys.adoptToggle(spec) { status.clearError() }
+      hotkeys.adoptToggle(spec) { status.clearError() }
     } catch {
       fail("hotkey \"\(config.hotkey)\": \(error)")
       hotkeys.adoptInvalidToggle()
@@ -630,6 +639,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// Takes on settings read for a take: everything except re-registering an
   /// unchanged hotkey, which could drop a press while recording.
   private func adopt(_ fresh: AppConfig, settings: AppSettings) {
+    guard fresh != config || settings != loadedSettings else { return }
     if fresh.hotkey != config?.hotkey {
       apply(fresh, settings: settings)
       return

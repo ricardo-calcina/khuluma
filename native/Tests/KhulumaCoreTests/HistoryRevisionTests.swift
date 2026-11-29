@@ -62,6 +62,18 @@ struct HistoryRevisionTests {
     }
   }
 
+  @Test func historyLookupRecognizesEscapedTakeIds() throws {
+    let root = try scratch()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let directory = root.appendingPathComponent("history")
+    let url = directory.appendingPathComponent("a.json")
+    try Data(#"{"take_id":"\u0061bc"}"#.utf8).write(to: url)
+    let writer = HistoryWriter(directory: directory, retentionDays: 0)
+    #expect(writer.entryURL(takeId: "abc") == url)
+    let entry = HistoryWriter.Entry(app: "Notes", raw: "abc", processed: "abc", takeId: "abc", metrics: [])
+    #expect(try writer.save(entry) == .alreadySaved(url))
+  }
+
   @Test func keptWAVOnlyWhenItExists() throws {
     let root = try scratch(); defer { try? FileManager.default.removeItem(at: root) }
     let history = root.appendingPathComponent("history")

@@ -72,8 +72,21 @@ struct DataFilesTests {
     let temp = try DataFiles.writeTemp(Data("x".utf8), in: dir, prefix: ".t.", suffix: ".tmp")
     #expect(URL(fileURLWithPath: temp).lastPathComponent.hasSuffix(".tmp"))
     let missing = dir.appendingPathComponent("no-such-folder/a.json")
-    #expect(throws: DataFiles.Failure.self) { try DataFiles.publish(temp, to: missing, exclusive: false) }
+    #expect {
+      try DataFiles.publish(temp, to: missing, exclusive: false)
+    } throws: { error in
+      (error as? DataFiles.Failure)?.code == ENOENT
+    }
     #expect(!FileManager.default.fileExists(atPath: temp))
+  }
+
+  @Test func failedTempCreationReportsMissingDirectory() throws {
+    let dir = try makeDir().appendingPathComponent("missing")
+    #expect {
+      _ = try DataFiles.writeTemp(Data("x".utf8), in: dir, prefix: ".test.")
+    } throws: { error in
+      (error as? DataFiles.Failure)?.code == ENOENT
+    }
   }
 
   @Test func aFailedFolderSyncIsReportedAfterTheRename() throws {

@@ -29,11 +29,31 @@ struct LiveSpoolTests {
     #expect(writer.append(Array(samples[..<3])))
     #expect(writer.append(Array(samples[3...])))
     writer.close()
-    #expect(spool.recoverAll(into: recovered) == 1)
+    #expect(spool.recoverAll(into: recovered, only: spool.snapshotNames()) == 1)
     #expect((try? FileManager.default.contentsOfDirectory(atPath: spool.directory.path)) == [])
     let wavs = try FileManager.default.contentsOfDirectory(atPath: recovered.directory.path)
     #expect(wavs.count == 1 && wavs[0].hasSuffix("-abc123.wav"))
     #expect(try wavPCM(recovered.directory.appendingPathComponent(wavs[0])) == WAVEncoder.pcm16(samples))
+  }
+
+  @Test func launchSnapshotLeavesARecordingStartedAfterItUntouched() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let spool = LiveSpool(directory: dir.appendingPathComponent("live"))
+    let recovered = RecoveredTakes(directory: dir.appendingPathComponent("recovered"))
+    let leftover = try spool.open(takeId: "leftover")
+    #expect(leftover.append([0.25]))
+    leftover.close()
+    let names = spool.snapshotNames()
+
+    let active = try spool.open(takeId: "active")
+    defer { active.close() }
+    #expect(active.append([0.5]))
+    #expect(spool.recoverAll(into: recovered, only: names) == 1)
+    #expect(recovered.all().map(RecoveredTakes.takeId(of:)) == ["leftover"])
+    #expect(spool.snapshotNames() == ["active.pcm"])
+    #expect(active.append([-0.5]))
+    #expect(try Data(contentsOf: active.url).count == 4)
   }
 
   @Test func recoveryDropsAnIncompleteSample() throws {
@@ -50,10 +70,27 @@ struct LiveSpoolTests {
     try bytes.write(to: writer.url)
     try Data([0xFF]).write(to: spool.directory.appendingPathComponent("one-byte.pcm"))
 
-    #expect(spool.recoverAll(into: recovered) == 1)
+    #expect(spool.recoverAll(into: recovered, only: spool.snapshotNames()) == 1)
     #expect(try FileManager.default.contentsOfDirectory(atPath: spool.directory.path).isEmpty)
     let wav = try #require(recovered.all().first)
     #expect(try wavPCM(wav) == [123, -456])
+  }
+
+  @Test func openingASpoolsSymbolicLinkLeavesItsTargetUntouched() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let spool = LiveSpool(directory: dir)
+    let target = dir.appendingPathComponent("target")
+    let original = Data([0x01, 0x02])
+    try original.write(to: target)
+    try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("link.pcm"), withDestinationURL: target)
+    #expect {
+      _ = try spool.open(takeId: "link")
+    } throws: { error in
+      let error = error as NSError
+      return error.domain == NSPOSIXErrorDomain && error.code == Int(ELOOP)
+    }
+    #expect(try Data(contentsOf: target) == original)
   }
 
   @Test func openThrowsWhenTheSpoolPathCannotBeOpenedForWriting() throws {
@@ -90,7 +127,7 @@ struct LiveSpoolTests {
     let recovered = RecoveredTakes(directory: dir.appendingPathComponent("recovered"))
     let writer = try spool.open(takeId: "empty1")
     writer.close()
-    #expect(spool.recoverAll(into: recovered) == 0)
+    #expect(spool.recoverAll(into: recovered, only: spool.snapshotNames()) == 0)
     #expect((try? FileManager.default.contentsOfDirectory(atPath: spool.directory.path)) == [])
   }
 
@@ -112,6 +149,10 @@ struct LiveSpoolTests {
     writer.close()
     let attrs = try FileManager.default.attributesOfItem(atPath: writer.url.path)
     #expect(attrs[.posixPermissions] as? Int == 0o600)
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: writer.url.path)
+    try spool.open(takeId: "perm22").close()
+    let reopenedAttrs = try FileManager.default.attributesOfItem(atPath: writer.url.path)
+    #expect(reopenedAttrs[.posixPermissions] as? Int == 0o600)
     let dirAttrs = try FileManager.default.attributesOfItem(atPath: spool.directory.path)
     #expect(dirAttrs[.posixPermissions] as? Int == 0o700)
   }
@@ -124,8 +165,9 @@ struct LiveSpoolTests {
     let writer = try spool.open(takeId: "once99")
     writer.append([0.5])
     writer.close()
-    #expect(spool.recoverAll(into: recovered) == 1)
-    #expect(spool.recoverAll(into: recovered) == 0)
+    let names = spool.snapshotNames()
+    #expect(spool.recoverAll(into: recovered, only: names) == 1)
+    #expect(spool.recoverAll(into: recovered, only: names) == 0)
     #expect(try FileManager.default.contentsOfDirectory(atPath: recovered.directory.path).count == 1)
   }
 }

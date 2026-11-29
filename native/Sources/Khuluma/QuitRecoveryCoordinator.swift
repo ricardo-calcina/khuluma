@@ -22,23 +22,25 @@ final class QuitRecoveryCoordinator {
   /// Stopped takes until they end (queued or being transcribed): Quit saves
   /// their audio, in case the drain runs out before they finish.
   let inFlight = InFlightTakes(store: .standard)
+  private let quitLock = NSLock()
+  private var isQuitting = false
   /// Set once Quit has begun: the hotkey no longer starts new takes.
-  private(set) var quitting = false
+  var quitting: Bool { quitLock.withLock { isQuitting } }
 
   private let work: DispatchQueue
   private let menu: StatusMenu
   /// Every take stopped for Quit whose audio couldn't be written yet.
   private var unsaved: [UnsavedTake] = []
   private var recoveryRunning = false
-  /// Spool files are folded into recovered/ once, before the first recovery.
-  private var liveSpoolRecovered = false
+  /// Only spool files present at launch belong to recovery.
+  private var launchSpoolNames: [String] = []
   /// Asked for while a recovery pass was running: one more pass after it.
   private var recoveryRerun = false
 
   var pipeline: () -> TakePipeline? = { nil }
   var daemon: () -> DaemonProcess? = { nil }
   var config: () -> AppConfig? = { nil }
-  /// Stops the microphone engine for Quit (true) or after a cancelled Quit (false).
+  /// Stops the idle microphone for Quit (true) or restores it after a cancelled Quit (false).
   var setRecorderQuitting: (Bool) -> Void = { _ in }
   /// Ends the take still recording, if any, and returns it with its audio.
   var stopActiveTake: () -> (take: Take, samples: [Float])? = { nil }
@@ -53,8 +55,8 @@ final class QuitRecoveryCoordinator {
 
   func shouldTerminate() -> NSApplication.TerminateReply {
     guard !quitting else { return .terminateLater }
+    quitLock.withLock { isQuitting = true }
     Log.write("quit: requested; saving recordings and draining")
-    quitting = true
     // The idle microphone stops as quit begins; every cancelled path below restores it.
     setRecorderQuitting(true)
     let active = stopActiveTake()
@@ -145,7 +147,7 @@ final class QuitRecoveryCoordinator {
 
   /// Cancels an in-progress Quit when audio couldn't be persisted to disk.
   private func cancelQuit(failedCount: Int) {
-    quitting = false
+    quitLock.withLock { isQuitting = false }
     NSApp.reply(toApplicationShouldTerminate: false)
     setRecorderQuitting(false)
     showDiscardUnsaved()
@@ -213,6 +215,11 @@ final class QuitRecoveryCoordinator {
 
   // MARK: - Recovery
 
+  /// Called at launch before a hotkey can start a new spool. Lists names only.
+  func snapshotLiveSpool() {
+    launchSpoolNames = LiveSpool.standard.snapshotNames()
+  }
+
   /// Runs on `work`. See `TakePipeline.recover`.
   private func recover(url: URL, samples: [Float], takeId: String, startedEpochMs: Int?, startupMs: Int,
                        app: String?, config: AppConfig?, copy: Bool) {
@@ -233,22 +240,21 @@ final class QuitRecoveryCoordinator {
       recoveryRerun = true
       return
     }
-    let recoverSpool = !liveSpoolRecovered
-    liveSpoolRecovered = true
+    let spoolNames = launchSpoolNames
+    launchSpoolNames = []
     recoveryRunning = true
     work.async { [weak self] in
       guard let self else { return }
+      defer { DispatchQueue.main.async { self.finishRecoveryPass() } }
       // Once per launch: spool files left by an interrupted recording become
       // ordinary recovered takes (de-duplicated by take id).
-      if recoverSpool {
-        let count = LiveSpool.standard.recoverAll(into: self.recovered)
+      if !spoolNames.isEmpty {
+        let count = LiveSpool.standard.recoverAll(into: self.recovered, only: spoolNames)
         if count > 0 { Log.write("live: recovered \(count) interrupted recording(s)") }
       }
+      guard !self.quitting else { return }
       let leftovers = self.leftoverTakes()
-      guard !leftovers.isEmpty else {
-        DispatchQueue.main.async { self.finishRecoveryPass() }
-        return
-      }
+      guard !leftovers.isEmpty else { return }
       // ElevenLabs: try the configured route even when the key isn't visible
       // to the app (a zshrc key); a failure keeps the take in recovered.
       guard config.nativePipelineBlocker == nil || config.transcription.provider == "elevenlabs" else {
@@ -257,18 +263,20 @@ final class QuitRecoveryCoordinator {
         let count = leftovers.count
         DispatchQueue.main.async {
           self.menu.showRecovered("Saved dictations waiting (\(count)): Show in Finder", action: true)
-          self.finishRecoveryPass()
         }
         return
       }
       for url in leftovers {
+        guard !self.quitting else { return }
         guard let samples = try? RecoveredTakes.samples(at: url) else {
           Log.write("recover: \(url.lastPathComponent) is unreadable; leaving it in place")
           continue
         }
+        guard !self.quitting else { return }
         self.recover(url: url, samples: samples, takeId: RecoveredTakes.takeId(of: url), startedEpochMs: nil,
                      startupMs: 0, app: nil, config: config, copy: false)
       }
+      guard !self.quitting else { return }
       let remaining = self.leftoverTakes().count
       let done = leftovers.count - remaining
       DispatchQueue.main.async {
@@ -278,7 +286,6 @@ final class QuitRecoveryCoordinator {
           self.menu.showRecovered(
             "Recovered \(done) dictation\(done == 1 ? "" : "s") into history (see Stats)", action: false)
         }
-        self.finishRecoveryPass()
       }
     }
   }
@@ -295,8 +302,10 @@ final class QuitRecoveryCoordinator {
   /// in flight (after a Quit that couldn't finish), which finish on their own.
   /// Safe on any queue.
   func leftoverTakes() -> [URL] {
+    let saved = recovered.all()
+    let inFlightIds = inFlight.activeIds()
     let inFlightCopies = inFlight.savedFiles()
-    return recovered.all().filter { !inFlightCopies.contains($0) }
+    return saved.filter { !inFlightIds.contains(RecoveredTakes.takeId(of: $0)) && !inFlightCopies.contains($0) }
   }
 
   /// Reveals the saved takes in Finder.

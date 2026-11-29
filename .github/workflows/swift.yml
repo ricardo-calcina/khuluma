@@ -48,8 +48,11 @@ jobs:
       - name: Build release daemon
         run: swift build -c release --product khulumad && .build/release/khulumad version
 
-      - name: Build Khuluma app binary
+      - name: Build release Khuluma app binary
         run: swift build -c release --product Khuluma
+
+      - name: Build debug Khuluma app binary
+        run: swift build --product Khuluma
 
       - name: Render UI snapshots
         # Fixed sample data only: no capture, CLI, daemon or user preferences.
@@ -57,7 +60,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p "$RUNNER_TEMP/khuluma-snapshots"
-          .build/release/Khuluma -KhulumaStatsSnapshot "$RUNNER_TEMP/khuluma-snapshots"
+          .build/debug/Khuluma -KhulumaStatsSnapshot "$RUNNER_TEMP/khuluma-snapshots"
 
       - name: Upload UI snapshots
         if: always()

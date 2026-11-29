@@ -17,14 +17,10 @@ public struct RecoveredTakes: Sendable {
 
   /// Writes the take as a 16 kHz 16-bit WAV (0600) and returns its file.
   public func save(samples: [Float], takeId: String, at date: Date = Date()) throws -> URL {
-    try FileManager.default.createDirectory(
-      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try DataFiles.ensureDirectory(directory)
     let name = String(format: "%013lld", Int64(date.timeIntervalSince1970 * 1000)) + "-\(takeId).wav"
     let url = directory.appendingPathComponent(name)
-    guard FileManager.default.createFile(
-      atPath: url.path, contents: WAVEncoder.encode(samples: samples), attributes: [.posixPermissions: 0o600]) else {
-      throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path])
-    }
+    try DataFiles.write(WAVEncoder.encode(samples: samples), to: url)
     return url
   }
 

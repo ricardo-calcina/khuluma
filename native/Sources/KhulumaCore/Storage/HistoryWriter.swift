@@ -81,24 +81,26 @@ public struct HistoryWriter: Sendable {
     for n in 1...50 {
       let target = directory.appendingPathComponent(n == 1 ? "\(stem).json" : "\(stem)_\(n).json")
       // link() fails if the name exists: an exclusive create of a complete file.
-      if link(temp, target.path) == 0 {
+      let path = target.path
+      if link(temp, path) == 0 {
         // Not durable until the directory is synced; a replay then finds the
         // entry by take id and reports it already saved.
         try syncDirectory(directory)
         return .saved(target)
       }
-      guard errno == EEXIST else { throw DataFiles.posix("cannot publish", target.path) }
+      let code = errno
+      guard code == EEXIST else { throw DataFiles.posix("cannot publish", path, code) }
     }
     throw DataFiles.Failure("history: no free name for \(stem)")
   }
 
   /// The entry already saved for this take, if any. Scans newest-first and
-  /// pre-filters raw bytes for `takeId` before invoking `JSONSerialization`.
+  /// skips raw byte mismatches unless JSON escapes may hide the take id.
   public func entryURL(takeId: String) -> URL? {
     guard !takeId.isEmpty else { return nil }
     let needle = Data(takeId.utf8)
     for url in entries().reversed() {
-      guard let data = try? Data(contentsOf: url), data.range(of: needle) != nil,
+      guard let data = try? Data(contentsOf: url), data.range(of: needle) != nil || data.contains(0x5C),
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             object["take_id"] as? String == takeId else { continue }
       return url

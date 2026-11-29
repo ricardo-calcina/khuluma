@@ -130,6 +130,7 @@ enum Deliverer {
     var intendedPID = currentPID
     func postIfFocused(command: Bool, control: Bool, resolveCode: () throws -> UInt16) throws {
       try DispatchQueue.main.sync {
+        let (down, up) = keyEvents(code: try resolveCode(), command: command, control: control)
         let front = NSWorkspace.shared.frontmostApplication
         guard DeliveryTarget.canPostKey(frontmostPID: front?.processIdentifier, intendedPID: intendedPID,
                                         ownPID: getpid()) else {
@@ -143,7 +144,8 @@ enum Deliverer {
             NSLocalizedDescriptionKey: "\(reason): text is on the clipboard",
           ])
         }
-        postKey(code: try resolveCode(), command: command, control: control)
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
         target = front?.localizedName ?? "-"
       }
     }
@@ -153,13 +155,20 @@ enum Deliverer {
       case .setClipboard(let text):
         restore = writeClipboard(text, restoring: restoring)
       case .activateOriginalApp:
-        guard let originalApp, DispatchQueue.main.sync(execute: { originalApp.activate() }) else {
+        guard let originalApp else {
           Log.write("deliver: could not activate the original app; paste suppressed")
           throw NSError(domain: "Khuluma", code: 4, userInfo: [
             NSLocalizedDescriptionKey: "could not activate the original app: text is on the clipboard",
           ])
         }
         intendedPID = originalApp.processIdentifier
+        DispatchQueue.main.sync {
+          if NSWorkspace.shared.frontmostApplication?.processIdentifier != originalApp.processIdentifier {
+            // Cooperative activation can return false before focus changes.
+            // The plan waits, then checks the actual focus before posting.
+            _ = originalApp.activate()
+          }
+        }
       case .wait(let milliseconds):
         usleep(DeliveryDelay.microseconds(milliseconds))
       case .shortcut(let character, let command, let control):
@@ -180,7 +189,7 @@ enum Deliverer {
     return target
   }
 
-  private static func postKey(code: UInt16, command: Bool, control: Bool) {
+  private static func keyEvents(code: UInt16, command: Bool, control: Bool) -> (CGEvent?, CGEvent?) {
     let source = CGEventSource(stateID: .combinedSessionState)
     var flags: CGEventFlags = []
     if command { flags.insert(.maskCommand) }
@@ -189,8 +198,7 @@ enum Deliverer {
     let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
     down?.flags = flags
     up?.flags = flags
-    down?.post(tap: .cghidEventTap)
-    up?.post(tap: .cghidEventTap)
+    return (down, up)
   }
 }
 

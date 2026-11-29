@@ -37,10 +37,10 @@ final class TakeProcessor {
     self.loadResolved = loadResolved
   }
 
-  /// Main thread: hands the take to `work`. `cachedConfig` is the settings
-  /// the app has applied; a take that read different ones has them adopted.
+  /// Main thread: hands the take to `work`. A take that read different
+  /// settings from the cached pair has them adopted.
   func process(samples: [Float], take: Take, recordMs: Int, stopAt: Double,
-               pipeline: TakePipeline?, cachedConfig: AppConfig?) {
+               pipeline: TakePipeline?, cachedConfig: AppConfig?, cachedSettings: AppSettings) {
     guard let pipeline else {
       keepBeforeReady(samples: samples, take: take, recordMs: recordMs)
       return
@@ -71,7 +71,7 @@ final class TakeProcessor {
         fresh = config
       case .unavailable(let reason): problem = reason
       }
-      if let fresh, let freshSettings, fresh != cachedConfig {
+      if let fresh, let freshSettings, fresh != cachedConfig || freshSettings != cachedSettings {
         DispatchQueue.main.async { self.adopt(fresh, freshSettings) }
       }
       // The app history records: "restore" uses the app from recording start;

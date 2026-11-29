@@ -207,7 +207,7 @@ final class AudioRecorder {
   }
 
   func prepare() {
-    retire(engine)
+    if generation > 0 { retire(engine) }
     Log.write("audio: input is \(build())")
   }
 

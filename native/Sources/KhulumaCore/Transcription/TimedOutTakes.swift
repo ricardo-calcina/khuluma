@@ -95,19 +95,18 @@ public struct TimedOutTakes: Sendable {
   }
 
   private func saveLocked(samples: [Float], info: Info) throws -> Entry {
-    try FileManager.default.createDirectory(
-      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try DataFiles.ensureDirectory(directory)
     let entry = self.entry(for: info)
     let sidecar = entry.wav.deletingPathExtension().appendingPathExtension("json")
     let encoder = JSONEncoder()
     encoder.dateEncodingStrategy = .millisecondsSince1970
-    guard FileManager.default.createFile(
-            atPath: entry.wav.path, contents: WAVEncoder.encode(samples: samples),
-            attributes: [.posixPermissions: 0o600]),
-          FileManager.default.createFile(
-            atPath: sidecar.path, contents: try encoder.encode(info), attributes: [.posixPermissions: 0o600]) else {
+    let metadata = try encoder.encode(info)
+    do {
+      try DataFiles.write(WAVEncoder.encode(samples: samples), to: entry.wav)
+      try DataFiles.write(metadata, to: sidecar)
+    } catch {
       removeLocked(entry)
-      throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: entry.wav.path])
+      throw error
     }
     return entry
   }
