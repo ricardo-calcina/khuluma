@@ -607,126 +607,138 @@ struct InFlightTakesTests {
 
   /// Deterministically pauses `saveAll()` mid-write to verify `finish` does not
   /// block on disk I/O and the reconciled orphan copy is deleted.
-  @Test func finishDuringSaveAllDoesNotBlockAndRemovesOrphanCopy() throws {
+  @Test func finishDuringSaveAllDoesNotBlockAndRemovesOrphanCopy() async throws {
     let store = makeStore()
-    let takes = InFlightTakes(store: store)
-    let entered = DispatchSemaphore(value: 0)
-    let proceed = DispatchSemaphore(value: 0)
-    takes.writeAudio = { samples, takeId, date in
-      entered.signal()
-      _ = proceed.wait(timeout: .now() + 5)
-      return try store.save(samples: samples, takeId: takeId, at: date)
+    try await offPool {
+      let takes = InFlightTakes(store: store)
+      let entered = DispatchSemaphore(value: 0)
+      let proceed = DispatchSemaphore(value: 0)
+      defer { proceed.signal() }
+      takes.writeAudio = { samples, takeId, date in
+        entered.signal()
+        _ = proceed.wait(timeout: .now() + 5)
+        return try store.save(samples: samples, takeId: takeId, at: date)
+      }
+      let id = takes.add(samples: [0.25, -0.25], takeId: "mid-finish")
+      let resultBox = SaveResultBox()
+      let done = DispatchSemaphore(value: 0)
+      DispatchQueue(label: "khuluma.test.in-flight.mid-finish").async {
+        resultBox.set(takes.saveAll())
+        done.signal()
+      }
+      #expect(entered.wait(timeout: .now() + 5) == .success)
+      // Must complete immediately while `saveAll` is paused mid-write (lock not held).
+      takes.finish(id)
+      #expect(takes.count == 0)
+      proceed.signal()
+      #expect(done.wait(timeout: .now() + 5) == .success)
+      #expect(resultBox.value == (saved: 0, failed: 0))
+      #expect(takes.count == 0)
+      #expect(store.all().isEmpty)
     }
-    let id = takes.add(samples: [0.25, -0.25], takeId: "mid-finish")
-    let resultBox = SaveResultBox()
-    let done = DispatchSemaphore(value: 0)
-    DispatchQueue.global().async {
-      resultBox.set(takes.saveAll())
-      done.signal()
-    }
-    #expect(entered.wait(timeout: .now() + 5) == .success)
-    // Must complete immediately while `saveAll` is paused mid-write (lock not held).
-    takes.finish(id)
-    #expect(takes.count == 0)
-    proceed.signal()
-    #expect(done.wait(timeout: .now() + 5) == .success)
-    #expect(resultBox.value == (saved: 0, failed: 0))
-    #expect(takes.count == 0)
-    #expect(store.all().isEmpty)
   }
 
   /// The take is visible by id after publication but before its copy is
   /// registered. Releasing it then leaves the copy for recovery.
-  @Test func releaseDuringSaveAllHoldsThenPreservesWrittenCopy() throws {
+  @Test func releaseDuringSaveAllHoldsThenPreservesWrittenCopy() async throws {
     let store = makeStore()
-    let takes = InFlightTakes(store: store)
-    let entered = DispatchSemaphore(value: 0)
-    let proceed = DispatchSemaphore(value: 0)
-    takes.writeAudio = { samples, takeId, date in
-      let url = try store.save(samples: samples, takeId: takeId, at: date)
-      entered.signal()
-      _ = proceed.wait(timeout: .now() + 5)
-      return url
+    try await offPool {
+      let takes = InFlightTakes(store: store)
+      let entered = DispatchSemaphore(value: 0)
+      let proceed = DispatchSemaphore(value: 0)
+      defer { proceed.signal() }
+      takes.writeAudio = { samples, takeId, date in
+        let url = try store.save(samples: samples, takeId: takeId, at: date)
+        entered.signal()
+        _ = proceed.wait(timeout: .now() + 5)
+        return url
+      }
+      let id = takes.add(samples: [0.5], takeId: "mid-release")
+      let resultBox = SaveResultBox()
+      let done = DispatchSemaphore(value: 0)
+      DispatchQueue(label: "khuluma.test.in-flight.mid-release").async {
+        resultBox.set(takes.saveAll())
+        done.signal()
+      }
+      #expect(entered.wait(timeout: .now() + 5) == .success)
+      #expect(store.all().map(RecoveredTakes.takeId(of:)) == [id])
+      #expect(takes.savedFiles().isEmpty)
+      #expect(takes.activeIds() == [id])
+      takes.release(id)
+      #expect(takes.held == 1)
+      #expect(takes.activeIds().isEmpty)
+      proceed.signal()
+      #expect(done.wait(timeout: .now() + 5) == .success)
+      #expect(resultBox.value == (saved: 1, failed: 0))
+      #expect(takes.count == 0)
+      #expect(takes.held == 0)
+      #expect(store.all().map(RecoveredTakes.takeId(of:)) == ["mid-release"])
     }
-    let id = takes.add(samples: [0.5], takeId: "mid-release")
-    let resultBox = SaveResultBox()
-    let done = DispatchSemaphore(value: 0)
-    DispatchQueue.global().async {
-      resultBox.set(takes.saveAll())
-      done.signal()
-    }
-    #expect(entered.wait(timeout: .now() + 5) == .success)
-    #expect(store.all().map(RecoveredTakes.takeId(of:)) == [id])
-    #expect(takes.savedFiles().isEmpty)
-    #expect(takes.activeIds() == [id])
-    takes.release(id)
-    #expect(takes.held == 1)
-    #expect(takes.activeIds().isEmpty)
-    proceed.signal()
-    #expect(done.wait(timeout: .now() + 5) == .success)
-    #expect(resultBox.value == (saved: 1, failed: 0))
-    #expect(takes.count == 0)
-    #expect(takes.held == 0)
-    #expect(store.all().map(RecoveredTakes.takeId(of:)) == ["mid-release"])
   }
 
   /// If a take finishes concurrently while its `saveAll()` disk write fails,
   /// reconciliation does not report it as a quit-blocking failure.
-  @Test func finishDuringFailedSaveAllDoesNotCountAsFailure() throws {
+  @Test func finishDuringFailedSaveAllDoesNotCountAsFailure() async throws {
     let store = makeStore()
-    let takes = InFlightTakes(store: store)
-    let entered = DispatchSemaphore(value: 0)
-    let proceed = DispatchSemaphore(value: 0)
-    takes.writeAudio = { _, _, _ in
-      entered.signal()
-      _ = proceed.wait(timeout: .now() + 5)
-      throw CocoaError(.fileWriteOutOfSpace)
+    try await offPool {
+      let takes = InFlightTakes(store: store)
+      let entered = DispatchSemaphore(value: 0)
+      let proceed = DispatchSemaphore(value: 0)
+      defer { proceed.signal() }
+      takes.writeAudio = { _, _, _ in
+        entered.signal()
+        _ = proceed.wait(timeout: .now() + 5)
+        throw CocoaError(.fileWriteOutOfSpace)
+      }
+      let id = takes.add(samples: [0.5], takeId: "mid-fail-finish")
+      let resultBox = SaveResultBox()
+      let done = DispatchSemaphore(value: 0)
+      DispatchQueue(label: "khuluma.test.in-flight.mid-fail-finish").async {
+        resultBox.set(takes.saveAll())
+        done.signal()
+      }
+      #expect(entered.wait(timeout: .now() + 5) == .success)
+      takes.finish(id)
+      proceed.signal()
+      #expect(done.wait(timeout: .now() + 5) == .success)
+      #expect(resultBox.value == (saved: 0, failed: 0))
+      #expect(takes.count == 0)
+      #expect(takes.held == 0)
     }
-    let id = takes.add(samples: [0.5], takeId: "mid-fail-finish")
-    let resultBox = SaveResultBox()
-    let done = DispatchSemaphore(value: 0)
-    DispatchQueue.global().async {
-      resultBox.set(takes.saveAll())
-      done.signal()
-    }
-    #expect(entered.wait(timeout: .now() + 5) == .success)
-    takes.finish(id)
-    proceed.signal()
-    #expect(done.wait(timeout: .now() + 5) == .success)
-    #expect(resultBox.value == (saved: 0, failed: 0))
-    #expect(takes.count == 0)
-    #expect(takes.held == 0)
   }
 
   /// Discarding a held take while `saveAll()` is writing it drops the orphan WAV.
-  @Test func discardHeldDuringSaveAllDropsOrphanCopy() throws {
+  @Test func discardHeldDuringSaveAllDropsOrphanCopy() async throws {
     let store = makeStore()
-    let takes = InFlightTakes(store: store)
-    let id = takes.add(samples: [0.3], takeId: "mid-discard")
-    takes.writeAudio = { _, _, _ in throw CocoaError(.fileWriteOutOfSpace) }
-    #expect(throws: (any Error).self) { try takes.keep(id) }
-    #expect(takes.held == 1)
+    try await offPool {
+      let takes = InFlightTakes(store: store)
+      let id = takes.add(samples: [0.3], takeId: "mid-discard")
+      takes.writeAudio = { _, _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+      #expect(throws: (any Error).self) { try takes.keep(id) }
+      #expect(takes.held == 1)
 
-    let entered = DispatchSemaphore(value: 0)
-    let proceed = DispatchSemaphore(value: 0)
-    takes.writeAudio = { samples, takeId, date in
-      entered.signal()
-      _ = proceed.wait(timeout: .now() + 5)
-      return try store.save(samples: samples, takeId: takeId, at: date)
+      let entered = DispatchSemaphore(value: 0)
+      let proceed = DispatchSemaphore(value: 0)
+      defer { proceed.signal() }
+      takes.writeAudio = { samples, takeId, date in
+        entered.signal()
+        _ = proceed.wait(timeout: .now() + 5)
+        return try store.save(samples: samples, takeId: takeId, at: date)
+      }
+      let resultBox = SaveResultBox()
+      let done = DispatchSemaphore(value: 0)
+      DispatchQueue(label: "khuluma.test.in-flight.mid-discard").async {
+        resultBox.set(takes.saveAll())
+        done.signal()
+      }
+      #expect(entered.wait(timeout: .now() + 5) == .success)
+      #expect(takes.discardHeld() == 1)
+      proceed.signal()
+      #expect(done.wait(timeout: .now() + 5) == .success)
+      #expect(resultBox.value == (saved: 0, failed: 0))
+      #expect(takes.count == 0)
+      #expect(store.all().isEmpty)
     }
-    let resultBox = SaveResultBox()
-    let done = DispatchSemaphore(value: 0)
-    DispatchQueue.global().async {
-      resultBox.set(takes.saveAll())
-      done.signal()
-    }
-    #expect(entered.wait(timeout: .now() + 5) == .success)
-    #expect(takes.discardHeld() == 1)
-    proceed.signal()
-    #expect(done.wait(timeout: .now() + 5) == .success)
-    #expect(resultBox.value == (saved: 0, failed: 0))
-    #expect(takes.count == 0)
-    #expect(store.all().isEmpty)
   }
 }
 
