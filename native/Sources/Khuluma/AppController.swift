@@ -74,9 +74,17 @@ final class AppController: NSObject, NSApplicationDelegate {
     let store = settingsStore, environment = settingsEnvironment
     return { store.appConfig(environment: environment) }
   }
+  /// Reads settings.json once into both raw AppSettings and resolved AppConfig; safe on any queue.
+  private var loadResolved: @Sendable () -> (settings: AppSettings, config: AppConfig) {
+    let store = settingsStore, environment = settingsEnvironment
+    return { store.resolved(environment: environment) }
+  }
   /// Set once the import has run: transcription, delivery and persistence of takes.
   private var pipeline: TakePipeline?
   private var config: AppConfig?
+  /// Latest raw settings paired with `config`, kept on main so `apply(_:settings:)`
+  /// and settings providers never re-read settings.json synchronously on main.
+  private var loadedSettings = AppSettings()
   private var take: Take?
   /// Set once Quit has begun: the hotkey no longer starts new takes.
   private var quitting = false
@@ -270,11 +278,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     settingsModel.onSaveSound = { [weak self] event, path, enabled in
       self?.saveSoundSetting(event: event, path: path, enabled: enabled) }
     settingsModel.onSaveAppRules = { [weak self] rules in self?.saveAppRulesSetting(rules) }
-    // The Sounds page reads the configured (unresolved) audio.sounds, and
-    // expands `~` exactly as the resolver does.
-    let store = settingsStore, env = settingsEnvironment
-    settingsModel.soundsProvider = { store.load().settings.sounds }
-    settingsModel.historyProvider = { store.load().settings.history }
+    // The Sounds and History pages read the cached raw settings paired with
+    // the latest reload (no main-thread disk reads), expanding `~` as the resolver does.
+    let env = settingsEnvironment
+    settingsModel.soundsProvider = { [weak self] in self?.loadedSettings.sounds ?? AppSettings.Sounds() }
+    settingsModel.historyProvider = { [weak self] in self?.loadedSettings.history ?? AppSettings.History() }
     settingsModel.expandSoundPath = { env.expand($0) }
     let vocabulary = VocabularyStore(root: AppRuntimePaths.support)
     settingsModel.onLoadVocabulary = { try vocabulary.show() }
@@ -326,27 +334,84 @@ final class AppController: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !quitting else { return .terminateLater }
     Log.write("quit: requested; saving recordings and draining")
+    quitting = true
     // The idle microphone stops as quit begins; every cancelled path below restores it.
     recorder.setQuitting(true)
-    if take != nil || !unsaved.isEmpty {
-      guard saveRecordingForQuit() else {
+    let activeTake = take
+    var activeSamples: [Float] = []
+    if let activeTake {
+      environment.end()
+      cancelHotkey.unregister()
+      pasteOnlyHotkey.unregister()
+      activeSamples = recorder.stop()
+      self.take = nil
+    }
+    let priorUnsaved = unsaved
+    unsaved.removeAll()
+    let config = self.config
+    let recovered = self.recovered
+    let inFlight = self.inFlight
+    // Disk writes and daemon teardown run off main so Quit never stalls the UI.
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      guard let self else {
+        onMainRunLoop { NSApp.reply(toApplicationShouldTerminate: true) }
+        return
+      }
+      var pending = priorUnsaved
+      if let activeTake {
+        // Flush the live spool (so a failed save below still leaves complete
+        // audio on disk), then cancel the session: Quit doesn't wait on it.
+        activeTake.live?.stop(allSamples: activeSamples)
+        activeTake.live?.session.cancel()
+        if activeSamples.isEmpty {
+          activeTake.live?.removeSpool()
+        } else {
+          pending.append(UnsavedTake(samples: activeSamples, takeId: activeTake.id.uuidString.lowercased(),
+                                     startedEpochMs: activeTake.startedEpochMs, startupMs: activeTake.startupMs,
+                                     app: activeTake.originalApp?.localizedName, live: activeTake.live))
+        }
+      }
+      var stillUnsaved: [UnsavedTake] = []
+      for pendingTake in pending {
+        do {
+          let url = try recovered.save(samples: pendingTake.samples, takeId: pendingTake.takeId)
+          // The recovered copy exists: the spool can go.
+          pendingTake.live?.removeSpool()
+          Log.write("quit: saved a recording (\(pendingTake.samples.count / AudioPrep.sampleRate)s) to \(url.lastPathComponent)")
+          // Only the newest take goes onto the clipboard.
+          let copy = pendingTake.takeId == pending.last?.takeId
+          self.work.async { [weak self] in
+            self?.recover(url: url, samples: pendingTake.samples, takeId: pendingTake.takeId,
+                          startedEpochMs: pendingTake.startedEpochMs, startupMs: pendingTake.startupMs,
+                          app: pendingTake.app, config: config, copy: copy)
+          }
+        } catch {
+          Log.write("quit: could not save a recording: \(error.localizedDescription)")
+          stillUnsaved.append(pendingTake)
+        }
+      }
+      if !stillUnsaved.isEmpty {
         // Couldn't write the audio: stay open rather than lose a take. Only
         // the explicit "Discard … and quit" menu item gives it up.
-        showDiscardUnsaved()
-        fail("couldn't save \(unsaved.count) recording\(unsaved.count == 1 ? "" : "s") for quitting; Quit retries")
-        recorder.setQuitting(false)
-        return .terminateCancel
+        onMainRunLoop {
+          self.unsaved.append(contentsOf: stillUnsaved)
+          self.cancelQuit(failedCount: self.unsaved.count)
+        }
+        return
+      }
+      self.saveInFlightForQuit(inFlight)
+      let held = inFlight.held
+      guard held == 0 else {
+        // Takes already over whose audio still can't be written: as above.
+        onMainRunLoop { self.cancelQuit(failedCount: held) }
+        return
+      }
+      onMainRunLoop {
+        self.showDiscardUnsaved()
+        self.drainBeforeQuitting()
       }
     }
-    saveInFlightForQuit()
-    guard inFlight.held == 0 else {
-      // Takes already over whose audio still can't be written: as above.
-      showDiscardUnsaved()
-      fail("couldn't save \(inFlight.held) recording\(inFlight.held == 1 ? "" : "s") for quitting; Quit retries")
-      recorder.setQuitting(false)
-      return .terminateCancel
-    }
-    return terminateAfterDraining()
+    return .terminateLater
   }
 
   /// Last chance to put the output back and drop the wake block; `end` is
@@ -362,10 +427,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     menu.showDiscardUnsaved(count == 0 ? nil : "Discard \(count) unsaved recording\(count == 1 ? "" : "s") and quit")
   }
 
+  /// Cancels an in-progress Quit when audio couldn't be persisted to disk.
+  private func cancelQuit(failedCount: Int) {
+    quitting = false
+    NSApp.reply(toApplicationShouldTerminate: false)
+    recorder.setQuitting(false)
+    showDiscardUnsaved()
+    fail("couldn't save \(failedCount) recording\(failedCount == 1 ? "" : "s") for quitting; Quit retries")
+  }
+
   /// Writes the audio of takes still queued or being transcribed. One that
   /// can't be written isn't lost yet: it may still finish in the drain, and
-  /// `finishQuitting` tries again before replying.
-  private func saveInFlightForQuit() {
+  /// `finishQuitting` tries again before replying. Runs off main.
+  private func saveInFlightForQuit(_ inFlight: InFlightTakes) {
     guard inFlight.count > 0 else { return }
     let (saved, failed) = inFlight.saveAll()
     Log.write("quit: saved \(saved) take(s) still being transcribed to recovered/ (each copy goes once its take settles)"
@@ -373,6 +447,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   }
 
   private func discardUnsavedAndQuit() {
+    guard !quitting else { return }
     Log.write("quit: discarding \(unsaved.count + inFlight.held) unsaved recording(s) at the user's request")
     unsaved.removeAll()
     inFlight.discardHeld()
@@ -380,96 +455,53 @@ final class AppController: NSObject, NSApplicationDelegate {
     NSApp.terminate(nil)
   }
 
-  private func terminateAfterDraining() -> NSApplication.TerminateReply {
-    quitting = true
+  private func drainBeforeQuitting() {
     // Whichever comes first, the drain or the 30 s timeout, decides; the
     // other finds the semaphore taken and does nothing.
     let replied = DispatchSemaphore(value: 1)
-    let decide = { [weak self] (drained: Bool) in
+    let decide: @Sendable (Bool) -> Void = { [weak self] drained in
       guard replied.wait(timeout: .now()) == .success else { return }
-      guard let self else { return NSApp.reply(toApplicationShouldTerminate: true) }
+      guard let self else {
+        onMainRunLoop { NSApp.reply(toApplicationShouldTerminate: true) }
+        return
+      }
       self.finishQuitting(drained: drained)
     }
     let persistQueue = pipeline?.persister.queue
-    // Replies go through the main run loop, not the main dispatch queue:
-    // while AppKit waits for the reply it may be inside a main-queue drain
-    // (e.g. terminate called from a dispatch callout), where main.async
-    // blocks would never run.
     work.async {
-      guard let persistQueue else { return onMainRunLoop { decide(true) } }
-      persistQueue.async { onMainRunLoop { decide(true) } }
+      guard let persistQueue else { return decide(true) }
+      persistQueue.async { decide(true) }
     }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 30) { onMainRunLoop { decide(false) } }
-    return .terminateLater
+    DispatchQueue.global().asyncAfter(deadline: .now() + 30) { decide(false) }
   }
 
   /// The last check before quitting: every take's audio must be on disk.
   /// Takes Quit couldn't write are tried again: those still running, and
   /// those that ended meanwhile (`inFlight` holds their audio). If any still
   /// can't be written, Khuluma stays open rather than lose them.
+  /// Runs disk writes and `daemon?.stop(timeout: 2)` off main, then replies
+  /// on the main run loop.
   private func finishQuitting(drained: Bool) {
-    let failed = inFlight.saveAll().failed
-    guard failed == 0 else {
-      quitting = false
-      NSApp.reply(toApplicationShouldTerminate: false)
-      recorder.setQuitting(false)
-      showDiscardUnsaved()
-      fail("couldn't save \(failed) recording\(failed == 1 ? "" : "s") for quitting; Quit retries")
-      return
-    }
-    if !drained {
-      Log.write("quit: pending work did not finish within 30s; quitting (saved audio and spooled takes are recovered at next launch)")
-    }
-    // SIGTERM our khulumad; it drains in-flight work itself. Waits ≤ 2 s.
-    daemon?.stop(timeout: 2)
-    Log.write("quit: done" + (drained ? "" : " (after the 30s limit)"))
-    NSApp.reply(toApplicationShouldTerminate: true)
-  }
-
-  /// Stops the take in progress for Quit and writes its audio (and any
-  /// earlier unsaved takes) to the recovery folder before anything else,
-  /// then queues transcriptions that only copy the text. Returns false if
-  /// any audio couldn't be written; those takes stay in `unsaved`.
-  private func saveRecordingForQuit() -> Bool {
-    environment.end()
-    if let take {
-      let samples = recorder.stop()
-      // Flush the live spool (so a failed save below still leaves complete
-      // audio on disk), then cancel the session: Quit doesn't wait on it.
-      take.live?.stop(allSamples: samples)
-      take.live?.session.cancel()
-      self.take = nil
-      if samples.isEmpty {
-        take.live?.removeSpool()
-      } else {
-        unsaved.append(UnsavedTake(samples: samples, takeId: take.id.uuidString.lowercased(),
-                                   startedEpochMs: take.startedEpochMs, startupMs: take.startupMs,
-                                   app: take.originalApp?.localizedName, live: take.live))
+    let inFlight = self.inFlight
+    let daemon = self.daemon
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let failed = inFlight.saveAll().failed
+      guard failed == 0 else {
+        onMainRunLoop { self?.cancelQuit(failedCount: failed) }
+        return
       }
-    }
-    let config = self.config
-    var stillUnsaved: [UnsavedTake] = []
-    for pendingTake in unsaved {
-      do {
-        let url = try recovered.save(samples: pendingTake.samples, takeId: pendingTake.takeId)
-        // The recovered copy exists: the spool can go.
-        pendingTake.live?.removeSpool()
-        Log.write("quit: saved a recording (\(pendingTake.samples.count / AudioPrep.sampleRate)s) to \(url.lastPathComponent)")
-        // Only the newest take goes onto the clipboard.
-        let copy = pendingTake.takeId == unsaved.last?.takeId
-        work.async { [weak self] in
-          self?.recover(url: url, samples: pendingTake.samples, takeId: pendingTake.takeId,
-                        startedEpochMs: pendingTake.startedEpochMs, startupMs: pendingTake.startupMs,
-                        app: pendingTake.app, config: config, copy: copy)
-        }
-      } catch {
-        Log.write("quit: could not save a recording: \(error.localizedDescription)")
-        stillUnsaved.append(pendingTake)
+      if !drained {
+        Log.write("quit: pending work did not finish within 30s; quitting (saved audio and spooled takes are recovered at next launch)")
       }
+      // SIGTERM our khulumad; it drains in-flight work itself. Waits ≤ 2 s.
+      daemon?.stop(timeout: 2)
+      Log.write("quit: done" + (drained ? "" : " (after the 30s limit)"))
+      // Replies go through the main run loop, not the main dispatch queue:
+      // while AppKit waits for the reply it may be inside a main-queue drain
+      // (e.g. terminate called from a dispatch callout), where main.async
+      // blocks would never run.
+      onMainRunLoop { NSApp.reply(toApplicationShouldTerminate: true) }
     }
-    unsaved = stillUnsaved
-    showDiscardUnsaved()
-    return unsaved.isEmpty
   }
 
   // MARK: - Saved takes
@@ -488,32 +520,40 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// Takes saved at a previous quit that didn't finish: transcribe them into
   /// history (no clipboard: it may hold something newer) and say so.
   private func recoverLeftoverTakes(config: AppConfig) {
-    // Once per launch: spool files left by an interrupted recording become
-    // ordinary recovered takes (de-duplicated by take id).
-    if !liveSpoolRecovered {
-      liveSpoolRecovered = true
-      let count = LiveSpool.standard.recoverAll(into: recovered)
-      if count > 0 { Log.write("live: recovered \(count) interrupted recording(s)") }
-    }
     // While quitting, saved takes are already queued or still in flight.
     guard !quitting else { return }
     guard !recoveryRunning else {
       recoveryRerun = true
       return
     }
-    let leftovers = leftoverTakes()
-    guard !leftovers.isEmpty else { return }
-    // ElevenLabs: try the configured route even when the key isn't visible
-    // to the app (a zshrc key); a failure keeps the take in recovered.
-    guard config.nativePipelineBlocker == nil || config.transcription.provider == "elevenlabs" else {
-      // Can't transcribe natively with these settings: say so, and retry
-      // whenever usable settings arrive.
-      menu.showRecovered("Saved dictations waiting (\(leftovers.count)): Show in Finder", action: true)
-      return
-    }
+    let recoverSpool = !liveSpoolRecovered
+    liveSpoolRecovered = true
     recoveryRunning = true
     work.async { [weak self] in
       guard let self else { return }
+      // Once per launch: spool files left by an interrupted recording become
+      // ordinary recovered takes (de-duplicated by take id).
+      if recoverSpool {
+        let count = LiveSpool.standard.recoverAll(into: self.recovered)
+        if count > 0 { Log.write("live: recovered \(count) interrupted recording(s)") }
+      }
+      let leftovers = self.leftoverTakes()
+      guard !leftovers.isEmpty else {
+        DispatchQueue.main.async { self.finishRecoveryPass() }
+        return
+      }
+      // ElevenLabs: try the configured route even when the key isn't visible
+      // to the app (a zshrc key); a failure keeps the take in recovered.
+      guard config.nativePipelineBlocker == nil || config.transcription.provider == "elevenlabs" else {
+        // Can't transcribe natively with these settings: say so, and retry
+        // whenever usable settings arrive.
+        let count = leftovers.count
+        DispatchQueue.main.async {
+          self.menu.showRecovered("Saved dictations waiting (\(count)): Show in Finder", action: true)
+          self.finishRecoveryPass()
+        }
+        return
+      }
       for url in leftovers {
         guard let samples = try? RecoveredTakes.samples(at: url) else {
           Log.write("recover: \(url.lastPathComponent) is unreadable; leaving it in place")
@@ -525,20 +565,22 @@ final class AppController: NSObject, NSApplicationDelegate {
       let remaining = self.leftoverTakes().count
       let done = leftovers.count - remaining
       DispatchQueue.main.async {
-        self.recoveryRunning = false
-        defer {
-          if self.recoveryRerun {
-            self.recoveryRerun = false
-            if let config = self.config { self.recoverLeftoverTakes(config: config) }
-          }
-        }
         if remaining > 0 {
           self.menu.showRecovered("Saved dictations waiting (\(remaining)): Show in Finder", action: true)
         } else if done > 0 {
           self.menu.showRecovered(
             "Recovered \(done) dictation\(done == 1 ? "" : "s") into history (see Stats)", action: false)
         }
+        self.finishRecoveryPass()
       }
+    }
+  }
+
+  private func finishRecoveryPass() {
+    recoveryRunning = false
+    if recoveryRerun {
+      recoveryRerun = false
+      if let config = self.config { recoverLeftoverTakes(config: config) }
     }
   }
 
@@ -679,7 +721,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         startupMs: Int((startedAt - hotkeyAt).rounded()),
         originalApp: original,
         retargeted: retargeted,
-        settings: SettingsFetch(queue: settingsQueue, load: loadConfig),
+        settings: SettingsFetch(queue: settingsQueue, load: loadResolved),
         chime: chime
       )
       DispatchQueue.main.asyncAfter(deadline: .now() + Self.chimeFallback) {
@@ -879,13 +921,16 @@ final class AppController: NSObject, NSApplicationDelegate {
       // Settings fetched during the recording; usually ready long before
       // stop. Without them the take is kept, not guessed at.
       var fresh: AppConfig?
+      var freshSettings: AppSettings?
       var problem: String?
       switch take.settings?.wait(timeout: 20) ?? .unavailable("no settings fetch") {
-      case .config(let config): fresh = config
+      case .loaded(let settings, let config):
+        freshSettings = settings
+        fresh = config
       case .unavailable(let reason): problem = reason
       }
-      if let fresh, fresh != cachedConfig {
-        DispatchQueue.main.async { self.adopt(fresh) }
+      if let fresh, let freshSettings, fresh != cachedConfig {
+        DispatchQueue.main.async { self.adopt(fresh, settings: freshSettings) }
       }
       // The app history records: "restore" uses the app from recording start;
       // "current" uses whatever is frontmost when processing begins. A
@@ -985,16 +1030,17 @@ final class AppController: NSObject, NSApplicationDelegate {
     line.add("kept", kept ? 1 : 0)
     Log.write(line.line)
     // Settings as of now, not as of the take (the model may have arrived).
-    let fresh = kept ? loadConfig() : nil
+    let waitingCount = kept ? leftoverTakes().count : 0
+    let fresh = kept ? loadResolved() : nil
     DispatchQueue.main.async {
       if kept {
-        self.menu.showRecovered("Saved dictations waiting (\(self.leftoverTakes().count)): Show in Finder", action: true)
+        self.menu.showRecovered("Saved dictations waiting (\(waitingCount)): Show in Finder", action: true)
       }
       if let fresh {
-        switch KeptTakeFollowUp.decide(settingsChanged: fresh != self.config,
+        switch KeptTakeFollowUp.decide(settingsChanged: fresh.config != self.config,
                                        supervisorReady: self.supervisor?.currentState.isReady == true) {
-        case .applySettings: self.apply(fresh)
-        case .recoverNow: self.recoverLeftoverTakes(config: fresh)
+        case .applySettings: self.apply(fresh.config, settings: fresh.settings)
+        case .recoverNow: self.recoverLeftoverTakes(config: fresh.config)
         case .waitForReady: break
         }
       }
@@ -1034,12 +1080,12 @@ final class AppController: NSObject, NSApplicationDelegate {
       return
     }
     if feedback { settingsModel.saving = true }
-    let load = loadConfig
+    let load = loadResolved
     work.async { [weak self] in
       // Never fails: an invalid settings.json falls back (see showConfigStatus).
-      let config = load()
+      let resolved = load()
       DispatchQueue.main.async {
-        self?.apply(config)
+        self?.apply(resolved.config, settings: resolved.settings)
         if feedback {
           self?.settingsModel.finished()
           self?.settingsModel.message = "Settings reloaded"
@@ -1048,17 +1094,17 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
   }
 
-  /// History retention for the persister, from settings.json.
-  private func adoptPersistence(_ config: AppConfig) {
-    pipeline?.persister.adopt(config, history: settingsStore.load().settings.history)
+  /// History retention for the persister, from the already-loaded settings.json.
+  private func adoptPersistence(_ config: AppConfig, history: AppSettings.History) {
+    pipeline?.persister.adopt(config, history: history)
   }
 
   /// Logged once: an isolated run ignoring a model folder in real data.
   private var warnedForbiddenModel = false
 
-  private func apply(_ config: AppConfig) {
+  private func apply(_ config: AppConfig, settings: AppSettings) {
     if !warnedForbiddenModel {
-      let configured = settingsStore.load().settings.transcription.modelPath
+      let configured = settings.transcription.modelPath
       if !configured.isEmpty, settingsEnvironment.isForbiddenModelPath(settingsEnvironment.expand(configured)) {
         warnedForbiddenModel = true
         Log.write("settings: isolated run ignores model_path \(configured) (real data); using the isolated default")
@@ -1066,12 +1112,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     let firstSettings = self.config == nil
     self.config = config
-    adoptPersistence(config)
+    self.loadedSettings = settings
+    adoptPersistence(config, history: settings.history)
     settingsModel.adopt(config)
     reloadSounds(from: config)
     showConfigStatus(config)
-    recoverLeftoverTakes(config: config)
-    configureSupervision(config, trigger: firstSettings ? .launch : .settings)
+    // Register hotkeys before kicking off supervision/recovery so dictation is ready immediately.
     do {
       let spec = try HotkeySpec.parse(config.hotkey)
       Log.write("settings: hotkey \(spec.display), settings.json (\(config.config.source)), pipeline "
@@ -1083,35 +1129,40 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let pendingHotkey {
           Log.write("settings: hotkey change to \(pendingHotkey.display) waits for the current take to end")
         }
-        return
-      }
-      pendingHotkey = nil
-      if registerHotkey(spec) {
-        status.clearError()
+      } else {
+        pendingHotkey = nil
+        if registerHotkey(spec) {
+          status.clearError()
+        }
+        syncHoldHotkey()
+        syncPasteLastHotkey()
       }
     } catch {
       pendingHotkey = nil
       fail("hotkey \"\(config.hotkey)\": \(error)")
+      syncHoldHotkey()
+      syncPasteLastHotkey()
     }
-    syncHoldHotkey()
-    syncPasteLastHotkey()
+    configureSupervision(config, trigger: firstSettings ? .launch : .settings)
+    recoverLeftoverTakes(config: config)
   }
 
   /// Takes on settings read for a take: everything except re-registering an
   /// unchanged hotkey, which could drop a press while recording.
-  private func adopt(_ fresh: AppConfig) {
+  private func adopt(_ fresh: AppConfig, settings: AppSettings) {
     if fresh.hotkey != config?.hotkey {
-      apply(fresh)
+      apply(fresh, settings: settings)
       return
     }
     let pipelineChanged = fresh.nativePipelineBlocker != config?.nativePipelineBlocker
     if fresh.config != config?.config { showConfigStatus(fresh) }
-    recoverLeftoverTakes(config: fresh)
     config = fresh
-    adoptPersistence(fresh)
+    loadedSettings = settings
+    adoptPersistence(fresh, history: settings.history)
     settingsModel.adopt(fresh)
     configureSupervision(fresh, trigger: .settings)
     reloadSounds(from: fresh)
+    recoverLeftoverTakes(config: fresh)
     if pipelineChanged {
       Log.write("settings: pipeline " + (fresh.nativePipelineBlocker.map { "takes kept (\($0))" } ?? "ready"))
     }
@@ -1274,11 +1325,28 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// Retried pastes run here, not behind other takes on `work`: they must
   /// happen while the app the user chose is still in front.
   private let pasteQueue = DispatchQueue(label: "khuluma.paste", qos: .userInitiated)
+  /// Serializes timed-out store scans/removals off the main thread.
+  private let timedOutQueue = DispatchQueue(label: "khuluma.timedout", qos: .userInitiated)
+  private var timedOutRefreshGeneration = 0
 
   /// Shows Retry / Paste / Discard while a timed-out take is kept (expired
-  /// ones are deleted here).
+  /// ones are handed off to recovered/ here). Runs off the main thread so
+  /// clicking the menu bar icon never blocks on WAV reads or recovery handoffs.
   private func refreshTimedOutItems() {
-    let entries = timedOut.all()
+    timedOutRefreshGeneration += 1
+    let generation = timedOutRefreshGeneration
+    let timedOut = self.timedOut
+    timedOutQueue.async { [weak self] in
+      let entries = timedOut.all()
+      // Main run loop (.common modes): updates the menu even while tracking open.
+      onMainRunLoop {
+        guard let self, self.timedOutRefreshGeneration == generation else { return }
+        self.applyTimedOutItems(entries)
+      }
+    }
+  }
+
+  private func applyTimedOutItems(_ entries: [TimedOutTakes.Entry]) {
     if let pending = retried, !entries.contains(pending.entry) {
       retried = nil // expired or removed
     }
@@ -1298,23 +1366,36 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   private func discardTimedOut() {
     guard !pastingRetry else { return }
-    let entries = timedOut.all()
-    entries.forEach(timedOut.remove)
     retried = nil
-    Log.write("retry: discarded \(entries.count) timed-out recording(s)")
-    refreshTimedOutItems()
+    menu.showTimedOut(retry: nil, paste: nil, discard: nil)
+    let timedOut = self.timedOut
+    timedOutQueue.async { [weak self] in
+      let entries = timedOut.all()
+      entries.forEach(timedOut.remove)
+      Log.write("retry: discarded \(entries.count) timed-out recording(s)")
+      onMainRunLoop { self?.refreshTimedOutItems() }
+    }
   }
 
   /// Transcribes the newest timed-out take again. Nothing is pasted until
   /// the user chooses "Paste retried dictation" in the app they want it in:
   /// by now, focus may be anywhere.
   private func retryTimedOut() {
-    guard let pipeline, let entry = timedOut.all().last, !retrying, retried == nil else { return }
+    guard let pipeline, !retrying, retried == nil else { return }
     retrying = true
-    refreshTimedOutItems()
+    menu.showTimedOut(retry: nil, paste: nil, discard: nil)
     status.processingStarted()
+    let timedOut = self.timedOut
     work.async { [weak self] in
       guard let self else { return }
+      guard let entry = timedOut.all().last else {
+        DispatchQueue.main.async {
+          self.retrying = false
+          self.finishProcessing(error: nil)
+          self.refreshTimedOutItems()
+        }
+        return
+      }
       let outcome = pipeline.retranscribe(entry)
       DispatchQueue.main.async {
         self.retrying = false
@@ -1482,7 +1563,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         model: statsModel, settings: settingsModel)
       statsWindow = window
       window.historyModel.retentionProvider = { [weak self] in
-        self?.settingsStore.load().settings.history.retentionDays ?? 7
+        self?.loadedSettings.history.retentionDays ?? 7
       }
       // Captured here, read off main; rewired on each show.
       let pipeline = self.pipeline
@@ -1531,11 +1612,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     work.async { [weak self] in
       guard let self else { return }
       let result = Result { try self.settingsStore.setAppRules(rules) }
-        .map { _ in self.loadConfig() }
+        .map { _ in self.loadResolved() }
       onMainRunLoop {
         switch result {
-        case .success(let config):
-          self.apply(config)
+        case .success(let resolved):
+          self.apply(resolved.config, settings: resolved.settings)
           self.settingsModel.finished(error: nil)
         case .failure(let error):
           self.settingsModel.finished(error: error.localizedDescription)
@@ -1557,11 +1638,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     work.async { [weak self] in
       guard let self else { return }
       let result = Result { try self.settingsStore.setSound(event: event, path: path, enabled: enabled) }
-        .map { _ in self.loadConfig() }
+        .map { _ in self.loadResolved() }
       onMainRunLoop {
         switch result {
-        case .success(let config):
-          self.apply(config)
+        case .success(let resolved):
+          self.apply(resolved.config, settings: resolved.settings)
           self.settingsModel.finished(error: nil)
         case .failure(let error):
           self.settingsModel.finished(error: error.localizedDescription)
@@ -1601,12 +1682,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     work.async { [weak self] in
       guard let self else { return }
       let store = self.settingsStore
-      let result = Result { try store.set(key, value: value) }.map { _ in self.loadConfig() }
+      let result = Result { try store.set(key, value: value) }.map { _ in self.loadResolved() }
       // .common modes: the menu's Auto-send switch saves while the menu tracks.
       onMainRunLoop {
         switch result {
-        case .success(let config):
-          self.apply(config)
+        case .success(let resolved):
+          self.apply(resolved.config, settings: resolved.settings)
           self.settingsModel.finished(error: nil)
         case .failure(let error):
           if key == "app.hotkey", let previousHotkey { self.registerHotkey(previousHotkey) }

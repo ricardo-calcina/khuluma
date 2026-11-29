@@ -41,12 +41,10 @@ public enum TextCleanup {
 
   // MARK: khuluma_lib_clean_fillers
 
-  private static let fillerRules: [(ICURegex, String)] = [
-    (ICURegex(
-      #"(?<![\w./@'"`-])\b(?:um+|uh+|erm)\b(?![\w/@'"`-]|\.[A-Za-z0-9])[,.]?"# + "\(s)*",
-      caseInsensitive: true), ""),
-    (ICURegex("\(s)+"), " "),
-  ]
+  static let defaultFillerRegex = ICURegex(
+    #"(?<![\w./@'"`-])\b(?:um+|uh+|erm)\b(?![\w/@'"`-]|\.[A-Za-z0-9])[,.]?"# + "\(s)*",
+    caseInsensitive: true)
+  private static let fillerSpaceRun = ICURegex("\(s)+")
   private static let fillerTidy: [(ICURegex, String)] = [
     (ICURegex(" ,"), ","),
     (ICURegex(" \\."), "."),
@@ -55,26 +53,24 @@ public enum TextCleanup {
   private static let leadingSpace = ICURegex("^ ")
   private static let trailingSpace = ICURegex(" $")
 
-  /// Removes hesitation sounds, preserving hedges and quoted words.
-  /// Like the Perl, it also folds each line
-  /// break into the following text (`a\nb` becomes `ab`).
-  public static func cleanFillers(_ text: String, words: [String]? = nil) -> String {
-    var rules = fillerRules
-    if let words {
-      let phrases = words.sorted { $0.utf8.count > $1.utf8.count }.map {
-        NSRegularExpression.escapedPattern(for: PerlText.byteView($0.utf8))
-      }
-      let pattern = phrases.isEmpty ? "(?!)" : phrases.joined(separator: "|")
-      rules[0] = (ICURegex(
-        #"(?<![\w./@'"`-])(?:"# + pattern + #")(?![\w/@'"`-]|\.[A-Za-z0-9])[,.]?"# + "\(s)*",
-        caseInsensitive: true), "")
+  /// Compiles a filler-word list into the byte-mode regex `cleanFillers` runs.
+  static func compileFillerRegex(words: [String]?) -> ICURegex {
+    guard let words else { return defaultFillerRegex }
+    let phrases = words.sorted { $0.utf8.count > $1.utf8.count }.map {
+      NSRegularExpression.escapedPattern(for: PerlText.byteView($0.utf8))
     }
-    return PerlText.byteMode(text) { bytes in
+    let pattern = phrases.isEmpty ? "(?!)" : phrases.joined(separator: "|")
+    return ICURegex(
+      #"(?<![\w./@'"`-])(?:"# + pattern + #")(?![\w/@'"`-]|\.[A-Za-z0-9])[,.]?"# + "\(s)*",
+      caseInsensitive: true)
+  }
+
+  /// Removes hesitation sounds using a precompiled filler regex.
+  static func cleanFillers(_ text: String, regex: ICURegex) -> String {
+    PerlText.byteMode(text) { bytes in
       PerlText.eachLine(bytes) { line in
-        var out = line
-        for (rule, template) in rules {
-          out = rule.replaceAll(out, template: template)
-        }
+        var out = regex.replaceAll(line, template: "")
+        out = fillerSpaceRun.replaceAll(out, template: " ")
         out = leadingSpace.replaceFirst(out, template: "")
         out = trailingSpace.replaceFirst(out, template: "")
         for (rule, template) in fillerTidy {
@@ -83,6 +79,13 @@ public enum TextCleanup {
         return out
       }
     }
+  }
+
+  /// Removes hesitation sounds, preserving hedges and quoted words.
+  /// Like the Perl, it also folds each line
+  /// break into the following text (`a\nb` becomes `ab`).
+  public static func cleanFillers(_ text: String, words: [String]? = nil) -> String {
+    cleanFillers(text, regex: compileFillerRegex(words: words))
   }
 
   // MARK: khuluma_lib_clean_repeats

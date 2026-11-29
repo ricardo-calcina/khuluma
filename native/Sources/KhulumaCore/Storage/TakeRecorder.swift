@@ -224,7 +224,7 @@ public struct TakeRecorder: Sendable {
           metrics: metrics,
           audio: audio)
         entry.delivered = !Self.keepsUndelivered(r)
-        switch try writer.save(entry, protectedTakeIds: protectedTakeIds, log: log) {
+        switch try writer.save(entry, protectedTakeIds: protectedTakeIds, checkDuplicate: false, log: log) {
         case .saved: return .written
         case .alreadySaved: return .alreadyThere
         }

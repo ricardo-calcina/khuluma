@@ -20,6 +20,9 @@ public struct VocabCorrector: Sendable {
   /// untouched (`cat`), skipping compaction and whitespace tidying too.
   let rules: [Rule]?
 
+  /// No-op corrector when no vocabulary file is active or loading failed.
+  static let passthrough = VocabCorrector(files: [])
+
   /// The JSON sheet when present; otherwise the retained text vocab file.
   public static func files(configDir: String) -> [String] {
     let sheet = VocabularySheet.path(configDir: configDir)

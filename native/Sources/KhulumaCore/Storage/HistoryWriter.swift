@@ -62,9 +62,16 @@ public struct HistoryWriter: Sendable {
   /// Prunes expired entries (sparing `protectedTakeIds`, the takes still in
   /// the spool), then saves the entry once per take id.
   public func save(_ entry: Entry, protectedTakeIds: Set<String> = [], log: (String) -> Void = { _ in }) throws -> Outcome {
+    try save(entry, protectedTakeIds: protectedTakeIds, checkDuplicate: true, log: log)
+  }
+
+  /// Internal entry point allowing callers that already checked `entryURL(takeId:)`
+  /// under `.data.lock` (`TakeRecorder.saveHistory`) to skip a second full scan.
+  func save(_ entry: Entry, protectedTakeIds: Set<String> = [], checkDuplicate: Bool,
+            log: (String) -> Void = { _ in }) throws -> Outcome {
     try DataFiles.ensureDirectory(directory)
     do { try prune(protecting: protectedTakeIds) } catch { log("history: retention cleanup failed: \(error.localizedDescription)") }
-    if let takeId = entry.takeId, !takeId.isEmpty, let existing = entryURL(takeId: takeId) {
+    if checkDuplicate, let takeId = entry.takeId, !takeId.isEmpty, let existing = entryURL(takeId: takeId) {
       return .alreadySaved(existing)
     }
     let data = Data(document(entry).utf8)
@@ -85,10 +92,12 @@ public struct HistoryWriter: Sendable {
     throw DataFiles.Failure("history: no free name for \(stem)")
   }
 
-  /// The entry already saved for this take, if any.
+  /// The entry already saved for this take, if any. Scans newest-first and
+  /// pre-filters raw bytes for `takeId` before invoking `JSONSerialization`.
   public func entryURL(takeId: String) -> URL? {
-    let needle = Data("\"take_id\"".utf8)
-    for url in entries() {
+    guard !takeId.isEmpty else { return nil }
+    let needle = Data(takeId.utf8)
+    for url in entries().reversed() {
       guard let data = try? Data(contentsOf: url), data.range(of: needle) != nil,
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             object["take_id"] as? String == takeId else { continue }
@@ -286,22 +295,48 @@ public struct DebugArchive: Sendable {
     return stat(path, &info) == 0 ? Int(info.st_size) : nil
   }
 
-  /// Duration of a PCM WAV from its header (the CLI asked ffprobe).
+  /// Duration of a PCM WAV from its header chunks (without loading the full
+  /// audio payload into memory).
   static func wavDurationMs(_ url: URL) -> Int? {
-    guard let data = try? Data(contentsOf: url), data.count >= 12,
-          data.prefix(4) == Data("RIFF".utf8), data[8..<12] == Data("WAVE".utf8) else { return nil }
-    func u32(_ at: Int) -> Int { Int(data[at]) | Int(data[at + 1]) << 8 | Int(data[at + 2]) << 16 | Int(data[at + 3]) << 24 }
+    guard let fileSize = fileSize(url.path), fileSize >= 12,
+          let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    defer { try? handle.close() }
+    guard let riff = try? handle.read(upToCount: 12), riff.count == 12,
+          riff.prefix(4) == Data("RIFF".utf8), riff.dropFirst(8).prefix(4) == Data("WAVE".utf8) else { return nil }
+    func u32(_ data: Data, _ at: Int) -> Int {
+      let i = data.startIndex + at
+      return Int(data[i]) | Int(data[i + 1]) << 8 | Int(data[i + 2]) << 16 | Int(data[i + 3]) << 24
+    }
+    let fmtID = Data("fmt ".utf8)
+    let dataID = Data("data".utf8)
     var offset = 12
     var byteRate: Int?
-    while offset + 8 <= data.count {
-      let id = data[offset..<offset + 4], size = u32(offset + 4)
-      if id == Data("fmt ".utf8), offset + 16 <= data.count { byteRate = u32(offset + 16) }
-      if id == Data("data".utf8) {
-        guard let rate = byteRate, rate > 0 else { return nil }
-        let bytes = min(size, data.count - offset - 8)
-        return Int((Double(bytes) / Double(rate) * 1000).rounded())
+    var dataBytes: Int?
+    while offset + 8 <= fileSize {
+      guard (try? handle.seek(toOffset: UInt64(offset))) != nil,
+            let header = try? handle.read(upToCount: 8), header.count == 8 else { return nil }
+      let id = header.prefix(4)
+      let size = u32(header, 4)
+      let bodyStart = offset + 8
+      if id == fmtID {
+        guard size >= 12, bodyStart + 12 <= fileSize,
+              let fmt = try? handle.read(upToCount: 12), fmt.count == 12 else { return nil }
+        byteRate = u32(fmt, 8)
+        if let dataBytes {
+          guard let rate = byteRate, rate > 0 else { return nil }
+          return Int((Double(dataBytes) / Double(rate) * 1000).rounded())
+        }
+      } else if id == dataID {
+        let bytes = min(size, fileSize - bodyStart)
+        if let rate = byteRate {
+          guard rate > 0 else { return nil }
+          return Int((Double(bytes) / Double(rate) * 1000).rounded())
+        }
+        dataBytes = bytes
       }
-      offset += 8 + size + (size & 1)
+      let paddedSize = size + (size & 1)
+      guard paddedSize >= 0, bodyStart <= fileSize - paddedSize else { break }
+      offset = bodyStart + paddedSize
     }
     return nil
   }

@@ -301,6 +301,72 @@ struct StorageTests {
     #expect(!DebugArchive.deleteWorkingAudio(notOurs.path, roots: [root]))
   }
 
+  @Test func wavDurationMsReadsStandardAndExtendedHeaders() throws {
+    let root = try makeRoot()
+    func u32(_ v: Int) -> Data { withUnsafeBytes(of: UInt32(v).littleEndian) { Data($0) } }
+    func u16(_ v: Int) -> Data { withUnsafeBytes(of: UInt16(v).littleEndian) { Data($0) } }
+
+    // Standard 44-byte header PCM WAV: 16 kHz mono 16-bit (32000 B/s), 48000 bytes = 1500 ms.
+    let standard = root.appendingPathComponent("standard.wav")
+    try writeWAV(standard, bytes: 48_000)
+    #expect(DebugArchive.wavDurationMs(standard) == 1500)
+
+    // Extended-header WAV: JUNK + odd-size LIST (tests word-alignment pad) + 40-byte extensible fmt + fact + data.
+    var chunks = Data()
+    // JUNK chunk (8 bytes payload)
+    chunks.append(Data("JUNK".utf8)); chunks.append(u32(8)); chunks.append(Data(count: 8))
+    // Odd-length LIST chunk (13 bytes payload + 1 pad byte)
+    chunks.append(Data("LIST".utf8)); chunks.append(u32(13)); chunks.append(Data(repeating: 0x41, count: 13)); chunks.append(0)
+    // 40-byte WAVE_FORMAT_EXTENSIBLE fmt chunk (48 kHz stereo 16-bit => byteRate = 192000 B/s)
+    chunks.append(Data("fmt ".utf8)); chunks.append(u32(40))
+    chunks.append(u16(0xFFFE)); chunks.append(u16(2)); chunks.append(u32(48_000)); chunks.append(u32(192_000))
+    chunks.append(u16(4)); chunks.append(u16(16)); chunks.append(Data(count: 24))
+    // fact chunk (4 bytes payload)
+    chunks.append(Data("fact".utf8)); chunks.append(u32(4)); chunks.append(u32(24_000))
+    // data chunk: 96000 bytes at 192000 B/s = 500 ms
+    chunks.append(Data("data".utf8)); chunks.append(u32(96_000)); chunks.append(Data(count: 96_000))
+    var extended = Data("RIFF".utf8); extended.append(u32(4 + chunks.count)); extended.append(Data("WAVE".utf8)); extended.append(chunks)
+    let extendedURL = root.appendingPathComponent("extended.wav")
+    try extended.write(to: extendedURL)
+    #expect(DebugArchive.wavDurationMs(extendedURL) == 500)
+
+    // Truncated WAV: declared data size exceeds actual file bytes -> uses actual bytes.
+    var truncated = Data("RIFF".utf8); truncated.append(u32(36 + 64_000)); truncated.append(Data("WAVEfmt ".utf8))
+    truncated.append(u32(16)); truncated.append(u16(1)); truncated.append(u16(1))
+    truncated.append(u32(16_000)); truncated.append(u32(32_000)); truncated.append(u16(2)); truncated.append(u16(16))
+    truncated.append(Data("data".utf8)); truncated.append(u32(64_000)); truncated.append(Data(count: 16_000))
+    let truncatedURL = root.appendingPathComponent("truncated.wav")
+    try truncated.write(to: truncatedURL)
+    #expect(DebugArchive.wavDurationMs(truncatedURL) == 500)
+
+    // Non-WAV and zero-byteRate files return nil cleanly.
+    let notWAV = root.appendingPathComponent("junk.bin")
+    try Data("not a wav file".utf8).write(to: notWAV)
+    #expect(DebugArchive.wavDurationMs(notWAV) == nil)
+    var zeroRate = Data("RIFF".utf8); zeroRate.append(u32(44)); zeroRate.append(Data("WAVEfmt ".utf8))
+    zeroRate.append(u32(16)); zeroRate.append(u16(1)); zeroRate.append(u16(1))
+    zeroRate.append(u32(16_000)); zeroRate.append(u32(0)); zeroRate.append(u16(2)); zeroRate.append(u16(16))
+    zeroRate.append(Data("data".utf8)); zeroRate.append(u32(8)); zeroRate.append(Data(count: 8))
+    let zeroRateURL = root.appendingPathComponent("zero-rate.wav")
+    try zeroRate.write(to: zeroRateURL)
+    #expect(DebugArchive.wavDurationMs(zeroRateURL) == nil)
+  }
+
+  @Test func entryURLFindsNewestAndOldestAndSkipsNonMatching() throws {
+    let root = try makeRoot()
+    let rec = recorder(root)
+    for id in ["take-oldest", "take-middle", "take-newest"] {
+      #expect(rec.record(take(id)).history == .written)
+    }
+    let files = historyFiles(rec)
+    #expect(files.count == 3)
+    #expect(rec.history.entryURL(takeId: "take-newest") == files[2])
+    #expect(rec.history.entryURL(takeId: "take-middle") == files[1])
+    #expect(rec.history.entryURL(takeId: "take-oldest") == files[0])
+    #expect(rec.history.entryURL(takeId: "does-not-exist") == nil)
+    #expect(rec.history.entryURL(takeId: "") == nil)
+  }
+
   /// TakePersister refreshes History only when an entry is newly written.
   @Test func applyReportsAHistoryWriteOnlyTheFirstTime() throws {
     let root = try makeRoot()

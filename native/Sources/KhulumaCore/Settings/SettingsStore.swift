@@ -64,8 +64,13 @@ public struct SettingsStore: Sendable {
 
   /// The settings as AppConfig, the app's in-memory model.
   public func appConfig(environment: SettingsEnvironment) -> AppConfig {
+    resolved(environment: environment).config
+  }
+
+  /// Both the raw settings and their resolved AppConfig from one disk read.
+  public func resolved(environment: SettingsEnvironment) -> (settings: AppSettings, config: AppConfig) {
     let loaded = load()
-    return AppConfig(settings: loaded.settings, status: loaded.status, environment: environment)
+    return (loaded.settings, AppConfig(settings: loaded.settings, status: loaded.status, environment: environment))
   }
 
   private func fallback(_ error: String) -> Loaded {

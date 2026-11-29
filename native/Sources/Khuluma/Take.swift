@@ -75,7 +75,7 @@ struct UnsavedTake {
 /// The settings (settings.json), read in the background while recording.
 final class SettingsFetch: @unchecked Sendable {
   enum Outcome {
-    case config(AppConfig)
+    case loaded(settings: AppSettings, config: AppConfig)
     /// Not read in time.
     case unavailable(String)
   }
@@ -83,10 +83,11 @@ final class SettingsFetch: @unchecked Sendable {
   private let done = DispatchGroup()
   private var outcome: Outcome = .unavailable("settings unavailable")
 
-  init(queue: DispatchQueue, load: @escaping () -> AppConfig) {
+  init(queue: DispatchQueue, load: @escaping () -> (settings: AppSettings, config: AppConfig)) {
     done.enter()
     queue.async {
-      self.outcome = .config(load())
+      let resolved = load()
+      self.outcome = .loaded(settings: resolved.settings, config: resolved.config)
       self.done.leave()
     }
   }

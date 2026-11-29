@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Cleanup settings, built from settings.json (`AppConfig`).
@@ -61,6 +62,154 @@ public enum CleanupOutcome: Equatable, Sendable {
   }
 }
 
+/// Precompiled filler regex and vocabulary corrector for one vocabulary
+/// revision, reusable across transcripts, `failingExamples`, and `preview`.
+public struct CompiledVocabulary: Sendable {
+  let fillerRegex: ICURegex
+  let corrector: VocabCorrector
+
+  public init(sheet: VocabularySheet) {
+    self.fillerRegex = TextCleanup.compileFillerRegex(words: sheet.fillers)
+    self.corrector = VocabCorrector(sheet: sheet)
+  }
+
+  init(fillerRegex: ICURegex, corrector: VocabCorrector) {
+    self.fillerRegex = fillerRegex
+    self.corrector = corrector
+  }
+
+  static let passthrough = CompiledVocabulary(
+    fillerRegex: TextCleanup.defaultFillerRegex,
+    corrector: .passthrough
+  )
+}
+
+/// File metadata signature for vocabulary cache validation: captures device,
+/// inode, size, mtime (ns), and ctime (ns) so external edits, atomic
+/// replacements, and legacy text-vocabulary fallback transitions invalidate
+/// immediately.
+struct VocabularyFileSignature: Equatable, Sendable {
+  struct Stamp: Equatable, Sendable {
+    let dev: dev_t
+    let ino: ino_t
+    let size: off_t
+    let mtimeSec: Int
+    let mtimeNsec: Int
+    let ctimeSec: Int
+    let ctimeNsec: Int
+
+    enum Probe: Equatable, Sendable {
+      case missing
+      case symlink
+      case file(Stamp)
+    }
+
+    static func probe(_ path: String, followSymlinks: Bool) -> Probe {
+      var st = stat()
+      let ok = followSymlinks ? (stat(path, &st) == 0) : (lstat(path, &st) == 0)
+      guard ok else { return .missing }
+      if !followSymlinks && (st.st_mode & S_IFMT) == S_IFLNK { return .symlink }
+      return .file(Stamp(
+        dev: st.st_dev,
+        ino: st.st_ino,
+        size: st.st_size,
+        mtimeSec: st.st_mtimespec.tv_sec,
+        mtimeNsec: st.st_mtimespec.tv_nsec,
+        ctimeSec: st.st_ctimespec.tv_sec,
+        ctimeNsec: st.st_ctimespec.tv_nsec
+      ))
+    }
+  }
+
+  let jsonPath: String
+  let json: Stamp.Probe
+  let legacyPath: String
+  let legacy: Stamp.Probe
+
+  static func current(configDir: String) -> VocabularyFileSignature {
+    let jsonPath = VocabularySheet.path(configDir: configDir)
+    let legacyPath = configDir + "/vocab"
+    // vocabulary.json forbids symlinks (`VocabularySheet.load`); legacy `vocab` follows symlinks (`PerlText.isFile`).
+    let json = Stamp.probe(jsonPath, followSymlinks: false)
+    let legacy: Stamp.Probe = (json == .missing) ? Stamp.probe(legacyPath, followSymlinks: true) : .missing
+    return VocabularyFileSignature(jsonPath: jsonPath, json: json, legacyPath: legacyPath, legacy: legacy)
+  }
+}
+
+/// Thread-safe cache of compiled vocabularies keyed by `configDir` and validated
+/// by file signature so dictation takes compile rules once per revision.
+final class CompiledVocabularyCache: @unchecked Sendable {
+  static let shared = CompiledVocabularyCache()
+
+  private struct Entry {
+    let signature: VocabularyFileSignature
+    let compiled: CompiledVocabulary
+  }
+
+  private let lock = NSLock()
+  private var entries: [String: Entry] = [:]
+  private let maxEntries = 32
+  private var hitsCount = 0
+  private var compilesCount = 0
+
+  var stats: (hits: Int, compiles: Int) {
+    lock.withLock { (hitsCount, compilesCount) }
+  }
+
+  func reset() {
+    lock.withLock {
+      entries.removeAll()
+      hitsCount = 0
+      compilesCount = 0
+    }
+  }
+
+  func vocabulary(configDir: String, onInvalidVocabulary: @Sendable (Error) -> Void) -> CompiledVocabulary {
+    let signature = VocabularyFileSignature.current(configDir: configDir)
+    if signature.json != .symlink {
+      if let cached = lock.withLock({ () -> CompiledVocabulary? in
+        guard let entry = entries[configDir], entry.signature == signature else { return nil }
+        hitsCount += 1
+        return entry.compiled
+      }) {
+        return cached
+      }
+    }
+
+    let compiled: CompiledVocabulary
+    var cacheable = true
+    do {
+      if let sheet = try VocabularySheet.load(configDir: configDir) {
+        compiled = CompiledVocabulary(sheet: sheet)
+      } else {
+        compiled = CompiledVocabulary(
+          fillerRegex: TextCleanup.defaultFillerRegex,
+          corrector: VocabCorrector(configDir: configDir)
+        )
+      }
+    } catch {
+      onInvalidVocabulary(error)
+      cacheable = false
+      compiled = .passthrough
+    }
+
+    // Only cache when the file did not change while we were reading it.
+    let stable = cacheable && VocabularyFileSignature.current(configDir: configDir) == signature
+    lock.withLock {
+      compilesCount += 1
+      if stable {
+        if entries.count >= maxEntries, entries[configDir] == nil {
+          entries.removeAll(keepingCapacity: true)
+        }
+        entries[configDir] = Entry(signature: signature, compiled: compiled)
+      } else {
+        entries.removeValue(forKey: configDir)
+      }
+    }
+    return compiled
+  }
+}
+
 /// Swift port of the inline cleanup in `process_inline_recording`
 /// (`cleanup_raw_transcript`, `finish_transcript_text`),
 /// stage for stage, including bash's `$(...)` newline stripping between
@@ -71,11 +220,21 @@ public struct TextPipeline: Sendable {
   /// cleaned without it rather than kept forever (the user fixes the file
   /// in the Vocabulary editor).
   public let onInvalidVocabulary: @Sendable (Error) -> Void
+  let cache: CompiledVocabularyCache
 
   public init(settings: CleanupSettings,
               onInvalidVocabulary: @escaping @Sendable (Error) -> Void = TextPipeline.reportInvalidVocabulary) {
     self.settings = settings
     self.onInvalidVocabulary = onInvalidVocabulary
+    self.cache = .shared
+  }
+
+  init(settings: CleanupSettings,
+       cache: CompiledVocabularyCache,
+       onInvalidVocabulary: @escaping @Sendable (Error) -> Void = TextPipeline.reportInvalidVocabulary) {
+    self.settings = settings
+    self.onInvalidVocabulary = onInvalidVocabulary
+    self.cache = cache
   }
 
   /// Where an invalid vocabulary file is reported by default. The app sets
@@ -84,28 +243,41 @@ public struct TextPipeline: Sendable {
 
   /// `transcript` is the transcriber's output.
   public func process(transcript: String) -> CleanupOutcome {
-    let sheet: VocabularySheet?
-    do { sheet = try VocabularySheet.load(configDir: settings.configDir) }
-    catch {
-      onInvalidVocabulary(error)
-      sheet = nil
-    }
-    return process(transcript: transcript, sheet: sheet)
+    let vocabulary = cache.vocabulary(configDir: settings.configDir, onInvalidVocabulary: onInvalidVocabulary)
+    return process(transcript: transcript, vocabulary: vocabulary)
+  }
+
+  /// Cleans with a precompiled vocabulary, skipping disk reads and regex recompilation.
+  public func process(transcript: String, vocabulary: CompiledVocabulary) -> CleanupOutcome {
+    let raw = cleanRaw(PerlText.bashCapture(transcript), vocabulary: vocabulary)
+    if PerlText.isBlank(raw) { return .noSpeech }
+    return .text(raw: raw, text: finish(raw, vocabulary: vocabulary))
   }
 
   /// Cleans with `sheet` rather than the saved file: the vocabulary editor's
   /// preview of a draft, using the same stages as a take.
   public func preview(transcript: String, sheet: VocabularySheet) -> CleanupOutcome {
-    return process(transcript: transcript, sheet: sheet)
+    process(transcript: transcript, vocabulary: CompiledVocabulary(sheet: sheet))
+  }
+
+  /// Cleans with an already-compiled draft vocabulary.
+  public func preview(transcript: String, vocabulary: CompiledVocabulary) -> CleanupOutcome {
+    process(transcript: transcript, vocabulary: vocabulary)
   }
 
   /// The sheet's examples whose cleanup no longer gives the expected text,
   /// with what it gives now ("" for no speech).
   public func failingExamples(_ sheet: VocabularySheet) -> [(example: VocabularySheet.Example, got: String)] {
+    failingExamples(sheet, vocabulary: CompiledVocabulary(sheet: sheet))
+  }
+
+  /// Evaluates the sheet's examples using an already-compiled vocabulary.
+  public func failingExamples(_ sheet: VocabularySheet,
+                              vocabulary: CompiledVocabulary) -> [(example: VocabularySheet.Example, got: String)] {
     var failures: [(example: VocabularySheet.Example, got: String)] = []
     for example in sheet.examples ?? [] {
       let got: String
-      switch preview(transcript: example.said, sheet: sheet) {
+      switch preview(transcript: example.said, vocabulary: vocabulary) {
       case .noSpeech: got = ""
       case .text(_, let text): got = text
       }
@@ -115,17 +287,11 @@ public struct TextPipeline: Sendable {
     return failures
   }
 
-  private func process(transcript: String, sheet: VocabularySheet?) -> CleanupOutcome {
-    let raw = cleanRaw(PerlText.bashCapture(transcript), sheet: sheet)
-    if PerlText.isBlank(raw) { return .noSpeech }
-    return .text(raw: raw, text: finish(raw, sheet: sheet))
-  }
-
   /// `cleanup_raw_transcript`.
-  func cleanRaw(_ text: String, sheet: VocabularySheet? = nil) -> String {
+  func cleanRaw(_ text: String, vocabulary: CompiledVocabulary) -> String {
     var out = PerlText.bashCapture(TextCleanup.sanitizeArtifacts(text))
     if settings.fillersEnabled {
-      out = PerlText.bashCapture(TextCleanup.cleanFillers(out, words: sheet?.fillers))
+      out = PerlText.bashCapture(TextCleanup.cleanFillers(out, regex: vocabulary.fillerRegex))
       if settings.repeatsFilterEnabled {
         let level = PerlText.perlInt(settings.repeatsLevel)
         out = PerlText.bashCapture(TextCleanup.cleanRepeats(out, level: level))
@@ -135,11 +301,10 @@ public struct TextPipeline: Sendable {
   }
 
   /// `finish_transcript_text`.
-  func finish(_ text: String, sheet: VocabularySheet? = nil) -> String {
+  func finish(_ text: String, vocabulary: CompiledVocabulary) -> String {
     var out = text
     if settings.vocabEnabled {
-      let corrector = sheet.map(VocabCorrector.init(sheet:)) ?? VocabCorrector(configDir: settings.configDir)
-      out = PerlText.bashCapture(corrector.apply(out))
+      out = PerlText.bashCapture(vocabulary.corrector.apply(out))
     }
     return PerlText.bashCapture(TextCleanup.normalizeBritishSpelling(out, enabled: settings.britishSpelling))
   }

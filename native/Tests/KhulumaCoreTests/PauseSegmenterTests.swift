@@ -95,6 +95,30 @@ struct PauseSegmenterTests {
     #expect(cuts.count == 2)
     #expect(openStart == cuts.last!.sample)
   }
+
+  @Test func levelsWindowStaysBoundedOverLongTake() {
+    let config = PauseSegmenter.Config()
+    let segment = sine(seconds: 14) + silence(seconds: 0.5)
+    // 8 × 14.5 s = 116 s (~5,800 frames), well past the 250-frame rolling window.
+    var audio: [Float] = []
+    for _ in 0..<8 { audio.append(contentsOf: segment) }
+    audio.append(contentsOf: sine(seconds: 2))
+
+    let whole = feed(audio, config: config)
+    var chunked = PauseSegmenter(config: config)
+    var chunkedCuts: [PauseSegmenter.Cut] = []
+    var index = 0
+    while index < audio.count {
+      let end = min(index + 373, audio.count)
+      chunkedCuts.append(contentsOf: chunked.feed(Array(audio[index..<end])))
+      index = end
+    }
+    #expect(chunkedCuts == whole.cuts)
+    #expect(chunked.openStart == whole.openStart)
+    #expect(chunkedCuts.count == 8)
+    let windowCapacity = max(config.floorWindowFrames, config.forcedSearchMs / config.frameMs)
+    #expect(chunked.retainedLevelCount <= windowCapacity * 2)
+  }
 }
 
 /// LiveTranscript.join: trimming, skipping and span shifting.

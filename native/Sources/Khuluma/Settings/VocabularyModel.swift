@@ -10,7 +10,16 @@ final class VocabularyModel: ObservableObject {
   /// The new row's table id. Validation rejects control characters, so no
   /// saved entry can have it.
   static let newRowID = "\u{1}new"
-  @Published var document = VocabularySheet.empty { didSet { checkExamples() } }
+  @Published var document = VocabularySheet.empty {
+    didSet {
+      if document != oldValue {
+        compiledVocabulary = CompiledVocabulary(sheet: document)
+      }
+      checkExamples()
+    }
+  }
+  /// Precompiled filler regex and corrector for `document`, rebuilt once per draft change.
+  private var compiledVocabulary = CompiledVocabulary(sheet: .empty)
   /// Failing examples' heard text → what cleanup gives now, against the draft.
   @Published private(set) var exampleFailures: [String: String] = [:]
   /// Recent dictations' first-pass text, newest first, for new examples.
@@ -53,7 +62,7 @@ final class VocabularyModel: ObservableObject {
   }
 
   private func checkExamples() {
-    let failures = pipeline?.failingExamples(document) ?? []
+    let failures = pipeline?.failingExamples(document, vocabulary: compiledVocabulary) ?? []
     exampleFailures = Dictionary(failures.map { ($0.example.said, $0.got) }, uniquingKeysWith: { first, _ in first })
   }
 
@@ -73,7 +82,7 @@ final class VocabularyModel: ObservableObject {
   /// What the draft does to the inspected Said text (Examples only).
   var preview: (text: String, changes: [TextChange])? {
     guard let said = inspectedSaid, !said.trimmingCharacters(in: .whitespaces).isEmpty, let pipeline else { return nil }
-    switch pipeline.preview(transcript: said, sheet: document) {
+    switch pipeline.preview(transcript: said, vocabulary: compiledVocabulary) {
     case .noSpeech: return ("", [TextChange(before: said, after: "")])
     case .text(_, let text): return (text, TextChange.between(said, text))
     }

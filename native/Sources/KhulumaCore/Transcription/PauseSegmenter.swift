@@ -31,13 +31,20 @@ public struct PauseSegmenter: Sendable {
   public private(set) var openStart = 0
 
   /// Leftover samples of an incomplete frame, carried to the next feed.
+  /// Read through `pendingOffset` and compacted periodically to avoid O(n) shifts.
   private var pending: [Float] = []
-  /// Level (dB) of every completed frame, oldest first.
+  private var pendingOffset = 0
+  /// Rolling window of recent completed frame levels (dB), oldest first.
   private var levels: [Float] = []
+  /// Absolute frame index of `levels[0]`.
+  private var levelBase = 0
   /// First frame index of the current silent run, if one is open.
   private var silentFrom: Int?
   /// The current run was already checked once for a pause cut.
   private var checkedRun = false
+
+  /// Visible for tests verifying the rolling level buffer stays bounded.
+  var retainedLevelCount: Int { levels.count }
 
   public init(config: Config = Config()) {
     self.config = config
@@ -48,19 +55,43 @@ public struct PauseSegmenter: Sendable {
   public mutating func feed(_ samples: [Float]) -> [Cut] {
     pending.append(contentsOf: samples)
     var cuts: [Cut] = []
-    while pending.count >= frameSamples {
-      let frame = Array(pending.prefix(frameSamples))
-      pending.removeFirst(frameSamples)
-      levels.append(Self.level(frame))
-      evaluate(frameIndex: levels.count - 1, cuts: &cuts)
+    let step = frameSamples
+    while pending.count - pendingOffset >= step {
+      let frame = pending[pendingOffset..<(pendingOffset + step)]
+      pendingOffset += step
+      appendLevel(Self.level(frame))
+      evaluate(frameIndex: levelBase + levels.count - 1, cuts: &cuts)
+    }
+    if pendingOffset == pending.count {
+      pending.removeAll(keepingCapacity: true)
+      pendingOffset = 0
+    } else if pendingOffset >= 4096 && pendingOffset * 2 >= pending.count {
+      pending.removeFirst(pendingOffset)
+      pendingOffset = 0
     }
     return cuts
   }
 
   private var frameSamples: Int { config.frameMs * 16 }
 
+  /// Rolling window capacity: the largest lookback needed by either the noise
+  /// floor or the forced-cut quiet-spot search.
+  private var levelWindowCapacity: Int {
+    max(1, max(config.floorWindowFrames, config.forcedSearchMs / max(1, config.frameMs)))
+  }
+
+  private mutating func appendLevel(_ db: Float) {
+    levels.append(db)
+    let keep = levelWindowCapacity
+    if levels.count >= keep * 2 {
+      let drop = levels.count - keep
+      levels.removeFirst(drop)
+      levelBase += drop
+    }
+  }
+
   private mutating func evaluate(frameIndex index: Int, cuts: inout [Cut]) {
-    let silent = levels[index] < threshold(upTo: index)
+    let silent = levels[index - levelBase] < threshold(upTo: index)
     if silent {
       if silentFrom == nil {
         silentFrom = index
@@ -93,7 +124,7 @@ public struct PauseSegmenter: Sendable {
   /// Below 25 frames there is no reliable floor: use the loudest threshold.
   private func threshold(upTo index: Int) -> Float {
     let first = max(0, index - config.floorWindowFrames + 1)
-    let window = levels[first...index]
+    let window = levels[(first - levelBase)...(index - levelBase)]
     guard window.count >= 25 else { return config.maxThresholdDb }
     let sorted = window.sorted()
     let floor = sorted[(sorted.count - 1) / 10]
@@ -110,7 +141,8 @@ public struct PauseSegmenter: Sendable {
     var bestMean = Float.greatestFiniteMagnitude
     if first <= index - 4 {
       for start in first...(index - 4) {
-        let mean = levels[start...(start + 4)].reduce(0, +) / 5
+        let local = start - levelBase
+        let mean = levels[local...(local + 4)].reduce(0, +) / 5
         if mean < bestMean {
           bestMean = mean
           bestStart = start
@@ -121,7 +153,7 @@ public struct PauseSegmenter: Sendable {
   }
 
   /// Frame level in dBFS: 20·log10(max(rms, 1e-7)).
-  private static func level(_ frame: [Float]) -> Float {
+  private static func level(_ frame: ArraySlice<Float>) -> Float {
     var sum: Float = 0
     for sample in frame { sum += sample * sample }
     return 20 * log10(max((sum / Float(frame.count)).squareRoot(), 1e-7))

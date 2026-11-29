@@ -15,11 +15,17 @@ import Foundation
 /// on main.
 public final class InFlightTakes: @unchecked Sendable {
   public let store: RecoveredTakes
+  /// Guards `takes` and `preserving` only; never held across disk I/O.
   private let lock = NSLock()
+  /// Serializes disk writes (`saveAll` and `keep`) so concurrent saves never
+  /// duplicate or clobber files. Always acquired before `lock`.
+  private let saveLock = NSLock()
   private var takes: [String: Entry] = [:]
   /// Set by the first `saveAll` (Quit): from then on no take's audio is
   /// dropped without a copy on disk.
   private var preserving = false
+  /// Overridable by tests to pause mid-write and exercise concurrent settlement.
+  var writeAudio: @Sendable ([Float], String, Date) throws -> URL
 
   private struct Entry {
     let samples: [Float]
@@ -31,6 +37,9 @@ public final class InFlightTakes: @unchecked Sendable {
 
   public init(store: RecoveredTakes) {
     self.store = store
+    self.writeAudio = { samples, takeId, date in
+      try store.save(samples: samples, takeId: takeId, at: date)
+    }
   }
 
   /// Tracks a stopped take's audio and returns its id (its saved copy's
@@ -64,27 +73,51 @@ public final class InFlightTakes: @unchecked Sendable {
 
   /// Writes every take not saved yet; a held take, once written, is the
   /// store's. Returns how many were written now and how many couldn't be
-  /// (those stay; calling again retries them).
+  /// (those stay; calling again retries them). Snapshots entries under lock,
+  /// writes WAVs outside the lock, then reconciles by take id under lock so
+  /// settling takes are never blocked by disk I/O.
   @discardableResult
   public func saveAll(at date: Date = Date()) -> (saved: Int, failed: Int) {
-    // Held across the writes, so a take that finishes meanwhile waits and
-    // then deletes its new copy.
-    lock.withLock {
-      preserving = true
-      var saved = 0
-      var failed = 0
-      for (takeId, entry) in takes where entry.saved == nil {
-        if let url = try? store.save(samples: entry.samples, takeId: takeId, at: date) {
-          if entry.held {
-            takes.removeValue(forKey: takeId)
-          } else {
-            takes[takeId]?.saved = url
-          }
-          saved += 1
-        } else {
-          failed += 1
+    saveLock.withLock {
+      let pending: [(takeId: String, samples: [Float])] = lock.withLock {
+        preserving = true
+        return takes.compactMap { takeId, entry in
+          entry.saved == nil ? (takeId, entry.samples) : nil
         }
       }
+      var written: [(takeId: String, url: URL?)] = []
+      written.reserveCapacity(pending.count)
+      for item in pending {
+        let url = try? writeAudio(item.samples, item.takeId, date)
+        written.append((item.takeId, url))
+      }
+      var saved = 0
+      var failed = 0
+      var orphans: [URL] = []
+      lock.withLock {
+        for (takeId, url) in written {
+          guard let entry = takes[takeId] else {
+            // Settled (`finish`) or discarded while we were writing: drop the orphan copy.
+            if let url { orphans.append(url) }
+            continue
+          }
+          guard entry.saved == nil else {
+            if let url, url != entry.saved { orphans.append(url) }
+            continue
+          }
+          if let url {
+            if entry.held {
+              takes.removeValue(forKey: takeId)
+            } else {
+              takes[takeId]?.saved = url
+            }
+            saved += 1
+          } else {
+            failed += 1
+          }
+        }
+      }
+      for url in orphans { store.remove(url) }
       return (saved, failed)
     }
   }
@@ -117,15 +150,36 @@ public final class InFlightTakes: @unchecked Sendable {
   /// tracking the take without deleting it. If it can't be written, the
   /// take is held for the next `saveAll`.
   public func keep(_ takeId: String, at date: Date = Date()) throws -> URL {
-    try lock.withLock {
-      guard let entry = takes[takeId] else { throw CocoaError(.fileNoSuchFile) }
-      do {
-        let url = try entry.saved ?? store.save(samples: entry.samples, takeId: takeId, at: date)
-        takes.removeValue(forKey: takeId)
+    try saveLock.withLock {
+      enum Action {
+        case missing
+        case existing(URL)
+        case write([Float])
+      }
+      let action: Action = lock.withLock {
+        guard let entry = takes[takeId] else { return .missing }
+        if let saved = entry.saved {
+          takes.removeValue(forKey: takeId)
+          return .existing(saved)
+        }
+        return .write(entry.samples)
+      }
+      switch action {
+      case .missing:
+        throw CocoaError(.fileNoSuchFile)
+      case .existing(let url):
         return url
-      } catch {
-        takes[takeId]?.held = true
-        throw error
+      case .write(let samples):
+        do {
+          let url = try writeAudio(samples, takeId, date)
+          let kept = lock.withLock { takes.removeValue(forKey: takeId) != nil }
+          if kept { return url }
+          store.remove(url)
+          throw CocoaError(.fileNoSuchFile)
+        } catch {
+          lock.withLock { takes[takeId]?.held = true }
+          throw error
+        }
       }
     }
   }

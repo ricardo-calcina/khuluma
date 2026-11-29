@@ -96,6 +96,23 @@ final class AudioRecorder {
   /// Checked once the take ends, off the stop path.
   private var choiceChangedDuringTake = false
 
+  /// Reusable 16 kHz conversion buffer owned exclusively by one tap generation
+  /// (AVAudioEngine invokes a tap's callback serially). Grows only when an input
+  /// buffer needs a larger capacity, avoiding ~47 allocations/sec on CoreAudio.
+  private final class ConversionBuffer: @unchecked Sendable {
+    private var buffer: AVAudioPCMBuffer?
+
+    func acquire(format: AVAudioFormat, capacity: AVAudioFrameCount) -> AVAudioPCMBuffer? {
+      if let buffer, buffer.frameCapacity >= capacity {
+        buffer.frameLength = 0
+        return buffer
+      }
+      let fresh = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity)
+      buffer = fresh
+      return fresh
+    }
+  }
+
   private func observeConfiguration() {
     if let configurationObserver {
       NotificationCenter.default.removeObserver(configurationObserver)
@@ -477,9 +494,10 @@ final class AudioRecorder {
 
     let started: Double
     do {
+      let conversionBuffer = ConversionBuffer()
       try ObjCException.catching {
         engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { [weak self] buffer, _ in
-          self?.append(buffer, tap: tapID)
+          self?.append(buffer, tap: tapID, outputBuffer: conversionBuffer)
         }
       }
       started = monotonicMs()
@@ -592,7 +610,7 @@ final class AudioRecorder {
     lock.withLock { if tapID == tap, !capturing { ringGap = true } }
   }
 
-  private func append(_ buffer: AVAudioPCMBuffer, tap: Int) {
+  private func append(_ buffer: AVAudioPCMBuffer, tap: Int, outputBuffer: ConversionBuffer) {
     let format = CaptureFormat(buffer.format)
     // Explicit self and types: the local `converter` below otherwise makes
     // this closure a circular reference for some Swift compilers (CI).
@@ -637,7 +655,7 @@ final class AudioRecorder {
     guard let converter else { return }
     let ratio = targetFormat.sampleRate / buffer.format.sampleRate
     let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
-    guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else {
+    guard let output = outputBuffer.acquire(format: targetFormat, capacity: capacity) else {
       markIdleGap(tap: tap)
       return
     }
