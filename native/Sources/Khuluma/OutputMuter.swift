@@ -33,25 +33,25 @@ final class OutputMuter {
       Log.write("mute: skipped (no default output device)")
       return
     }
-    var muteAddress = Address.mute
-    let muteSettable = Self.isSettable(device, &muteAddress)
-    let muted = Self.getUInt32(device, &muteAddress) == 1
-    var volumeAddress = Self.volumeAddress(for: device)
+    let muteAddress = Self.muteAddress
+    let muteSettable = CoreAudioProperty.isSettable(device, muteAddress)
+    let muted = CoreAudioProperty.uint32(device, muteAddress) == 1
+    let volumeAddress = Self.volumeAddress(for: device)
     let volumeSettable = volumeAddress != nil
-    let volume = volumeAddress != nil ? Self.getFloat(device, &volumeAddress!) : 0
+    let volume = volumeAddress.flatMap { CoreAudioProperty.float(device, $0) } ?? 0
     switch OutputMutePolicy.plan(muteSettable: muteSettable, currentlyMuted: muted,
                                  volumeSettable: volumeSettable, currentVolume: volume) {
     case .none(let reason):
       Log.write("mute: skipped (\(reason))")
     case .setMute:
-      guard Self.setUInt32(device, &muteAddress, 1) else {
+      guard CoreAudioProperty.set(device, muteAddress, UInt32(1)) else {
         Log.write("mute: could not mute \(uid)")
         return
       }
       save(Applied(deviceID: device, uid: uid, method: .mute, volume: volume))
       Log.write("mute: muted \(uid)")
     case .zeroVolume(let restore):
-      guard var address = volumeAddress, Self.setFloat(device, &address, 0) else {
+      guard let address = volumeAddress, CoreAudioProperty.set(device, address, Float(0)) else {
         Log.write("mute: could not zero the volume of \(uid)")
         return
       }
@@ -79,10 +79,10 @@ final class OutputMuter {
       Log.write("mute: the muted device (\(applied.uid)) is gone; nothing to restore")
       return
     }
-    var muteAddress = Address.mute
-    let nowMuted = Self.getUInt32(device, &muteAddress) == 1
-    var volumeAddress = Self.volumeAddress(for: device)
-    let nowVolume = volumeAddress != nil ? Self.getFloat(device, &volumeAddress!) : 0
+    let muteAddress = Self.muteAddress
+    let nowMuted = CoreAudioProperty.uint32(device, muteAddress) == 1
+    let volumeAddress = Self.volumeAddress(for: device)
+    let nowVolume = volumeAddress.flatMap { CoreAudioProperty.float(device, $0) } ?? 0
     let plan: OutputMutePolicy.Plan = applied.method == .mute ? .setMute : .zeroVolume(restore: applied.volume)
     guard OutputMutePolicy.shouldRestore(applied: plan, nowMuted: nowMuted, nowVolume: nowVolume) else {
       Log.write("mute: left \(applied.uid) alone (changed while muted)")
@@ -90,12 +90,12 @@ final class OutputMuter {
     }
     switch applied.method {
     case .mute:
-      guard Self.setUInt32(device, &muteAddress, 0) else {
+      guard CoreAudioProperty.set(device, muteAddress, UInt32(0)) else {
         Log.write("mute: could not unmute \(applied.uid)")
         return
       }
     case .volume:
-      guard var address = volumeAddress, Self.setFloat(device, &address, applied.volume) else {
+      guard let address = volumeAddress, CoreAudioProperty.set(device, address, applied.volume) else {
         Log.write("mute: could not restore the volume of \(applied.uid)")
         return
       }
@@ -129,100 +129,32 @@ final class OutputMuter {
 
   // MARK: CoreAudio
 
-  private enum Address {
-    static var mute = AudioObjectPropertyAddress(
-      mSelector: kAudioDevicePropertyMute,
-      mScope: kAudioDevicePropertyScopeOutput,
-      mElement: kAudioObjectPropertyElementMain)
-  }
+  private static let muteAddress = CoreAudioProperty.address(kAudioDevicePropertyMute,
+                                                              scope: kAudioDevicePropertyScopeOutput)
 
   /// The main-element volume scalar, else the virtual main volume.
   private static func volumeAddress(for device: AudioDeviceID) -> AudioObjectPropertyAddress? {
-    var scalar = AudioObjectPropertyAddress(
-      mSelector: kAudioDevicePropertyVolumeScalar,
-      mScope: kAudioDevicePropertyScopeOutput,
-      mElement: kAudioObjectPropertyElementMain)
-    if isSettable(device, &scalar) { return scalar }
+    let scalar = CoreAudioProperty.address(kAudioDevicePropertyVolumeScalar, scope: kAudioDevicePropertyScopeOutput)
+    if CoreAudioProperty.isSettable(device, scalar) { return scalar }
     // The virtual main volume ('vvol'), for devices without a per-channel
     // volume (the constant isn't in this SDK's Swift overlay).
-    var virtual = AudioObjectPropertyAddress(
-      mSelector: AudioObjectPropertySelector(0x7676_6F6C),
-      mScope: kAudioDevicePropertyScopeOutput,
-      mElement: kAudioObjectPropertyElementMain)
-    return isSettable(device, &virtual) ? virtual : nil
+    let virtual = CoreAudioProperty.address(AudioObjectPropertySelector(0x7676_6F6C), scope: kAudioDevicePropertyScopeOutput)
+    return CoreAudioProperty.isSettable(device, virtual) ? virtual : nil
   }
 
   private static func defaultOutput() -> AudioDeviceID? {
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-      mScope: kAudioObjectPropertyScopeGlobal,
-      mElement: kAudioObjectPropertyElementMain)
-    var device = AudioDeviceID(0)
-    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
-          device != kAudioDeviceUnknown else { return nil }
-    return device
+    CoreAudioProperty.systemDevice(kAudioHardwarePropertyDefaultOutputDevice)
   }
 
   private static func uid(of device: AudioDeviceID) -> String? {
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioDevicePropertyDeviceUID,
-      mScope: kAudioObjectPropertyScopeGlobal,
-      mElement: kAudioObjectPropertyElementMain)
-    var uid: Unmanaged<CFString>?
-    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-    guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &uid) == noErr else { return nil }
-    return uid?.takeUnretainedValue() as String?
-  }
-
-  /// Every output device, for finding the remembered one by UID.
-  private static func allDevices() -> [AudioDeviceID] {
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioHardwarePropertyDevices,
-      mScope: kAudioObjectPropertyScopeGlobal,
-      mElement: kAudioObjectPropertyElementMain)
-    var size: UInt32 = 0
-    let system = AudioObjectID(kAudioObjectSystemObject)
-    guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return [] }
-    var devices = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
-    guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &devices) == noErr else { return [] }
-    return devices
+    CoreAudioProperty.string(device, kAudioDevicePropertyDeviceUID)
   }
 
   private static func device(uid: String) -> AudioDeviceID? {
-    allDevices().first { self.uid(of: $0) == uid }
+    CoreAudioProperty.allDevices().first { self.uid(of: $0) == uid }
   }
 
   private static func device(id: AudioDeviceID) -> AudioDeviceID? {
-    allDevices().contains(id) ? id : nil
-  }
-
-  private static func isSettable(_ device: AudioDeviceID, _ address: inout AudioObjectPropertyAddress) -> Bool {
-    var settable = DarwinBoolean(false)
-    return AudioObjectIsPropertySettable(device, &address, &settable) == noErr && settable.boolValue
-  }
-
-  private static func getUInt32(_ device: AudioDeviceID, _ address: inout AudioObjectPropertyAddress) -> UInt32 {
-    var value: UInt32 = 0
-    var size = UInt32(MemoryLayout<UInt32>.size)
-    guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return 0 }
-    return value
-  }
-
-  private static func getFloat(_ device: AudioDeviceID, _ address: inout AudioObjectPropertyAddress) -> Float {
-    var value: Float = 0
-    var size = UInt32(MemoryLayout<Float>.size)
-    guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return 0 }
-    return value
-  }
-
-  private static func setUInt32(_ device: AudioDeviceID, _ address: inout AudioObjectPropertyAddress, _ value: UInt32) -> Bool {
-    var copy = value
-    return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &copy) == noErr
-  }
-
-  private static func setFloat(_ device: AudioDeviceID, _ address: inout AudioObjectPropertyAddress, _ value: Float) -> Bool {
-    var copy = value
-    return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float>.size), &copy) == noErr
+    CoreAudioProperty.allDevices().contains(id) ? id : nil
   }
 }

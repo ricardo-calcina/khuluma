@@ -2,7 +2,7 @@ import Foundation
 
 /// Records one finished take in the app's own data folder with the rules the
 /// CLI's `inline record` used: usage only for a delivered `ok` take, history
-/// for a delivered `ok` take or a `recovered` one, none for `usage_only`.
+/// for a delivered `ok` take or a `recovered` one.
 /// Each destination is written under `<root>/.data.lock` and is idempotent by
 /// take id, so a replay redoes only what is missing. The caller serializes
 /// calls (one queue); the lock keeps a second app copy from interleaving.
@@ -118,7 +118,7 @@ public struct TakeRecorder: Sendable {
 
   public static func wantsUsage(_ r: TakeRecord) -> Bool { r.status == "ok" && r.delivered }
   public static func needsHistory(_ r: TakeRecord) -> Bool {
-    r.usageOnly != true && (wantsUsage(r) || r.status == "recovered" || keepsUndelivered(r))
+    wantsUsage(r) || r.status == "recovered" || keepsUndelivered(r)
   }
   /// A take whose paste failed keeps its text in history (marked not
   /// delivered) so it survives the clipboard being overwritten. Never counted.
@@ -167,7 +167,7 @@ public struct TakeRecorder: Sendable {
       if result.history.isDone, let wav {
         releaseWorkingAudio(wav, log: log)
       }
-    } else if r.usageOnly != true, settings.keepLogs, let wav, FileManager.default.fileExists(atPath: wav.path) {
+    } else if settings.keepLogs, let wav, FileManager.default.fileExists(atPath: wav.path) {
       // A take with no transcript to save (no speech, failed): keep only its
       // debug copy, then release the working file.
       if archive.archive(wav: wav, record: r, captureGapMs: captureGap(r)) != nil, r.status != "recovered" {
@@ -246,12 +246,16 @@ extension TakeRecorder {
   /// Records a spooled take: writes what it still needs, saves each newly
   /// done destination's flag, and removes the spool file once everything is
   /// done. Every take still in the spool is protected from pruning. Returns
-  /// whether the take is fully recorded.
+  /// whether the take is fully recorded; `onResult` sees what was written
+  /// (e.g. to refresh a History view only when an entry was added).
+  @discardableResult
   public func apply(_ take: PendingTake, spooled: URL?, pending: PendingRecords,
-                    log: @escaping (String) -> Void = { _ in }) -> Bool {
+                    log: @escaping (String) -> Void = { _ in },
+                    onResult: (Result) -> Void = { _ in }) -> Bool {
     var protected = Set(pending.leftovers().records.map(\.take.record.takeId))
     protected.insert(take.record.takeId)
     let result = record(take.record, done: take.done, protectedTakeIds: protected, log: log)
+    onResult(result)
     if let spooled {
       for (destination, step) in [(PendingTake.Destination.history, result.history), (.usage, result.usage)]
       where step.isDone && !take.done[destination] {

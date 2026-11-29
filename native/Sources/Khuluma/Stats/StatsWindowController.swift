@@ -207,8 +207,10 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
     historyModel.reloadIfShowing(navigation.selection)
   }
 
-  /// After a take settles: the History page refreshes only while showing.
+  /// A take added a history entry: reload only while the History page is on
+  /// screen (a hidden window reloads when it next becomes key).
   func refreshHistoryIfShowing() {
+    guard window?.isVisible == true, navigation.selection == .history else { return }
     historyModel.reloadIfShowing(navigation.selection)
   }
   func windowWillClose(_ notification: Notification) {

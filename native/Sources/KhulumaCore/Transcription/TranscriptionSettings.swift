@@ -23,13 +23,12 @@ public struct TranscriptionSettings: Codable, Equatable, Sendable {
   public var tailRescueMinMs: String
   public var keepLogs: Bool
   public var timeoutSeconds: String
-  public var processingDir: String
 
   public init(
     socketPath: String, modelPath: String?, modelVersion: String? = "v3", modelLabel: String = "parakeet",
     language: String = "en", tailPadMs: String = "500", tailRescue: Bool = true, tailRescueMs: String = "",
     tailRescueMinMs: String = "", keepLogs: Bool = false,
-    timeoutSeconds: String = "600", processingDir: String = TakeMarker.defaultDirectory,
+    timeoutSeconds: String = "600",
     provider: String = "parakeet", keyAvailable: Bool = false, scribeTagAudioEvents: Bool = true
   ) {
     self.provider = provider
@@ -46,7 +45,6 @@ public struct TranscriptionSettings: Codable, Equatable, Sendable {
     self.tailRescueMinMs = tailRescueMinMs
     self.keepLogs = keepLogs
     self.timeoutSeconds = timeoutSeconds
-    self.processingDir = processingDir
   }
 
   enum CodingKeys: String, CodingKey {
@@ -64,7 +62,6 @@ public struct TranscriptionSettings: Codable, Equatable, Sendable {
     case tailRescueMinMs = "tail_rescue_min_ms"
     case keepLogs = "keep_logs"
     case timeoutSeconds = "timeout_seconds"
-    case processingDir = "processing_dir"
   }
 
   public init(from decoder: Decoder) throws {
@@ -83,7 +80,6 @@ public struct TranscriptionSettings: Codable, Equatable, Sendable {
     tailRescueMinMs = try values.decode(String.self, forKey: .tailRescueMinMs)
     keepLogs = try values.decode(Bool.self, forKey: .keepLogs)
     timeoutSeconds = try values.decode(String.self, forKey: .timeoutSeconds)
-    processingDir = try values.decode(String.self, forKey: .processingDir)
   }
 
   /// Why takes can't be transcribed with this configuration yet (they are

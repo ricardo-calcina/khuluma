@@ -24,9 +24,6 @@ struct Take {
   /// Settings read while recording, so each take uses the current
   /// settings.json (e.g. after a Settings change), not launch-time values.
   let settings: SettingsFetch?
-  /// Published before capture starts and removed when the take ends: the
-  /// processing dir shows a take in progress.
-  let marker: TakeMarker?
   /// The start chime: played once, when capture is confirmed.
   let chime: OneShot
   /// Stopped with the paste-only shortcut: paste, never send.
@@ -71,7 +68,6 @@ struct UnsavedTake {
   let startedEpochMs: Int
   let startupMs: Int
   let app: String?
-  let marker: TakeMarker?
   /// Its spool file is removed once the recovered copy is safely written.
   let live: LiveTake?
 }

@@ -17,6 +17,23 @@ public enum DeliveryStep: Equatable, Sendable {
   case restoreClipboard(afterMs: Int)
 }
 
+/// The bound on a delivery pause (`inline.activate_delay_ms` and
+/// `send_delay_ms` from settings.json, and every `.wait` step): a hand-edited
+/// huge value can neither stall delivery for hours nor overflow the
+/// microsecond conversion before `usleep`.
+public enum DeliveryDelay {
+  public static let range = 0...10_000
+
+  public static func clamped(_ milliseconds: Int) -> Int {
+    min(max(milliseconds, range.lowerBound), range.upperBound)
+  }
+
+  /// The pause for `usleep`, after clamping.
+  public static func microseconds(_ milliseconds: Int) -> UInt32 {
+    UInt32(clamped(milliseconds)) * 1000
+  }
+}
+
 /// Which app a take's auto-send choice comes from, per `inline.app_rules`.
 public enum AppRules {
   /// The matching rule's answer, or the global default when the app is

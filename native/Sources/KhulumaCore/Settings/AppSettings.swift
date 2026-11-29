@@ -112,8 +112,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
       sendMode = AppSettings.normalizedSendMode(try c.decodeIfPresent(String.self, forKey: .sendMode) ?? "enter")
       pasteTarget = AppSettings.normalizedPasteTarget(try c.decodeIfPresent(String.self, forKey: .pasteTarget) ?? "current")
       processSound = try c.decodeIfPresent(Bool.self, forKey: .processSound) ?? true
-      activateDelayMs = max(0, try c.decodeIfPresent(Int.self, forKey: .activateDelayMs) ?? 90)
-      sendDelayMs = max(0, try c.decodeIfPresent(Int.self, forKey: .sendDelayMs) ?? 35)
+      activateDelayMs = DeliveryDelay.clamped(try c.decodeIfPresent(Int.self, forKey: .activateDelayMs) ?? 90)
+      sendDelayMs = DeliveryDelay.clamped(try c.decodeIfPresent(Int.self, forKey: .sendDelayMs) ?? 35)
       restoreClipboard = try c.decodeIfPresent(Bool.self, forKey: .restoreClipboard) ?? false
       appRules = AppSettings.sanitizedAppRules(try c.decodeIfPresent([AppRule].self, forKey: .appRules) ?? [])
     }
@@ -185,17 +185,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
   }
 
-  public struct App: Codable, Equatable, Sendable {
-    /// Keep the Parakeet daemon warm.
-    public var superviseDaemon = true
-    public init() {}
-    enum CodingKeys: String, CodingKey { case superviseDaemon = "supervise_daemon" }
-    public init(from d: Decoder) throws {
-      let c = try d.container(keyedBy: CodingKeys.self)
-      superviseDaemon = try c.decodeIfPresent(Bool.self, forKey: .superviseDaemon) ?? true
-    }
-  }
-
   public struct Debug: Codable, Equatable, Sendable {
     public var keepLogs = false
     public init() {}
@@ -236,7 +225,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
   public var inline = Inline()
   public var cleanup = Cleanup()
   public var transcription = Transcription()
-  public var app = App()
   public var debug = Debug()
   public var history = History()
 
@@ -244,7 +232,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
   enum CodingKeys: String, CodingKey {
     case schemaVersion = "schema_version"
-    case hotkey, sounds, inline, cleanup, transcription, app, debug, history
+    case hotkey, sounds, inline, cleanup, transcription, debug, history
   }
 
   public init(from d: Decoder) throws {
@@ -259,7 +247,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
     inline = try c.decodeIfPresent(Inline.self, forKey: .inline) ?? Inline()
     cleanup = try c.decodeIfPresent(Cleanup.self, forKey: .cleanup) ?? Cleanup()
     transcription = try c.decodeIfPresent(Transcription.self, forKey: .transcription) ?? Transcription()
-    app = try c.decodeIfPresent(App.self, forKey: .app) ?? App()
     debug = try c.decodeIfPresent(Debug.self, forKey: .debug) ?? Debug()
     history = try c.decodeIfPresent(History.self, forKey: .history) ?? History()
   }
@@ -319,7 +306,6 @@ public struct SettingsEnvironment: Sendable {
   public var modelAvailable: @Sendable (_ path: String, _ version: String) -> Bool = { path, _ in
     SettingsEnvironment.isDirectory(path)
   }
-  public var processingDir: String
   public var keyAvailable: Bool
   /// Looks the ElevenLabs key up afresh at each settings load (Keychain, then
   /// shell settings); presence only. Overrides `keyAvailable` when set.
@@ -328,15 +314,13 @@ public struct SettingsEnvironment: Sendable {
   public var directoryExists: @Sendable (String) -> Bool
 
   public init(appFolder: URL, home: String, bundledSoundsDir: String? = nil,
-              defaultSocketPath: String, processingDir: String = TakeMarker.defaultDirectory,
-              keyAvailable: Bool,
+              defaultSocketPath: String, keyAvailable: Bool,
               fileExists: @escaping @Sendable (String) -> Bool = SettingsEnvironment.isRegularFile,
               directoryExists: @escaping @Sendable (String) -> Bool = SettingsEnvironment.isDirectory) {
     self.appFolder = appFolder
     self.home = home
     self.bundledSoundsDir = bundledSoundsDir
     self.defaultSocketPath = defaultSocketPath
-    self.processingDir = processingDir
     self.keyAvailable = keyAvailable
     self.fileExists = fileExists
     self.directoryExists = directoryExists
@@ -448,8 +432,7 @@ extension AppConfig {
     var cleanup = CleanupSettings(configDir: env.appFolder.path, clean: s.cleanup.enabled ? "1" : "0",
                                   repeatsLevel: String(s.cleanup.repeatsLevel),
                                   vocabClean: s.cleanup.vocabulary ? "1" : "0",
-                                  britishSpelling: s.cleanup.britishSpelling ? "1" : "0",
-                                  localeCtype: "", localeCollate: "")
+                                  britishSpelling: s.cleanup.britishSpelling ? "1" : "0")
     if s.cleanup.spokenFormatting { cleanup.spokenFormatting = "1" }  // nil when off, as the CLI reports it
     let cloud = s.transcription.provider == "elevenlabs"
     let model = s.resolvedModel(in: env)
@@ -460,10 +443,10 @@ extension AppConfig {
       modelVersion: model?.version,
       modelLabel: label, language: s.transcription.language, tailPadMs: "500", tailRescue: true,
       tailRescueMs: "", tailRescueMinMs: "", keepLogs: s.debug.keepLogs,
-      timeoutSeconds: "600", processingDir: env.processingDir, provider: s.transcription.provider,
+      timeoutSeconds: "600", provider: s.transcription.provider,
       keyAvailable: env.keyCheck?() ?? env.keyAvailable, scribeTagAudioEvents: s.transcription.scribeTagAudioEvents)
     self.init(schemaVersion: 1, hotkey: s.hotkey, sounds: sounds, soundsEnabled: s.sounds.enabled, inline: inline, cleanup: cleanup,
-              transcription: transcription, pipeline: Pipeline(supervise: s.app.superviseDaemon && !cloud),
+              transcription: transcription,
               config: status, usage: Usage(summaryPath: env.appFolder.appendingPathComponent("usage.json").path))
   }
 }

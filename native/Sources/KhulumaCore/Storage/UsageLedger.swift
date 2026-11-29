@@ -122,20 +122,32 @@ public struct UsageLedger: Sendable {
     }
     if !takeId.isEmpty && takeIds[takeId] != nil { return .duplicate }
 
+    // Checked like pause_duration_ms: a total that would overflow stays as
+    // it is (with a warning) instead of trapping.
+    func add(_ total: Int, _ amount: Int, _ name: String) -> Int {
+      let (sum, overflow) = total.addingReportingOverflow(amount)
+      if overflow { warn("usage \(name) is too large; left it unchanged") }
+      return overflow ? total : sum
+    }
     let countBefore = try Self.nonNegativeInt(deliveries["count"], "delivered_dictations.count")
-    deliveries["count"] = countBefore + 1
+    deliveries["count"] = add(countBefore, 1, "delivered_dictations.count")
     var inline = try Self.nonNegativeInt(byFlow["inline"], "delivered_dictations.by_flow.inline")
     var tmux = try Self.nonNegativeInt(byFlow["tmux"], "delivered_dictations.by_flow.tmux")
-    if flow == "inline" { inline += 1 } else { tmux += 1 }
+    if flow == "inline" {
+      inline = add(inline, 1, "delivered_dictations.by_flow.inline")
+    } else {
+      tmux = add(tmux, 1, "delivered_dictations.by_flow.tmux")
+    }
     byFlow["inline"] = inline
     byFlow["tmux"] = tmux
     deliveries["by_flow"] = byFlow
     payload["delivered_dictations"] = deliveries
     let words = WordCount.count(delivery.text)
     let recordMs = delivery.recordMs, elapsedMs = delivery.fullElapsedMs
-    payload["processed_words"] = try Self.nonNegativeInt(payload["processed_words"], "processed_words") + words
-    payload["recording_duration_ms"] = try Self.nonNegativeInt(payload["recording_duration_ms"], "recording_duration_ms") + recordMs
-    payload["full_elapsed_duration_ms"] = try Self.nonNegativeInt(payload["full_elapsed_duration_ms"], "full_elapsed_duration_ms") + elapsedMs
+    for (key, amount) in [("processed_words", words), ("recording_duration_ms", recordMs),
+                          ("full_elapsed_duration_ms", elapsedMs)] {
+      payload[key] = add(try Self.nonNegativeInt(payload[key], key), amount, key)
+    }
     // Optional and additive: a malformed value is left alone, never fatal.
     let pauseMs = delivery.speechMs.map { max(0, recordMs - min(max($0, 0), recordMs)) }
     if let pauseMs {
@@ -162,11 +174,10 @@ public struct UsageLedger: Sendable {
         let values = Self.dayFields.compactMap { Self.plainInt(bucketIn[$0]) }
         if values.count == Self.dayFields.count {
           var bucket = Dictionary(uniqueKeysWithValues: zip(Self.dayFields, values))
-          bucket["count"]! += 1
-          bucket[flow]! += 1
-          bucket["words"]! += words
-          bucket["recording_ms"]! += recordMs
-          bucket["full_elapsed_ms"]! += elapsedMs
+          for (field, amount) in [("count", 1), (flow, 1), ("words", words), ("recording_ms", recordMs),
+                                  ("full_elapsed_ms", elapsedMs)] {
+            bucket[field] = add(bucket[field]!, amount, "daily \(dayKey) \(field)")
+          }
           bucket["longest_recording_ms"] = max(bucket["longest_recording_ms"]!, recordMs)
           bucket["most_words"] = max(bucket["most_words"]!, words)
           var stored: [String: Any] = bucket
@@ -266,7 +277,9 @@ public struct UsageLedger: Sendable {
     guard let value else { return 0 }
     var result: Int?
     if let number = value as? NSNumber, !isBool(number) {
-      result = isFloating(number) ? (number.doubleValue.isFinite ? Int(number.doubleValue) : nil) : number.intValue
+      // A float truncates like Python's int(); one too large for Int (or
+      // not finite) is unreadable rather than a trap.
+      result = isFloating(number) ? Int(exactly: number.doubleValue.rounded(.towardZero)) : number.intValue
     } else if let text = value as? String {
       result = Int(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }

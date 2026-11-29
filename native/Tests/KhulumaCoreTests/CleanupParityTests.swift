@@ -50,11 +50,28 @@ struct CleanupParityTests {
     let output: String
   }
 
+  /// The CLI's effective LC_CTYPE / LC_COLLATE when bash produced a case
+  /// ("" when unset). The app always cleans in the C locale, so only C-locale
+  /// cases have bash output to match.
+  struct CaseLocale: Decodable {
+    let ctype: String?
+    let collate: String?
+
+    enum CodingKeys: String, CodingKey {
+      case ctype = "locale_ctype"
+      case collate = "locale_collate"
+    }
+
+    static func isC(_ value: String?) -> Bool { ["", "C", "POSIX"].contains(value ?? "") }
+    var isC: Bool { Self.isC(ctype) && Self.isC(collate) }
+  }
+
   struct PipelineCase: Decodable {
     let id: String
     let config: String
     let input: String
     let settings: CleanupSettings
+    let locale: CaseLocale
     let status: String
     let rawText: String
     let text: String
@@ -62,6 +79,18 @@ struct CleanupParityTests {
     enum CodingKeys: String, CodingKey {
       case id, config, input, settings, status, text
       case rawText = "raw_text"
+    }
+
+    init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      id = try c.decode(String.self, forKey: .id)
+      config = try c.decode(String.self, forKey: .config)
+      input = try c.decode(String.self, forKey: .input)
+      settings = try c.decode(CleanupSettings.self, forKey: .settings)
+      locale = try c.decode(CaseLocale.self, forKey: .settings)
+      status = try c.decode(String.self, forKey: .status)
+      rawText = try c.decode(String.self, forKey: .rawText)
+      text = try c.decode(String.self, forKey: .text)
     }
   }
 
@@ -139,7 +168,7 @@ struct CleanupParityTests {
       settings.configDir = configDir
       let outcome = TextPipeline(settings: settings).process(transcript: item.input)
 
-      if !CleanupSettings.isCLocale(settings.localeCtype) || !CleanupSettings.isCLocale(settings.localeCollate) {
+      if !item.locale.isC {
         // bash ran these in a non-C locale; the app always cleans in C now
         // (slice C3), so there's no bash output to match. It must still run.
         sawLocale = true
@@ -159,11 +188,6 @@ struct CleanupParityTests {
     }
     #expect(sawLocale, "the corpus should cover the non-C locale fallback")
     #expect(failures == 0, "\(failures) pipeline cases differ from bash")
-  }
-
-  @Test func nonCLocaleRunsNatively() {
-    let utf8 = CleanupSettings(configDir: "/c", localeCtype: "en_US.UTF-8", localeCollate: "en_US.UTF-8")
-    #expect(TextPipeline(settings: utf8).process(transcript: "hello") != .noSpeech)
   }
 
   /// An invalid vocabulary file must not keep every take forever: the take
@@ -187,8 +211,8 @@ struct CleanupParityTests {
        "british_spelling": "0", "locale_ctype": "C", "locale_collate": ""}
       """
     let settings = try JSONDecoder().decode(CleanupSettings.self, from: Data(json.utf8))
-    #expect(settings == CleanupSettings(
-      configDir: "/tmp/x", clean: "1", repeatsLevel: "2", britishSpelling: "0", localeCtype: "C", localeCollate: ""))
+    // The retired CLI's locale keys are still accepted and ignored.
+    #expect(settings == CleanupSettings(configDir: "/tmp/x", clean: "1", repeatsLevel: "2", britishSpelling: "0"))
   }
 }
 

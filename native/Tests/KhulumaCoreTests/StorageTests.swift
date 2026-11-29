@@ -158,16 +158,13 @@ struct StorageTests {
     noText.rawText = ""
     #expect(rec.record(noText) == .init(history: .notNeeded, usage: .notNeeded))
     #expect(rec.record(take("nd", status: "ok", delivered: false)) == .init(history: .notNeeded, usage: .notNeeded))
-    var usageOnly = take("uo")
-    usageOnly.usageOnly = true
-    #expect(rec.record(usageOnly) == .init(history: .notNeeded, usage: .written))
     var empty = take("noapp")
     empty.app = nil
     _ = rec.record(empty)
     #expect(historyFiles(rec).count == 3)
     let apps = try historyFiles(rec).map { (try JSONSerialization.jsonObject(with: Data(contentsOf: $0)) as? [String: Any])?["app"] as? String }
     #expect(apps.contains("current"))
-    #expect((try usage(rec)["delivered_dictations"] as? [String: Any])?["count"] as? Int == 2)
+    #expect((try usage(rec)["delivered_dictations"] as? [String: Any])?["count"] as? Int == 1)
   }
 
   @Test func pasteFailedTakeKeepsHistoryMarkedUndeliveredAndIsNeverCounted() throws {
@@ -302,6 +299,19 @@ struct StorageTests {
     let notOurs = root.appendingPathComponent("notes.wav")
     try writeWAV(notOurs)
     #expect(!DebugArchive.deleteWorkingAudio(notOurs.path, roots: [root]))
+  }
+
+  /// TakePersister refreshes History only when an entry is newly written.
+  @Test func applyReportsAHistoryWriteOnlyTheFirstTime() throws {
+    let root = try makeRoot()
+    let rec = recorder(root)
+    let pending = PendingRecords(directory: root.appendingPathComponent("pending"))
+    var results: [TakeRecorder.Result] = []
+    #expect(rec.apply(PendingTake(record: take("h1")), spooled: nil, pending: pending, onResult: { results.append($0) }))
+    #expect(rec.apply(PendingTake(record: take("h1")), spooled: nil, pending: pending, onResult: { results.append($0) }))
+    #expect(rec.apply(PendingTake(record: take("nd", status: "ok", delivered: false)), spooled: nil, pending: pending,
+                      onResult: { results.append($0) }))
+    #expect(results.map(\.history) == [.written, .alreadyThere, .notNeeded])
   }
 
   // MARK: - Review fixes: durability, protected ids, replay ordering

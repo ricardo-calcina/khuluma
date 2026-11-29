@@ -410,3 +410,62 @@ struct SpeechPaceRobustnessTests {
     #expect(result.speechMs == 1000)
   }
 }
+
+/// Out-of-range values in usage.json never trap the app.
+struct UsageLedgerBoundsTests {
+  private func write(_ payload: [String: Any]) throws -> URL {
+    let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("ledger-bounds-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let url = root.appendingPathComponent("usage.json")
+    try JSONSerialization.data(withJSONObject: payload).write(to: url)
+    return url
+  }
+
+  private func ledger(_ url: URL) -> UsageLedger {
+    UsageLedger(url: url, now: { Date(timeIntervalSince1970: 1_793_870_042) }, timeZone: TimeZone(identifier: "UTC")!)
+  }
+
+  @Test func hugeFiniteFloatsAreUnreadableNotATrap() throws {
+    for huge in [1e300, 9.3e18, -1e300] {
+      #expect(throws: DataFiles.Failure.self) { try UsageLedger.nonNegativeInt(NSNumber(value: huge), "x") }
+    }
+    #expect(try UsageLedger.nonNegativeInt(NSNumber(value: 12.9), "x") == 12)
+    #expect(try UsageLedger.nonNegativeInt(NSNumber(value: 9.0e18), "x") == 9_000_000_000_000_000_000)
+
+    let url = try write(["schema_version": 1, "delivered_dictations": ["count": 1, "by_flow": ["inline": 1, "tmux": 0]],
+                         "processed_words": 1e300])
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let before = try Data(contentsOf: url)
+    #expect(throws: DataFiles.Failure.self) {
+      try ledger(url).record(.init(text: "a b", recordMs: 1_000, fullElapsedMs: 1_000, takeId: "f1"))
+    }
+    #expect(try Data(contentsOf: url) == before, "an unreadable ledger is never overwritten")
+  }
+
+  @Test func tallyOverflowLeavesTheTotalAndCountsTheRest() throws {
+    let bucket: [String: Any] = ["count": 1, "inline": 1, "tmux": 0, "words": Int.max, "recording_ms": 1,
+                                 "full_elapsed_ms": 1, "longest_recording_ms": 1, "most_words": 1]
+    let url = try write([
+      "schema_version": 1, "delivered_dictations": ["count": Int.max, "by_flow": ["inline": 1, "tmux": 0]],
+      "processed_words": Int.max - 1, "recording_duration_ms": 10, "full_elapsed_duration_ms": 10,
+      "daily": ["started_at": "2026-10-01T00:00:00Z", "baseline_count": 0, "days": ["2026-11-05": bucket]],
+    ])
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    var warnings: [String] = []
+    let outcome = try ledger(url).record(.init(text: "a b", recordMs: 1_000, fullElapsedMs: 2_000, takeId: "o1")) {
+      warnings.append($0)
+    }
+    #expect(outcome == .recorded(words: 2))
+    let out = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let deliveries = out["delivered_dictations"] as! [String: Any]
+    #expect((deliveries["count"] as? NSNumber)?.int64Value == Int64.max)
+    #expect((out["processed_words"] as? NSNumber)?.int64Value == Int64(Int.max - 1))
+    #expect(out["recording_duration_ms"] as? Int == 1_010)
+    #expect(out["full_elapsed_duration_ms"] as? Int == 2_010)
+    #expect((deliveries["by_flow"] as! [String: Any])["inline"] as? Int == 2)
+    let day = ((out["daily"] as! [String: Any])["days"] as! [String: Any])["2026-11-05"] as! [String: Any]
+    #expect((day["words"] as? NSNumber)?.int64Value == Int64.max)
+    #expect(day["count"] as? Int == 2 && day["recording_ms"] as? Int == 1_001)
+    #expect(warnings.count == 3, "\(warnings)")
+  }
+}

@@ -262,20 +262,20 @@ struct DaemonSupervisorTests {
   }
 
   @Test func supervisionNeedsAModelNotTheCLIEraSwitch() throws {
-    func config(supervise: Bool, modelPath: String = #""/m""#) throws -> AppConfig {
+    func config(supervise: Bool = true, modelPath: String = #""/m""#) throws -> AppConfig {
       try AppConfigFixture.decode(AppConfigFixture.json
         .replacingOccurrences(of: #""pipeline":{"supervise":true}"#, with: #""pipeline":{"supervise":\#(supervise)}"#)
         .replacingOccurrences(of: #""model_path":"/m""#, with: #""model_path":\#(modelPath)"#))
     }
-    let ok = try config(supervise: true)
+    let ok = try config()
     #expect(ok.supervisionBlocker == nil)
     #expect(DaemonSupervisor.Target(config: ok) == target)
-    // The app owns its daemon and takes need it: the CLI-era switch no
-    // longer turns supervision off.
+    // The app owns its daemon and takes need it: a legacy `supervise` key
+    // in an older config is ignored.
     let off = try config(supervise: false)
     #expect(off.supervisionBlocker == nil)
     #expect(DaemonSupervisor.Target(config: off) == target)
-    let noModel = try config(supervise: true, modelPath: "null")
+    let noModel = try config(modelPath: "null")
     #expect(noModel.supervisionBlocker == "speech model still downloading")
     #expect(DaemonSupervisor.Target(config: noModel) == nil)
   }

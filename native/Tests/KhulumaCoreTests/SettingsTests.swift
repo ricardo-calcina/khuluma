@@ -29,7 +29,7 @@ import Testing
       SettingsEnvironment(appFolder: url.appendingPathComponent("config"), home: path + "/home",
                           bundledSoundsDir: path + "/bundled",
                           defaultSocketPath: path + "/config/khulumad.sock",
-                          processingDir: "/tmp/khuluma-processing", keyAvailable: false)
+                          keyAvailable: false)
     }
 
     /// A fixture's expected AppConfig, at this root.
@@ -146,7 +146,7 @@ import Testing
     let root = try Root(); defer { root.cleanup() }
     let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
     try DataFiles.ensureDirectory(store.folder)
-    try Data(#"{"schema_version":1,"import_warning":"old","transcription":{"socket_path":"/old.sock","language":"fr"}}"#.utf8)
+    try Data(#"{"schema_version":1,"import_warning":"old","app":{"supervise_daemon":false},"transcription":{"socket_path":"/old.sock","language":"fr"}}"#.utf8)
       .write(to: store.url)
     let loaded = store.load()
     #expect(loaded.status == .init(error: nil, source: "file"))
@@ -154,8 +154,21 @@ import Testing
     try store.set("inline.autosend", value: "false")
     let object = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as! [String: Any]
     #expect(object["import_warning"] == nil)
+    #expect(object["app"] == nil)
     let transcription = object["transcription"] as! [String: Any]
     #expect(transcription["socket_path"] == nil && transcription["language"] as? String == "fr")
+  }
+
+  @Test func deliveryDelaysAreClampedToASafeRange() throws {
+    let huge = try SettingsStore.decode(Data(#"{"schema_version":1,"inline":{"activate_delay_ms":9223372036854775807,"send_delay_ms":-5}}"#.utf8))
+    #expect(huge.inline.activateDelayMs == 10_000)
+    #expect(huge.inline.sendDelayMs == 0)
+    let normal = try SettingsStore.decode(Data(#"{"schema_version":1,"inline":{"activate_delay_ms":120,"send_delay_ms":35}}"#.utf8))
+    #expect(normal.inline.activateDelayMs == 120 && normal.inline.sendDelayMs == 35)
+    // And again just before usleep, whatever the step carries.
+    #expect(DeliveryDelay.microseconds(Int.max) == 10_000_000)
+    #expect(DeliveryDelay.microseconds(Int.min) == 0)
+    #expect(DeliveryDelay.microseconds(35) == 35_000)
   }
 
   @Test func soundsResolveToTheConfiguredFileElseTheBundledDefault() throws {

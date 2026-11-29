@@ -5,16 +5,16 @@ import Foundation
 /// only what is missing.
 public struct PendingTake: Codable, Equatable, Sendable {
   public enum Destination: String, Sendable, CaseIterable {
-    case history, bench, usage
+    case history, usage
   }
 
+  /// Older builds also wrote a `bench` flag; it is ignored when read and
+  /// dropped on the next write.
   public struct Done: Codable, Equatable, Sendable {
     public var history = false
-    public var bench = false
     public var usage = false
-    public init(history: Bool = false, bench: Bool = false, usage: Bool = false) {
+    public init(history: Bool = false, usage: Bool = false) {
       self.history = history
-      self.bench = bench
       self.usage = usage
     }
 
@@ -22,14 +22,12 @@ public struct PendingTake: Codable, Equatable, Sendable {
       get {
         switch destination {
         case .history: history
-        case .bench: bench
         case .usage: usage
         }
       }
       set {
         switch destination {
         case .history: history = newValue
-        case .bench: bench = newValue
         case .usage: usage = newValue
         }
       }
@@ -38,11 +36,10 @@ public struct PendingTake: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
       let c = try decoder.container(keyedBy: Keys.self)
       history = try c.decodeIfPresent(Bool.self, forKey: .history) ?? false
-      bench = try c.decodeIfPresent(Bool.self, forKey: .bench) ?? false
       usage = try c.decodeIfPresent(Bool.self, forKey: .usage) ?? false
     }
 
-    enum Keys: String, CodingKey { case history, bench, usage }
+    enum Keys: String, CodingKey { case history, usage }
   }
 
   public var record: TakeRecord

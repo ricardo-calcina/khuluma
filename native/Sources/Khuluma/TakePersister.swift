@@ -12,6 +12,18 @@ final class TakePersister {
   private let settingsLock = NSLock()
   private var settings = TakeRecorder.Settings.from(nil)
   private let replayGate = ReplayGate()
+  /// Called on `queue` each time a take's history entry is newly written
+  /// (not for usage-only updates, duplicates or failures).
+  private let onHistoryChanged: () -> Void
+
+  init(onHistoryChanged: @escaping () -> Void = {}) {
+    self.onHistoryChanged = onHistoryChanged
+  }
+
+  private func apply(_ take: PendingTake, spooled: URL?) -> Bool {
+    recorder.apply(take, spooled: spooled, pending: pending, log: { Log.write("persist: \($0)") },
+                   onResult: { [onHistoryChanged] in if $0.history == .written { onHistoryChanged() } })
+  }
 
   /// Takes on the settings the recorder needs (retention from
   /// settings.json), and releases the launch replay the first time.
@@ -50,7 +62,7 @@ final class TakePersister {
       Log.write("persist: take \(record.takeId) not spooled: \(error.localizedDescription)")
     }
     queue.async { [self] in
-      _ = recorder.apply(PendingTake(record: record), spooled: spooled, pending: pending) { Log.write("persist: \($0)") }
+      _ = apply(PendingTake(record: record), spooled: spooled)
     }
     return spooled != nil
   }
@@ -70,8 +82,7 @@ final class TakePersister {
         for name in quarantined {
           Log.write("persist: quarantined unreadable pending file \(name)")
         }
-        for (url, take) in records
-        where recorder.apply(take, spooled: url, pending: pending, log: { Log.write("persist: \($0)") }) {
+        for (url, take) in records where apply(take, spooled: url) {
           Log.write("persist: replayed take \(take.record.takeId) from a previous run")
         }
       }

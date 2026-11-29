@@ -34,20 +34,12 @@ struct ObjCExceptionTests {
 }
 
 struct TakeStarterTests {
-  private func markerDir() -> String { NSTemporaryDirectory() + "khuluma-starter-\(UUID().uuidString)" }
-  private func markers(in dir: String) -> [String] {
-    (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
-  }
-
-  @Test func pressesAfterAnEngineExceptionLeaveNoMarkers() {
-    // Four presses, each one raising from AVAudioEngine: before the fix each
-    // left an `inline-khuluma-*` marker that kept the CLI busy until restart.
-    let dir = markerDir()
+  @Test func pressesAfterAnEngineExceptionFailCleanly() {
+    // Four presses, each one raising from AVAudioEngine: each is a .failed
+    // outcome, and the starter is free for the next press.
     let starter = TakeStarter()
     for press in 1...4 {
-      let outcome = starter.start(marker: {
-        TakeMarker.create(directory: dir, takeId: "press-\(press)", phase: .recording)
-      }, capture: { () -> Double in
+      let outcome = starter.start(capture: { () -> Double in
         raiseAVAudioEngineAssertion()
         return 0
       })
@@ -58,99 +50,47 @@ struct TakeStarterTests {
       #expect((error as? ObjCException)?.name == "com.apple.coreaudio.avfaudio")
       #expect(!starter.isStarting)
     }
-    #expect(markers(in: dir).isEmpty)
   }
 
-  @Test func aSwiftErrorAlsoRemovesTheMarker() {
-    let dir = markerDir()
-    let outcome = TakeStarter().start(marker: {
-      TakeMarker.create(directory: dir, takeId: "t", phase: .recording)
-    }, capture: { () -> Double in throw CaptureFailed() })
+  @Test func aSwiftErrorFails() {
+    let outcome = TakeStarter().start(capture: { () -> Double in throw CaptureFailed() })
     guard case .failed(let error) = outcome else {
       Issue.record("expected .failed, got \(outcome)")
       return
     }
     #expect(error as? CaptureFailed == CaptureFailed())
-    #expect(markers(in: dir).isEmpty)
   }
 
-  @Test func aStartedTakeKeepsItsMarker() throws {
-    let dir = markerDir()
-    let outcome = TakeStarter().start(marker: {
-      TakeMarker.create(directory: dir, takeId: "t", phase: .recording)
-    }, capture: { 12.5 })
-    guard case .started(let engineMs, let marker) = outcome else {
-      Issue.record("expected .started, got \(outcome)")
+  @Test func aStartedTakeReturnsItsValue() {
+    guard case .started(let engineMs) = TakeStarter().start(capture: { 12.5 }) else {
+      Issue.record("expected .started")
       return
     }
     #expect(engineMs == 12.5)
-    #expect(try #require(marker).phase == .recording)
-    #expect(markers(in: dir) == ["inline-khuluma-t"])
   }
 
   @Test func aPressDuringAStartIsRefused() {
     // A nested run loop inside the engine start can deliver another hotkey
-    // press: it must not stack a second start (or a second marker).
-    let dir = markerDir()
+    // press: it must not stack a second start.
     let starter = TakeStarter()
     var inner: TakeStarter.Outcome<Double>?
-    var markersMade = 0
-    let outer = starter.start(marker: {
-      markersMade += 1
-      return TakeMarker.create(directory: dir, takeId: "outer", phase: .recording)
-    }, capture: { () -> Double in
+    var captures = 0
+    let outer = starter.start(capture: { () -> Double in
+      captures += 1
       #expect(starter.isStarting)
-      inner = starter.start(marker: {
-        markersMade += 1
-        return TakeMarker.create(directory: dir, takeId: "inner", phase: .recording)
-      }, capture: { 1 })
+      inner = starter.start(capture: { captures += 1; return 1 })
       return 2
     })
     guard case .busy? = inner else {
       Issue.record("expected the nested press to be refused, got \(String(describing: inner))")
       return
     }
-    guard case .started(2, _) = outer else {
+    guard case .started(2) = outer else {
       Issue.record("expected the first start to finish, got \(outer)")
       return
     }
-    #expect(markersMade == 1)
-    #expect(markers(in: dir) == ["inline-khuluma-outer"])
+    #expect(captures == 1)
     #expect(!starter.isStarting)
-  }
-}
-
-struct RetryOnceTests {
-  @Test func recoversOnceThenSucceeds() throws {
-    var attempts = 0
-    var recovered: [String] = []
-    let value = try RetryOnce.run({ () -> Int in
-      attempts += 1
-      if attempts == 1 { throw ObjCException(name: "stale", reason: "engine") }
-      return 7
-    }, recover: { recovered.append(($0 as? ObjCException)?.name ?? "?") })
-    #expect(value == 7)
-    #expect(attempts == 2)
-    #expect(recovered == ["stale"])
-  }
-
-  @Test func theSecondFailureIsThrown() {
-    var attempts = 0
-    var recoveries = 0
-    #expect(throws: CaptureFailed()) {
-      try RetryOnce.run({ () -> Int in
-        attempts += 1
-        throw CaptureFailed()
-      }, recover: { _ in recoveries += 1 })
-    }
-    #expect(attempts == 2)
-    #expect(recoveries == 1)
-  }
-
-  @Test func noRecoveryWhenTheFirstAttemptWorks() throws {
-    var recoveries = 0
-    #expect(try RetryOnce.run({ 1 }, recover: { _ in recoveries += 1 }) == 1)
-    #expect(recoveries == 0)
   }
 }
 

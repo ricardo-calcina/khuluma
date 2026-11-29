@@ -74,7 +74,6 @@ public struct AppConfig: Decodable, Equatable, Sendable {
   public let cleanup: CleanupSettings
   /// Transcription settings for the native path.
   public let transcription: TranscriptionSettings
-  public let pipeline: Pipeline
   /// Whether settings.json parsed.
   public let config: ConfigStatus
   /// Where the usage ledger lives.
@@ -118,16 +117,9 @@ public struct AppConfig: Decodable, Equatable, Sendable {
                     restoreClipboard: delivery.restoreClipboard)
   }
 
-  public struct Pipeline: Decodable, Equatable, Sendable {
-    /// `[app] supervise_daemon`.
-    public let supervise: Bool
-
-    public init(supervise: Bool) { self.supervise = supervise }
-  }
-
   public init(schemaVersion: Int, hotkey: String, sounds: [String: Sound],
               soundsEnabled: Bool?, inline: Inline, cleanup: CleanupSettings, transcription: TranscriptionSettings,
-              pipeline: Pipeline, config: ConfigStatus, usage: Usage) {
+              config: ConfigStatus, usage: Usage) {
     self.schemaVersion = schemaVersion
     self.hotkey = hotkey
     self.sounds = sounds
@@ -135,7 +127,6 @@ public struct AppConfig: Decodable, Equatable, Sendable {
     self.inline = inline
     self.cleanup = cleanup
     self.transcription = transcription
-    self.pipeline = pipeline
     self.config = config
     self.usage = usage
   }
@@ -148,14 +139,13 @@ public struct AppConfig: Decodable, Equatable, Sendable {
     case inline
     case cleanup
     case transcription
-    case pipeline
     case config
     case usage
   }
 
   /// Why Khuluma must not keep its daemon warm, or nil if it may. The app
-  /// owns its daemon now and takes need it, so `supervise_daemon` (a CLI-era
-  /// switch for the CLI's shared daemon) no longer turns it off.
+  /// owns its daemon and takes need it, so only the provider and the model
+  /// decide (the CLI-era `supervise_daemon` switch is retired).
   public var supervisionBlocker: String? {
     guard transcription.provider == "parakeet" else { return "cloud transcription selected" }
     guard transcription.modelPath?.isEmpty == false else { return TranscriptionSettings.modelMissing }

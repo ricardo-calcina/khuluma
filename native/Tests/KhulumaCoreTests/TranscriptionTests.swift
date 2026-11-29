@@ -626,65 +626,15 @@ struct TakeRecordTests {
     #expect(object["raw_text"] as? String == "open ai")
     #expect(object["record_ms"] as? Int == 3000)
     #expect(object["delivered"] as? Bool == true)
-    #expect(object["startup_source"] as? String == "app:native")
     // Unset optional fields stay out, so older CLIs see the payload unchanged.
     #expect(object["delivered_local_date"] == nil)
-    #expect(object["usage_only"] == nil)
     #expect(object["mode"] == nil)
   }
 
-  @Test func encodesTheDeliveryDateAndUsageOnly() throws {
+  @Test func encodesTheDeliveryDate() throws {
     var record = TakeRecord(takeId: "t2", status: "ok", delivered: true)
     record.deliveredLocalDate = "2026-10-15"
-    record.usageOnly = true
     let object = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as? [String: Any])
     #expect(object["delivered_local_date"] as? String == "2026-10-15")
-    #expect(object["usage_only"] as? Bool == true)
-  }
-
-  @Test func takeMarkerLooksLikeTheCLIsAndFollowsTheTake() throws {
-    let dir = NSTemporaryDirectory() + "khuluma-markers-\(UUID().uuidString)"
-    let marker = try #require(TakeMarker.create(directory: dir, takeId: "abc-123/../x", phase: .recording, pid: 4242))
-    #expect(marker.url.lastPathComponent == "inline-khuluma-abc-123x")
-    var body = try String(contentsOf: marker.url, encoding: .utf8)
-    #expect(body.hasPrefix("pid=4242\nkind=inline\nsession_id=abc-123x\nphase=recording\n"))
-    for phase in [TakeMarker.Phase.queued, .processing, .cli] {
-      marker.update(phase)
-      body = try String(contentsOf: marker.url, encoding: .utf8)
-      #expect(body.contains("\nphase=\(phase.rawValue)\n"))
-      #expect(body.hasPrefix("pid=4242\n"))
-    }
-    // Renamed into place: no temp files left where the CLI's glob would see them.
-    #expect(try FileManager.default.contentsOfDirectory(atPath: dir) == ["inline-khuluma-abc-123x"])
-    marker.remove()
-    #expect(!FileManager.default.fileExists(atPath: marker.url.path))
-    // A late update never brings a finished take back.
-    marker.update(.processing)
-    #expect(!FileManager.default.fileExists(atPath: marker.url.path))
-  }
-
-  @Test func staleTakeMarkersAreRemovedAtLaunch() throws {
-    let dir = NSTemporaryDirectory() + "khuluma-markers-\(UUID().uuidString)"
-    _ = try #require(TakeMarker.create(directory: dir, takeId: "dead", phase: .processing, pid: 111))
-    _ = try #require(TakeMarker.create(directory: dir, takeId: "other-app", phase: .recording, pid: 222))
-    _ = try #require(TakeMarker.create(directory: dir, takeId: "reused-pid", phase: .queued, pid: 333))
-    _ = try #require(TakeMarker.create(directory: dir, takeId: "mine", phase: .recording, pid: 444))
-    try "pid=555\nkind=inline\n".write(toFile: dir + "/inline-12345", atomically: true, encoding: .utf8)
-    // 222 is another running Khuluma; 333 was reused by some other program.
-    let removed = TakeMarker.removeStale(directory: dir, ownPid: 444, isKhuluma: { $0 == 222 })
-    #expect(Set(removed) == ["inline-khuluma-dead", "inline-khuluma-reused-pid"])
-    #expect(Set(try FileManager.default.contentsOfDirectory(atPath: dir))
-            == ["inline-khuluma-other-app", "inline-khuluma-mine", "inline-12345"])
-    #expect(TakeMarker.isRunningKhuluma(getpid()) == false)
-  }
-
-  @Test func obsoleteMarkerFilesAreLeftUntouched() throws {
-    let dir = NSTemporaryDirectory() + "khuluma-markers-\(UUID().uuidString)"
-    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-    try "pid=111\nkind=inline\n".write(toFile: dir + "/inline-old-dead", atomically: true, encoding: .utf8)
-    try "pid=222\nkind=inline\n".write(toFile: dir + "/inline-old-alive", atomically: true, encoding: .utf8)
-    let removed = TakeMarker.removeStale(directory: dir, ownPid: 444, isKhuluma: { $0 == 222 })
-    #expect(removed.isEmpty)
-    #expect(Set(try FileManager.default.contentsOfDirectory(atPath: dir)) == ["inline-old-dead", "inline-old-alive"])
   }
 }

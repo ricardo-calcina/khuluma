@@ -1,3 +1,5 @@
+// Debug builds only: release builds strip the snapshot and preview harnesses.
+#if DEBUG
 import AppKit
 import ImageIO
 import KhulumaCore
@@ -132,3 +134,4 @@ final class MenuSnapshots {
     }
   }
 }
+#endif

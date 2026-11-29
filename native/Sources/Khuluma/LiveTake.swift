@@ -25,7 +25,6 @@ final class LiveTake: @unchecked Sendable {
   /// Samples spooled and fed so far — only ever read and written on `queue`.
   private var fed = 0
   private var spoolFailed = false
-  private var stopped = false
 
   init(session: LiveSession, writer: LiveSpool.Writer?,
        transcription: TranscriptionSettings, modelPath: String, recorder: AudioRecorder) {
@@ -70,7 +69,6 @@ final class LiveTake: @unchecked Sendable {
   /// the spool is fully written.
   func stop(allSamples: [Float]) {
     queue.sync {
-      stopped = true
       timer?.cancel()
       timer = nil
       let remaining = Array(allSamples.dropFirst(fed))
@@ -85,7 +83,6 @@ final class LiveTake: @unchecked Sendable {
   /// Drop the spool file and cancel the session (cancel/discard routes).
   func discard() {
     queue.sync {
-      stopped = true
       timer?.cancel()
       timer = nil
       session.cancel()
@@ -98,7 +95,6 @@ final class LiveTake: @unchecked Sendable {
   /// has succeeded.
   func cancelSession() {
     queue.sync {
-      stopped = true
       timer?.cancel()
       timer = nil
       session.cancel()

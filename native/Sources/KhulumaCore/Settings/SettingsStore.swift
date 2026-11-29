@@ -20,7 +20,9 @@ public struct SettingsStore: Sendable {
 
   /// Keys older builds wrote that this version no longer models; dropped
   /// from the file on the next write.
-  static let retiredKeys: [(section: String?, key: String)] = [(nil, "import_warning"), ("transcription", "socket_path")]
+  static let retiredKeys: [(section: String?, key: String)] = [
+    (nil, "import_warning"), ("transcription", "socket_path"), ("app", "supervise_daemon"),
+  ]
 
   public var url: URL { folder.appendingPathComponent(AppSettings.fileName) }
   public var lastGoodURL: URL { folder.appendingPathComponent("." + AppSettings.fileName + ".last-good") }
@@ -153,7 +155,11 @@ public struct SettingsStore: Sendable {
       change(&settings)
       for (section, key) in Self.retiredKeys {
         if let section {
-          if var inner = raw[section] as? [String: Any] { inner.removeValue(forKey: key); raw[section] = inner }
+          if var inner = raw[section] as? [String: Any] {
+            inner.removeValue(forKey: key)
+            // A section left empty (e.g. the retired `app`) goes too.
+            raw[section] = inner.isEmpty ? nil : inner
+          }
         } else {
           raw.removeValue(forKey: key)
         }

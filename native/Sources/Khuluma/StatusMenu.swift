@@ -35,7 +35,9 @@ final class StatusMenu: NSObject {
   private var statusItem: NSStatusItem?
   private var dropdown: StatusDropdownController?
   private var microphone: MicrophoneMenu?
+  #if DEBUG
   private var previewBaseline: StatusDropdownController?
+  #endif
   private let model: MenuModel
   private let stats: StatsModel
   private let settings: SettingsModel
@@ -87,11 +89,15 @@ final class StatusMenu: NSObject {
   private var finishingStartedAt: TimeInterval?
   private var finishingFrame = 0
   private var displayOptionsObserver: NSObjectProtocol?
+  #if DEBUG
   private var previewReduceMotion: Bool?
   private var previewTimers: [Timer] = []
+  #endif
 
   private var reduceMotion: Bool {
+    #if DEBUG
     if sampleData, AppRuntimePaths.isolated, let previewReduceMotion { return previewReduceMotion }
+    #endif
     return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
   }
 
@@ -113,7 +119,9 @@ final class StatusMenu: NSObject {
 
   deinit {
     finishingTimer?.invalidate()
+    #if DEBUG
     previewTimers.forEach { $0.invalidate() }
+    #endif
     if let displayOptionsObserver { NSWorkspace.shared.notificationCenter.removeObserver(displayOptionsObserver) }
   }
 
@@ -199,6 +207,9 @@ final class StatusMenu: NSObject {
     statusItem?.button?.image = finishingFrames[frame]
   }
 
+  // MARK: Preview harness (debug builds only)
+
+  #if DEBUG
   /// The Microphone row's submenu, for the isolated menu captures.
   var previewMicrophoneSubmenu: NSMenu? { sampleData ? microphone?.item.submenu : nil }
   func dismissPreviewMenu() { dropdown?.dismiss() }
@@ -441,6 +452,7 @@ final class StatusMenu: NSObject {
     previewTimers = [timer, open, close]
     previewTimers.forEach { RunLoop.main.add($0, forMode: .common) }
   }
+  #endif
 
   private func perform(_ action: () -> Void) {
     dropdown?.dismiss()

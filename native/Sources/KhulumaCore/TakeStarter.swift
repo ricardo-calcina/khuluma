@@ -27,22 +27,19 @@ public struct ObjCException: LocalizedError, Equatable, CustomStringConvertible 
   }
 }
 
-/// Starts one take at a time, and never leaves its take marker behind.
+/// Starts one take at a time.
 ///
-/// A marker published for a start that never finishes keeps the CLI's idle
-/// check busy (blocking daemon upgrades) for as long as Khuluma runs. That
-/// happened when AVAudioEngine raised an Objective-C exception from the
-/// hotkey handler: Swift's `catch` never ran, HIToolbox swallowed the
-/// exception, and every later press replayed the chime and leaked another
-/// marker. Here a failed start of any kind removes its marker, and a press
-/// that arrives while a start is still running (through a nested run loop)
-/// is refused instead of stacking a second start.
+/// AVAudioEngine can raise an Objective-C exception from the hotkey handler:
+/// Swift's `catch` never runs and HIToolbox swallows it, so every later press
+/// replayed the chime. Here an exception becomes a `.failed` outcome, and a
+/// press that arrives while a start is still running (through a nested run
+/// loop) is refused instead of stacking a second start.
 public final class TakeStarter {
   public enum Outcome<Value> {
-    case started(Value, marker: TakeMarker?)
+    case started(Value)
     /// Another start was still in progress; nothing was done.
     case busy
-    /// Capture didn't start; the marker is already removed.
+    /// Capture didn't start.
     case failed(Error)
   }
 
@@ -50,33 +47,15 @@ public final class TakeStarter {
 
   public init() {}
 
-  /// Publishes the marker, then starts capture. Call on one thread (main).
-  public func start<Value>(marker makeMarker: () -> TakeMarker?,
-                           capture: () throws -> Value) -> Outcome<Value> {
+  /// Starts capture. Call on one thread (main).
+  public func start<Value>(capture: () throws -> Value) -> Outcome<Value> {
     guard !isStarting else { return .busy }
     isStarting = true
     defer { isStarting = false }
-    let marker = makeMarker()
     do {
-      return .started(try ObjCException.catching(capture), marker: marker)
+      return .started(try ObjCException.catching(capture))
     } catch {
-      marker?.remove()
       return .failed(error)
-    }
-  }
-}
-
-/// One retry after recovery, for starting capture: the first failure may
-/// be a stale engine for an input device that has since changed.
-public enum RetryOnce {
-  /// Runs `attempt`; if it throws, runs `recover` with that error and tries
-  /// once more. The second failure (or a failing `recover`) is thrown.
-  public static func run<T>(_ attempt: () throws -> T, recover: (Error) throws -> Void) throws -> T {
-    do {
-      return try attempt()
-    } catch {
-      try recover(error)
-      return try attempt()
     }
   }
 }

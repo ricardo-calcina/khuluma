@@ -6,11 +6,11 @@ import KhulumaCore
 /// Reads CoreAudio's input devices. Queries are cheap, synchronous and safe
 /// on the main thread.
 enum AudioInputDevices {
-  private static let system = AudioObjectID(kAudioObjectSystemObject)
+  private static let system = CoreAudioProperty.system
 
   /// Connected, visible devices with input streams, in system order.
   static func current() -> AudioInputs {
-    let devices = deviceIDs().compactMap { id -> AudioInput? in
+    let devices = CoreAudioProperty.allDevices().compactMap { id -> AudioInput? in
       guard hasInput(id), !isHidden(id), !isPrivateAggregate(id),
             let uid = string(id, kAudioDevicePropertyDeviceUID) else { return nil }
       return AudioInput(uid: uid, name: name(of: id))
@@ -32,12 +32,7 @@ enum AudioInputDevices {
   }
 
   static func defaultInputID() -> AudioDeviceID? {
-    var address = address(kAudioHardwarePropertyDefaultInputDevice)
-    var device = AudioDeviceID(kAudioObjectUnknown)
-    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-    guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &device) == noErr,
-          device != kAudioObjectUnknown else { return nil }
-    return device
+    CoreAudioProperty.systemDevice(kAudioHardwarePropertyDefaultInputDevice)
   }
 
   static func name(of device: AudioDeviceID) -> String {
@@ -50,15 +45,6 @@ enum AudioInputDevices {
     if !NSWorkspace.shared.open(pane) {
       NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Library/PreferencePanes/Sound.prefPane"))
     }
-  }
-
-  private static func deviceIDs() -> [AudioDeviceID] {
-    var address = address(kAudioHardwarePropertyDevices)
-    var size: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
-    var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
-    guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return [] }
-    return Array(ids.prefix(Int(size) / MemoryLayout<AudioDeviceID>.size))
   }
 
   private static func hasInput(_ device: AudioDeviceID) -> Bool {
@@ -89,24 +75,16 @@ enum AudioInputDevices {
   }
 
   private static func uint32(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
-    var address = address(selector)
-    var value: UInt32 = 0
-    var size = UInt32(MemoryLayout<UInt32>.size)
-    guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr else { return nil }
-    return value
+    CoreAudioProperty.uint32(object, selector)
   }
 
   private static func string(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
-    var address = address(selector)
-    var value: Unmanaged<CFString>?
-    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-    guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr, let value else { return nil }
-    return value.takeRetainedValue() as String
+    CoreAudioProperty.string(object, selector)
   }
 
   private static func address(_ selector: AudioObjectPropertySelector,
                               scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
-    AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    CoreAudioProperty.address(selector, scope: scope)
   }
 }
 

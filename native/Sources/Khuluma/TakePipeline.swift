@@ -234,7 +234,6 @@ final class TakePipeline {
         return .handled(.timedOut("transcription timed out after \(Int(seconds))s" + (saved ? " (Retry in the menu)" : ""),
                                   kept: saved))
       }
-      if case DaemonClient.ClientError.unreachable = failure.underlying { onUnreachable() }
       if let kept = failure.keptWAV { try? FileManager.default.removeItem(at: kept) }
       Log.write("pipeline: transcription failed (\(failure.underlying.localizedDescription)); keeping the take")
       return .kept(KeptTake.afterNativeFailure(failure.underlying))

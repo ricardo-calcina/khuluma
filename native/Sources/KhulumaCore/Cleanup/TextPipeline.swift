@@ -14,26 +14,19 @@ public struct CleanupSettings: Codable, Equatable, Sendable {
   public var vocabClean: String
   /// `KHULUMA_BRITISH_SPELLING`: off for 0/off/false/no.
   public var britishSpelling: String
-  /// The CLI's effective LC_CTYPE / LC_COLLATE (LC_ALL, else the category,
-  /// else LANG; "" when unset). The blank check and the filters' character
-  /// classes depend on them; only the C locale is reproduced natively.
-  public var localeCtype: String?
-  public var localeCollate: String?
   /// App-only (no CLI equivalent): "1" turns spoken "new line" / "new paragraph"
   /// into breaks, applied after this pipeline (`SpokenFormatting`). nil = off.
   public var spokenFormatting: String?
 
   public init(
     configDir: String, clean: String = "0", repeatsLevel: String = "1", vocabClean: String = "1",
-    britishSpelling: String = "1", localeCtype: String? = nil, localeCollate: String? = nil
+    britishSpelling: String = "1"
   ) {
     self.configDir = configDir
     self.clean = clean
     self.repeatsLevel = repeatsLevel
     self.vocabClean = vocabClean
     self.britishSpelling = britishSpelling
-    self.localeCtype = localeCtype
-    self.localeCollate = localeCollate
   }
 
   enum CodingKeys: String, CodingKey {
@@ -42,13 +35,7 @@ public struct CleanupSettings: Codable, Equatable, Sendable {
     case repeatsLevel = "repeats_level"
     case vocabClean = "vocab_clean"
     case britishSpelling = "british_spelling"
-    case localeCtype = "locale_ctype"
-    case localeCollate = "locale_collate"
     case spokenFormatting = "spoken_formatting"
-  }
-
-  static func isCLocale(_ value: String?) -> Bool {
-    ["", "C", "POSIX"].contains(value ?? "")
   }
 
   var fillersEnabled: Bool { clean == "1" }

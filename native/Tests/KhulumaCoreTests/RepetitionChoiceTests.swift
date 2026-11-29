@@ -66,7 +66,7 @@ struct RepeatsLevel45Tests {
 
   @Test func pipelineLevel5CleansTheRestartAfterTheFiller() {
     let settings = CleanupSettings(configDir: "/tmp/x", clean: "1", repeatsLevel: "5",
-                                   britishSpelling: "0", localeCtype: "C", localeCollate: "")
+                                   britishSpelling: "0")
     let sheet = VocabularySheet(fillers: ["uh"], brands: [], words: [])
     let outcome = TextPipeline(settings: settings).preview(
       transcript: "So make that a branded uh a branded entry.", sheet: sheet)

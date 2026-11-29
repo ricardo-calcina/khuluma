@@ -52,7 +52,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   }
   /// One re-paste at a time.
   private var pastingLast = false
-  /// One start at a time; a failed start never leaves its marker behind.
+  /// One start at a time.
   private let starter = TakeStarter()
   /// Settings live in settings.json in the app folder.
   private let settingsStore = SettingsStore()
@@ -89,10 +89,6 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// Asked for while a recovery pass was running: one more pass after it.
   private var recoveryRerun = false
   private let settingsQueue = DispatchQueue(label: "khuluma.settings", qos: .userInitiated, attributes: .concurrent)
-  /// Where take markers go: the processing dir.
-  private var markerDirectory: String { config?.transcription.processingDir ?? TakeMarker.defaultDirectory }
-  /// Marker dirs already swept for a previous run's leftovers.
-  private var sweptMarkerDirectories: Set<String> = []
   /// Keeps the app's daemon warm; nil until initialization.
   private var supervisor: DaemonSupervisor?
   /// The bundled khulumad this app runs (stopped on quit).
@@ -127,7 +123,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     registerQuickAction()
     menu.install()
     MainActor.assumeIsolated { AppMainMenu.install { [weak self] in self?.showStats(settings: true) } }
-    sweepStaleMarkers()
     let info = Bundle.main.infoDictionary ?? [:]
     Log.write("launch: Khuluma \(info["CFBundleShortVersionString"] as? String ?? "dev")"
               + " (build \(info["CFBundleVersion"] as? String ?? "-"), commit \(info["KhulumaGitCommit"] as? String ?? "-"))"
@@ -153,6 +148,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
       self?.recorder.setAsleep(false)
+      // nil until initialization finishes; it warms itself at launch.
+      self?.supervisor?.trigger(.wake)
     }
     AudioRecorder.requestPermission { [weak self] granted in
       if granted, settings.keepMicReady { self?.recorder.setKeepReady(true, reason: "launch") }
@@ -169,11 +166,10 @@ final class AppController: NSObject, NSApplicationDelegate {
       Log.write("vocabulary: vocabulary.json is invalid, cleaning without it (fix it in Vocabulary): \(error.localizedDescription)")
     }
     TimedOutTakes.report = { Log.write($0) }
-    settingsQueue.async { [weak self] in
-      DispatchQueue.main.async {
-        guard let self, !self.quitting else { return }
-        self.finishInitialization()
-      }
+    // After launch returns, so the menu is up before the daemon and settings work.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.quitting else { return }
+      self.finishInitialization()
     }
   }
 
@@ -199,7 +195,11 @@ final class AppController: NSObject, NSApplicationDelegate {
   }
 
   private func finishInitialization() {
-    let pipeline = TakePipeline(persister: TakePersister(), loadConfig: loadConfig) { [weak self] in
+    // History reloads only when a take adds an entry, not on every status change.
+    let persister = TakePersister { [weak self] in
+      DispatchQueue.main.async { self?.statsWindow?.refreshHistoryIfShowing() }
+    }
+    let pipeline = TakePipeline(persister: persister, loadConfig: loadConfig) { [weak self] in
       self?.supervisor?.trigger(.unreachable)
     }
     self.pipeline = pipeline
@@ -237,9 +237,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         Log.write("supervisor: \(line)")
         onMainRunLoop { self?.showDaemonState(state) }
       })
-    NSWorkspace.shared.notificationCenter.addObserver(
-      forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-    ) { [weak self] _ in self?.supervisor?.trigger(.wake) }
     trackExternalApps()
     reloadSettings()
     pipeline.persister.replayLeftovers()
@@ -377,7 +374,6 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   private func discardUnsavedAndQuit() {
     Log.write("quit: discarding \(unsaved.count + inFlight.held) unsaved recording(s) at the user's request")
-    unsaved.forEach { $0.marker?.remove() }
     unsaved.removeAll()
     inFlight.discardHeld()
     menu.showDiscardUnsaved(nil)
@@ -445,13 +441,10 @@ final class AppController: NSObject, NSApplicationDelegate {
       self.take = nil
       if samples.isEmpty {
         take.live?.removeSpool()
-        take.marker?.remove()
       } else {
-        take.marker?.update(.processing)
         unsaved.append(UnsavedTake(samples: samples, takeId: take.id.uuidString.lowercased(),
                                    startedEpochMs: take.startedEpochMs, startupMs: take.startupMs,
-                                   app: take.originalApp?.localizedName, marker: take.marker,
-                                   live: take.live))
+                                   app: take.originalApp?.localizedName, live: take.live))
       }
     }
     let config = self.config
@@ -465,7 +458,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         // Only the newest take goes onto the clipboard.
         let copy = pendingTake.takeId == unsaved.last?.takeId
         work.async { [weak self] in
-          defer { pendingTake.marker?.remove() }
           self?.recover(url: url, samples: pendingTake.samples, takeId: pendingTake.takeId,
                         startedEpochMs: pendingTake.startedEpochMs, startupMs: pendingTake.startupMs,
                         app: pendingTake.app, config: config, copy: copy)
@@ -621,7 +613,6 @@ final class AppController: NSObject, NSApplicationDelegate {
       pasteOnlyHotkey.unregister()
       _ = recorder.stop()
       take.live?.discard()
-      take.marker?.remove()
       self.take = nil
       drainPendingSoundReload()
       environment.end()
@@ -672,18 +663,12 @@ final class AppController: NSObject, NSApplicationDelegate {
       lastExternal: lastExternalApp.flatMap { $0.isTerminated ? nil : $0 },
       isSelf: { $0.processIdentifier == getpid() })
     let retargeted = frontmost?.processIdentifier == getpid() && original != nil
-    let directory = markerDirectory
     let metering = settingsModel.showRecordingHUD && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    let outcome = starter.start(marker: {
-      let marker = TakeMarker.create(directory: directory, takeId: UUID().uuidString.lowercased(), phase: .recording)
-      if marker == nil {
-        // Recording matters more: the marker only shows a take in progress.
-        Log.write("markers: could not publish a take marker in \(directory); recording anyway")
-      }
-      return marker
-    }, capture: { try recorder.start(metering: metering, onFirstAudio: { playChime("at first audio") }) })
+    let outcome = starter.start(capture: {
+      try recorder.start(metering: metering, onFirstAudio: { playChime("at first audio") })
+    })
     switch outcome {
-    case .started(let engineMs, let marker):
+    case .started(let engineMs):
       let startedAt = monotonicMs()
       take = Take(
         id: takeID,
@@ -695,7 +680,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         originalApp: original,
         retargeted: retargeted,
         settings: SettingsFetch(queue: settingsQueue, load: loadConfig),
-        marker: marker,
         chime: chime
       )
       DispatchQueue.main.asyncAfter(deadline: .now() + Self.chimeFallback) {
@@ -773,7 +757,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     case .busy:
       Log.write("start: ignored a press while the microphone was still starting")
     case .failed(let error):
-      // The marker is already gone.
       chime.cancel()
       sounds.play(.error)
       fail("could not start recording: \(error.localizedDescription)")
@@ -807,7 +790,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     guard !samples.isEmpty else {
       take.live?.discard()
-      take.marker?.remove()
       applyPendingHotkey()
       sounds.play(.error)
       var line = TakeLog()
@@ -818,7 +800,6 @@ final class AppController: NSObject, NSApplicationDelegate {
       fail("no audio captured (microphone permission?)")
       return
     }
-    take.marker?.update(.queued)
     applyPendingHotkey()
     if config?.inline.processSound ?? true {
       sounds.play(.process)
@@ -835,7 +816,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     pasteOnlyHotkey.unregister()
     _ = recorder.stop()
     take.live?.discard()
-    take.marker?.remove()
     self.take = nil
     drainPendingSoundReload()
     sounds.play(.cancel)
@@ -860,7 +840,6 @@ final class AppController: NSObject, NSApplicationDelegate {
       // Still starting: cancel the session but keep the spool until the
       // audio is safely in recovered/.
       take.live?.cancelSession()
-      take.marker?.remove()
       let takeId = inFlight.add(samples: samples, takeId: take.id.uuidString.lowercased())
       let kept: Bool
       do {
@@ -891,14 +870,12 @@ final class AppController: NSObject, NSApplicationDelegate {
       // it returns. A copy Quit saved is deleted only if the take settled.
       var settled = false
       defer {
-        take.marker?.remove()
         if settled {
           take.live?.removeSpool()
           inFlight.finish(takeId)
         } else { inFlight.release(takeId) }
       }
       guard let self else { return }
-      take.marker?.update(.processing)
       // Settings fetched during the recording; usually ready long before
       // stop. Without them the take is kept, not guessed at.
       var fresh: AppConfig?
@@ -1027,14 +1004,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
   }
 
-  private func sweepStaleMarkers() {
-    let directory = markerDirectory
-    guard sweptMarkerDirectories.insert(directory).inserted else { return }
-    for name in TakeMarker.removeStale(directory: directory) {
-      Log.write("markers: removed \(name), left by a previous run")
-    }
-  }
-
   private func finishProcessing(error: String?, note: String? = nil) {
     if let error {
       Log.write("error: \(error)")
@@ -1054,7 +1023,6 @@ final class AppController: NSObject, NSApplicationDelegate {
                enabled: settingsModel.showRecordingHUD)
     menu.show(status, recording: take != nil)
     settingsModel.recording = take != nil || starter.isStarting || status.processing > 0
-    DispatchQueue.main.async { self.statsWindow?.refreshHistoryIfShowing() }
   }
 
   // MARK: - Settings
@@ -1100,7 +1068,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     self.config = config
     adoptPersistence(config)
     settingsModel.adopt(config)
-    sweepStaleMarkers()
     reloadSounds(from: config)
     showConfigStatus(config)
     recoverLeftoverTakes(config: config)
@@ -1143,7 +1110,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     config = fresh
     adoptPersistence(fresh)
     settingsModel.adopt(fresh)
-    sweepStaleMarkers()
     configureSupervision(fresh, trigger: .settings)
     reloadSounds(from: fresh)
     if pipelineChanged {
@@ -1347,9 +1313,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     retrying = true
     refreshTimedOutItems()
     status.processingStarted()
-    let marker = TakeMarker.create(directory: markerDirectory, takeId: entry.info.takeId + "-retry", phase: .processing)
     work.async { [weak self] in
-      defer { marker?.remove() }
       guard let self else { return }
       let outcome = pipeline.retranscribe(entry)
       DispatchQueue.main.async {

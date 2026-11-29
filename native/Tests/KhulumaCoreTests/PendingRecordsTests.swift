@@ -42,6 +42,15 @@ struct PendingRecordsTests {
     #expect(take.done == PendingTake.Done())
   }
 
+  @Test func legacyBenchFlagIsToleratedAndDropped() throws {
+    let json = #"{"record":{"take_id":"b","status":"ok","delivered":true,"raw_text":"","text":"hi","record_ms":1,"transcribe_ms":0,"clean_ms":0,"paste_ms":0,"total_ms":0,"startup_ms":0},"done":{"history":true,"bench":true,"usage":false}}"#
+    let take = try JSONDecoder().decode(PendingTake.self, from: Data(json.utf8))
+    #expect(take.done == PendingTake.Done(history: true, usage: false))
+    let written = try JSONSerialization.jsonObject(with: JSONEncoder().encode(take)) as? [String: Any]
+    let done = try #require(written?["done"] as? [String: Any])
+    #expect(done["bench"] == nil && done["history"] as? Bool == true)
+  }
+
   @Test func looseExistingDirectoriesAreTightened() throws {
     let dir = makeDir()
     let pending = PendingRecords(directory: dir)
@@ -78,7 +87,7 @@ struct PendingRecordsTests {
       try? pending.markDone(url, all[i % all.count])
     }
     let take = try #require(pending.leftovers().records.first?.take)
-    #expect(take.done == PendingTake.Done(history: true, bench: true, usage: true))
+    #expect(take.done == PendingTake.Done(history: true, usage: true))
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == [url.lastPathComponent])
   }
 
@@ -100,7 +109,7 @@ struct PendingRecordsTests {
     try pending.markDone(url, .history)
     try pending.markDone(url, .usage)
     let take = try #require(pending.leftovers().records.first?.take)
-    #expect(take.done == PendingTake.Done(history: true, bench: false, usage: true))
+    #expect(take.done == PendingTake.Done(history: true, usage: true))
     #expect(take.record.takeId == "a")
   }
 
@@ -147,7 +156,7 @@ struct PendingRecordsTests {
     let dir = makeDir()
     let pending = PendingRecords(directory: dir)
     let url = try pending.save(TakeRecord(takeId: "a", status: "ok", delivered: true))
-    try pending.markDone(url, .bench)
+    try pending.markDone(url, .usage)
     let perms = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
     #expect(perms == 0o600)
     let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)

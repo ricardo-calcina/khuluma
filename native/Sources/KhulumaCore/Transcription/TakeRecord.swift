@@ -31,13 +31,9 @@ public struct TakeRecord: Codable, Equatable, Sendable {
   public var deliveredAtMs: Int?
   public var captureWavMs: Int?
   public var captureWavBytes: Int?
-  public var startupSource: String = "app:native"
   /// The local date (Gregorian, YYYY-MM-DD) when the text was delivered, so
   /// a take replayed on a later day still counts toward its own day.
   public var deliveredLocalDate: String?
-  /// Records only the usage of a take `inline process --defer-usage`
-  /// already saved to history and bench.
-  public var usageOnly: Bool?
   /// Padded WAV for the `[debug] keep_logs` archive; `TakeRecorder` takes
   /// ownership and removes it once the take is saved.
   public var wavPath: String?
@@ -63,10 +59,8 @@ public struct TakeRecord: Codable, Equatable, Sendable {
     case deliveredAtMs = "delivered_at_ms"
     case captureWavMs = "capture_wav_ms"
     case captureWavBytes = "capture_wav_bytes"
-    case startupSource = "startup_source"
     case wavPath = "wav_path"
     case deliveredLocalDate = "delivered_local_date"
-    case usageOnly = "usage_only"
   }
 }
 

@@ -1,3 +1,5 @@
+// Debug builds only: release builds strip the snapshot and preview harnesses.
+#if DEBUG
 import AppKit
 import KhulumaCore
 import SwiftUI
@@ -478,3 +480,4 @@ enum PreviewInputs {
   /// AirPods connect and become the default.
   static let withAirPods = AudioInputs(devices: [builtIn, display, airPods], defaultUID: airPods.uid)
 }
+#endif

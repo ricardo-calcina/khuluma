@@ -161,7 +161,7 @@ enum Deliverer {
         }
         intendedPID = originalApp.processIdentifier
       case .wait(let milliseconds):
-        usleep(useconds_t(milliseconds * 1000))
+        usleep(DeliveryDelay.microseconds(milliseconds))
       case .shortcut(let character, let command, let control):
         try postIfFocused(command: command, control: control) {
           guard let code = KeyboardLayout.keyCode(for: character) else {
