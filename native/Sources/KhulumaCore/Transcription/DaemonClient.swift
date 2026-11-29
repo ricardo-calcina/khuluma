@@ -1,9 +1,10 @@
 import Darwin
 import Foundation
+import KhulumaProtocol
 
-/// Client for khulumad's line-delimited JSON protocol on its Unix socket
-/// (KhulumaDaemonKit's DaemonRequest/DaemonResponse; the wire format is checked
-/// against those types in tests). Blocking: call it off the main thread.
+/// Client for khulumad's line-delimited JSON protocol on its Unix socket,
+/// speaking the daemon's own `DaemonRequest`/`DaemonResponse` (KhulumaProtocol).
+/// Blocking: call it off the main thread.
 public struct DaemonClient: Sendable {
   public enum ClientError: Error, Equatable, LocalizedError {
     /// The socket could not be reached: the daemon is not running. Nothing
@@ -27,64 +28,6 @@ public struct DaemonClient: Sendable {
     }
   }
 
-  struct Request: Encodable {
-    let id: String
-    let op: String
-    var wavPath: String?
-    var language: String?
-    var flow: String?
-    var modelPath: String?
-    var modelVersion: String?
-
-    enum CodingKeys: String, CodingKey {
-      case id, op, language, flow
-      case wavPath = "wav_path"
-      case modelPath = "model_path"
-      case modelVersion = "model_version"
-    }
-  }
-
-  struct Response: Decodable {
-    let id: String
-    let ok: Bool
-    let text: String?
-    let errorCode: String?
-    let message: String?
-    let version: String?
-    let pid: Int?
-    let generation: String?
-    let modelLoaded: DaemonStatus.LoadedModel?
-    let activeRequests: Int?
-    let durationMs: Int?
-    let wordSpansMs: [[Int]]?
-
-    enum CodingKeys: String, CodingKey {
-      case id, ok, text, message, version, pid, generation
-      case wordSpansMs = "word_spans_ms"
-      case errorCode = "error_code"
-      case durationMs = "duration_ms"
-      case modelLoaded = "model_loaded"
-      case activeRequests = "active_requests"
-    }
-
-    init(from decoder: Decoder) throws {
-      let c = try decoder.container(keyedBy: CodingKeys.self)
-      id = try c.decode(String.self, forKey: .id)
-      ok = try c.decode(Bool.self, forKey: .ok)
-      text = try c.decodeIfPresent(String.self, forKey: .text)
-      errorCode = try c.decodeIfPresent(String.self, forKey: .errorCode)
-      message = try c.decodeIfPresent(String.self, forKey: .message)
-      version = try c.decodeIfPresent(String.self, forKey: .version)
-      pid = try c.decodeIfPresent(Int.self, forKey: .pid)
-      generation = try c.decodeIfPresent(String.self, forKey: .generation)
-      modelLoaded = try c.decodeIfPresent(DaemonStatus.LoadedModel.self, forKey: .modelLoaded)
-      activeRequests = try c.decodeIfPresent(Int.self, forKey: .activeRequests)
-      durationMs = try c.decodeIfPresent(Int.self, forKey: .durationMs)
-      // A metric only: malformed spans read as none, the text still counts.
-      wordSpansMs = (try? c.decodeIfPresent([[Int]].self, forKey: .wordSpansMs)) ?? nil
-    }
-  }
-
   public let socketPath: String
   /// Delay before the one reconnect attempt after an unreachable socket.
   public var retryDelay: TimeInterval = 0.1
@@ -102,7 +45,7 @@ public struct DaemonClient: Sendable {
   /// What the daemon reports about itself, or nil when it does not answer
   /// within `timeout`. One attempt: a probe must stay bounded.
   public func status(timeout: TimeInterval) -> DaemonStatus? {
-    guard let response = try? sendOnce(Request(id: UUID().uuidString, op: "ping"), timeout: timeout),
+    guard let response = try? sendOnce(DaemonRequest(id: UUID().uuidString, op: .ping), timeout: timeout),
           response.ok else { return nil }
     return DaemonStatus(version: response.version ?? "", pid: response.pid, generation: response.generation,
                         modelLoaded: response.modelLoaded, activeRequests: response.activeRequests)
@@ -111,7 +54,7 @@ public struct DaemonClient: Sendable {
   /// Loads the model (the daemon's `warmup` op); returns its load time in ms.
   @discardableResult
   public func warmup(modelPath: String, modelVersion: String, timeout: TimeInterval) throws -> Int? {
-    let request = Request(id: UUID().uuidString, op: "warmup", modelPath: modelPath, modelVersion: modelVersion)
+    let request = DaemonRequest(id: UUID().uuidString, op: .warmup, modelPath: modelPath, modelVersion: modelVersion)
     let response = try send(request, timeout: timeout)
     guard response.ok else {
       throw ClientError.daemon(code: response.errorCode ?? "unknown", message: response.message ?? "unknown error")
@@ -131,8 +74,8 @@ public struct DaemonClient: Sendable {
   public func transcribePass(
     wav: URL, language: String, flow: String, modelPath: String, modelVersion: String?, timeout: TimeInterval
   ) throws -> NativeTranscriber.Pass {
-    let request = Request(
-      id: UUID().uuidString, op: "transcribe", wavPath: wav.path, language: language, flow: flow,
+    let request = DaemonRequest(
+      id: UUID().uuidString, op: .transcribe, wavPath: wav.path, language: language, flow: flow,
       modelPath: modelPath, modelVersion: modelVersion)
     let response = try send(request, timeout: timeout)
     guard response.ok else {
@@ -144,7 +87,7 @@ public struct DaemonClient: Sendable {
   }
 
   /// One request; reconnects once if the socket was unreachable.
-  func send(_ request: Request, timeout: TimeInterval) throws -> Response {
+  func send(_ request: DaemonRequest, timeout: TimeInterval) throws -> DaemonResponse {
     do {
       return try sendOnce(request, timeout: timeout)
     } catch ClientError.unreachable {
@@ -153,7 +96,7 @@ public struct DaemonClient: Sendable {
     }
   }
 
-  private func sendOnce(_ request: Request, timeout: TimeInterval) throws -> Response {
+  private func sendOnce(_ request: DaemonRequest, timeout: TimeInterval) throws -> DaemonResponse {
     let deadline = Date().addingTimeInterval(timeout)
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { throw ClientError.unreachable("socket: \(String(cString: strerror(errno)))") }
@@ -221,10 +164,10 @@ public struct DaemonClient: Sendable {
     return try Self.decodeResponse(received[received.startIndex..<lineEnd])
   }
 
-  static func decodeResponse(_ body: Data) throws -> Response {
+  static func decodeResponse(_ body: Data) throws -> DaemonResponse {
     guard !body.isEmpty else { throw ClientError.protocolError("empty response") }
     do {
-      return try JSONDecoder().decode(Response.self, from: body)
+      return try JSONDecoder().decode(DaemonResponse.self, from: body)
     } catch {
       throw ClientError.protocolError("bad response")
     }
@@ -245,15 +188,8 @@ public struct DaemonClient: Sendable {
 
 /// A ping's answer. Daemons before 0.3.0 report only the version.
 public struct DaemonStatus: Equatable, Sendable {
-  public struct LoadedModel: Decodable, Equatable, Sendable {
-    public let path: String
-    public let version: String
-
-    public init(path: String, version: String) {
-      self.path = path
-      self.version = version
-    }
-  }
+  /// The model a daemon reports loaded (the wire type itself).
+  public typealias LoadedModel = DaemonResponse.LoadedModel
 
   public let version: String
   public let pid: Int?

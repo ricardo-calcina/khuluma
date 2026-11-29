@@ -48,7 +48,9 @@ It prints each changed file, what it chose for it and why, then each step's time
 | App UI (`native/Sources/Khuluma/**`) | debug build of the app, then the UI snapshot render into `native/.build/khuluma-snapshots` (no unit tests: no test target imports the app) |
 | `KhulumaCore` | the test suites that use the changed types, found from source: declared names, every Core file that uses them, the tests that use any of those. Nothing found means all of `KhulumaCoreTests`. `KhulumaCore/Stats` changes also get the snapshot render |
 | `KhulumaDaemonKit`, `khulumad` | `KhulumaDaemonKitTests`, the Core tests that use the daemon (including the bundled-daemon integration test) |
-| `khuluma-cli` | its build and the file-transcription tests |
+| `KhulumaProtocol` (the daemon's wire types) | all of both test targets and every product |
+| `khuluma-cli`, `KhulumaCLIKit` | their builds and the file-transcription tests |
+| `khuluma-live-sim` (dev-only) | its build |
 | Test files | the suites in them; a shared helper runs the tests that use it |
 | `tests/fixtures/` (frozen golden files) | the Swift suites that read them |
 | `tests/*.py`, `tools/` | that test file, or a syntax check and its own tests |

@@ -1,5 +1,10 @@
 import Foundation
 
+// khulumad's wire protocol: one newline-terminated JSON request per
+// connection, one JSON response. Shared by the daemon (KhulumaDaemonKit) and
+// its client (KhulumaCore's DaemonClient), so both ends read and write the
+// same types. Foundation only: no engine code comes with it.
+
 /// Version reported by `khulumad version` and in ping responses.
 public enum DaemonInfo {
   public static let daemonVersion = "0.4.0"
@@ -119,6 +124,26 @@ public struct DaemonResponse: Codable, Sendable, Equatable {
     self.generation = generation
     self.modelLoaded = modelLoaded
     self.wordSpansMs = wordSpansMs
+  }
+
+  /// Reads every field strictly except `word_spans_ms`: a metric only, so
+  /// malformed spans read as none and the text still counts.
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decode(String.self, forKey: .id)
+    ok = try c.decode(Bool.self, forKey: .ok)
+    text = try c.decodeIfPresent(String.self, forKey: .text)
+    engine = try c.decodeIfPresent(String.self, forKey: .engine)
+    model = try c.decodeIfPresent(String.self, forKey: .model)
+    durationMs = try c.decodeIfPresent(Int.self, forKey: .durationMs)
+    errorCode = try c.decodeIfPresent(String.self, forKey: .errorCode)
+    message = try c.decodeIfPresent(String.self, forKey: .message)
+    version = try c.decodeIfPresent(String.self, forKey: .version)
+    activeRequests = try c.decodeIfPresent(Int.self, forKey: .activeRequests)
+    pid = try c.decodeIfPresent(Int.self, forKey: .pid)
+    generation = try c.decodeIfPresent(String.self, forKey: .generation)
+    modelLoaded = try c.decodeIfPresent(LoadedModel.self, forKey: .modelLoaded)
+    wordSpansMs = (try? c.decodeIfPresent([[Int]].self, forKey: .wordSpansMs)) ?? nil
   }
 
   public static func failure(id: String, code: String, message: String) -> DaemonResponse {

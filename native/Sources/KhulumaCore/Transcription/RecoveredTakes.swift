@@ -47,7 +47,7 @@ public struct RecoveredTakes: Sendable {
       id == safeId || (id.hasPrefix(safeId + "-") && Int(id.dropFirst(safeId.count + 1)) != nil)
     }
     for (existing, id) in ids where isVariant(id) && (try? Data(contentsOf: existing)) == data {
-      try DurableFile.syncExisting(existing)
+      try DataFiles.syncExisting(existing)
       return existing
     }
     // Different bytes under the same id are a different take: a distinct id
@@ -62,9 +62,9 @@ public struct RecoveredTakes: Sendable {
       guard !taken.contains(id) else { continue }
       let url = directory.appendingPathComponent("\(stamp)-\(id).wav")
       do {
-        try DurableFile.write(data, to: url, exclusive: true)
+        try DataFiles.write(data, to: url, exclusive: true)
         return url
-      } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(EEXIST) {
+      } catch let error as DataFiles.Failure where error.code == EEXIST {
         continue
       }
     }
@@ -97,111 +97,5 @@ public struct RecoveredTakes: Sendable {
 
   public func remove(_ url: URL) {
     try? FileManager.default.removeItem(at: url)
-  }
-}
-
-/// Crash-safe file writes: an exclusive 0600 temp file in the same folder,
-/// fsync, rename into place, fsync the folder. Done only after the folder
-/// fsync, so a caller may then delete its own copy.
-enum DurableFile {
-  /// fsyncs an existing file and its folder (before a caller deletes its
-  /// own copy because this one already matches).
-  static func syncExisting(_ url: URL) throws {
-    func failure(_ path: String, _ code: Int32) -> Error {
-      NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: path])
-    }
-    for (path, flags) in [(url.path, O_RDONLY), (url.deletingLastPathComponent().path, O_RDONLY)] {
-      var fd: Int32
-      repeat { fd = open(path, flags) } while fd < 0 && errno == EINTR
-      guard fd >= 0 else { throw failure(path, errno) }
-      var code: Int32 = 0
-      while fsync(fd) != 0 { if errno != EINTR { code = errno; break } }
-      close(fd)
-      if code != 0 { throw failure(path, code) }
-    }
-  }
-
-  /// Makes `url` hold `data` durably: synced if it already does, written if
-  /// missing; throws if it holds something else.
-  static func ensure(_ data: Data, at url: URL) throws {
-    if FileManager.default.fileExists(atPath: url.path) {
-      guard (try? Data(contentsOf: url)) == data else {
-        throw NSError(domain: NSPOSIXErrorDomain, code: Int(EEXIST), userInfo: [NSFilePathErrorKey: url.path])
-      }
-      try syncExisting(url)
-    } else {
-      try write(data, to: url)
-    }
-  }
-
-  static func write(_ data: Data, to url: URL, exclusive: Bool = false) throws {
-    let temp = try stage(data, for: url)
-    try publish(temp, to: url, exclusive: exclusive)
-  }
-
-  /// Writes `data` to a hidden temp file beside `url` (".<name>.<rand>.tmp",
-  /// which no listing picks up), fsynced. Returns the temp file.
-  static func stage(_ data: Data, for url: URL) throws -> URL {
-    let directory = url.deletingLastPathComponent()
-    let temp = directory.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString.prefix(8)).tmp")
-    func failure(_ path: String, _ code: Int32) -> Error {
-      NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: path])
-    }
-    func sync(_ fd: Int32) -> Int32? {
-      while fsync(fd) != 0 { if errno != EINTR { return errno } }
-      return nil
-    }
-    var fd: Int32
-    repeat { fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600) } while fd < 0 && errno == EINTR
-    guard fd >= 0 else { throw failure(temp.path, errno) }
-    var code: Int32 = 0
-    if fchmod(fd, 0o600) != 0 { code = errno }
-    if code == 0 {
-      data.withUnsafeBytes { raw in
-        var offset = 0
-        while offset < raw.count {
-          let n = Darwin.write(fd, raw.baseAddress! + offset, raw.count - offset)
-          if n < 0 {
-            if errno == EINTR { continue }
-            code = errno
-            return
-          }
-          offset += n
-        }
-      }
-    }
-    if code == 0, let e = sync(fd) { code = e }
-    close(fd)
-    if code != 0 {
-      unlink(temp.path)
-      throw failure(temp.path, code)
-    }
-    return temp
-  }
-
-  /// Renames a staged temp file into place (never over an existing file when
-  /// `exclusive`: EEXIST instead), then fsyncs the folder. The temp file is
-  /// removed on failure.
-  static func publish(_ temp: URL, to url: URL, exclusive: Bool) throws {
-    let directory = url.deletingLastPathComponent()
-    func failure(_ path: String, _ code: Int32) -> Error {
-      NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: path])
-    }
-    func sync(_ fd: Int32) -> Int32? {
-      while fsync(fd) != 0 { if errno != EINTR { return errno } }
-      return nil
-    }
-    let renamed = exclusive ? renamex_np(temp.path, url.path, UInt32(RENAME_EXCL)) : rename(temp.path, url.path)
-    if renamed != 0 {
-      let e = errno
-      unlink(temp.path)
-      throw failure(url.path, e)
-    }
-    var dirFd: Int32
-    repeat { dirFd = open(directory.path, O_RDONLY) } while dirFd < 0 && errno == EINTR
-    guard dirFd >= 0 else { throw failure(directory.path, errno) }
-    let syncError = sync(dirFd)
-    close(dirFd)
-    if let syncError { throw failure(directory.path, syncError) }
   }
 }

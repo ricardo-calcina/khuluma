@@ -24,6 +24,13 @@ let package = Package(
       name: "khuluma-cli",
       targets: ["khuluma-cli"]
     ),
+    // Dev-only "transcribe while recording" simulation over files (the same
+    // command as khuluma-cli). Never bundled: tools/build-khuluma-app.sh
+    // copies only khulumad, khuluma-cli and Khuluma.
+    .executable(
+      name: "khuluma-live-sim",
+      targets: ["khuluma-live-sim"]
+    ),
     // Khuluma: the native menu-bar dictation app (assembled into
     // Khuluma.app by tools/build-khuluma-app.sh).
     .executable(
@@ -38,9 +45,17 @@ let package = Package(
     .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.15.6"),
   ],
   targets: [
+    // khulumad's wire types (requests, responses, version), shared by the
+    // daemon and the app's client. Foundation only: keeps FluidAudio out of
+    // KhulumaCore.
+    .target(
+      name: "KhulumaProtocol",
+      path: "Sources/KhulumaProtocol"
+    ),
     .target(
       name: "KhulumaDaemonKit",
       dependencies: [
+        "KhulumaProtocol",
         .product(name: "FluidAudio", package: "FluidAudio"),
       ],
       path: "Sources/KhulumaDaemonKit"
@@ -50,10 +65,22 @@ let package = Package(
       dependencies: ["KhulumaDaemonKit"],
       path: "Sources/khulumad"
     ),
+    // What the file-transcription executables share: model and settings,
+    // the in-process engine, signals, cleanup and the command's plumbing.
+    .target(
+      name: "KhulumaCLIKit",
+      dependencies: ["KhulumaCore", "KhulumaDaemonKit", .product(name: "FluidAudio", package: "FluidAudio")],
+      path: "Sources/KhulumaCLIKit"
+    ),
     .executableTarget(
       name: "khuluma-cli",
-      dependencies: ["KhulumaCore", "KhulumaDaemonKit", .product(name: "FluidAudio", package: "FluidAudio")],
+      dependencies: ["KhulumaCLIKit", "KhulumaCore"],
       path: "Sources/khuluma-cli"
+    ),
+    .executableTarget(
+      name: "khuluma-live-sim",
+      dependencies: ["KhulumaCLIKit", "KhulumaCore", "KhulumaDaemonKit"],
+      path: "Sources/khuluma-live-sim"
     ),
     .testTarget(
       name: "KhulumaDaemonKitTests",
@@ -69,7 +96,7 @@ let package = Package(
     // Pure, testable logic for the app (no AppKit).
     .target(
       name: "KhulumaCore",
-      dependencies: ["KhulumaObjC"],
+      dependencies: ["KhulumaObjC", "KhulumaProtocol"],
       path: "Sources/KhulumaCore"
     ),
     .executableTarget(
@@ -84,8 +111,7 @@ let package = Package(
     ),
     .testTarget(
       name: "KhulumaCoreTests",
-      // KhulumaDaemonKit only to check DaemonClient against the real server
-      // and protocol types.
+      // KhulumaDaemonKit only to check DaemonClient against the real server.
       dependencies: ["KhulumaCore", "KhulumaDaemonKit"],
       path: "Tests/KhulumaCoreTests"
     ),

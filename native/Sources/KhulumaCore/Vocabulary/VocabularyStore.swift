@@ -51,7 +51,7 @@ public struct VocabularyStore: Sendable {
           let created = !FileManager.default.fileExists(atPath: backupsURL.path)
           try Self.makeDirectory(backupsURL)
           let backup = backupsURL.appendingPathComponent(UUID().uuidString.lowercased() + ".json")
-          try Self.writeNew(try Data(contentsOf: sheetURL), to: backup)
+          try DataFiles.createNew(try Data(contentsOf: sheetURL), at: backup)
           // The backup must be on disk before the original is replaced; a
           // failed sync aborts the save with vocabulary.json untouched.
           try syncDirectory(backupsURL)
@@ -163,27 +163,5 @@ public struct VocabularyStore: Sendable {
       throw invalid("Choose a vocabulary JSON file smaller than 1 MB.")
     }
     return data
-  }
-
-  /// A new 0600 file that must not exist yet, fsynced.
-  static func writeNew(_ data: Data, to url: URL) throws {
-    let fd = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-    guard fd >= 0 else { throw DataFiles.posix("cannot create", url.path) }
-    var ok = data.withUnsafeBytes { raw -> Bool in
-      var offset = 0
-      while offset < raw.count {
-        let n = Darwin.write(fd, raw.baseAddress! + offset, raw.count - offset)
-        if n < 0 { if errno == EINTR { continue }; return false }
-        offset += n
-      }
-      return true
-    }
-    if ok { ok = fsync(fd) == 0 }
-    let code = errno
-    close(fd)
-    guard ok else {
-      unlink(url.path)
-      throw DataFiles.posix("cannot write", url.path, code)
-    }
   }
 }

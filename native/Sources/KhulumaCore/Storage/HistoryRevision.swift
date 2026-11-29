@@ -48,22 +48,19 @@ public enum HistoryRevision {
       // old entry or the new one with its age intact, never a second row.
       let directory = url.deletingLastPathComponent()
       let temp = try DataFiles.writeTemp(out, in: directory, prefix: "." + url.lastPathComponent + ".rev-")
-      do {
-        if let modified {
+      if let modified {
+        do {
           try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: temp)
-          let fd = open(temp, O_RDONLY | O_CLOEXEC)
-          guard fd >= 0 else { throw DataFiles.posix("cannot open", temp) }
-          defer { close(fd) }
-          guard fsync(fd) == 0 else { throw DataFiles.posix("cannot sync", temp) }
+          try DataFiles.syncPath(temp)
+        } catch {
+          unlink(temp)
+          throw error
         }
-        guard rename(temp, url.path) == 0 else { throw DataFiles.posix("cannot replace", url.path) }
-      } catch {
-        unlink(temp)
-        throw error
       }
-      // The new entry is already in place: a failed directory sync must not
-      // report the rewrite as failed (a retry would version it twice).
-      try? DataFiles.syncDirectory(directory)
+      // The new entry is already in place once renamed: a failed directory
+      // sync must not report the rewrite as failed (a retry would version it
+      // twice).
+      try DataFiles.publish(temp, to: url, exclusive: false, syncDirectory: { try? DataFiles.syncDirectory($0) })
     }
   }
 }

@@ -338,7 +338,7 @@ struct SpeechPaceRobustnessTests {
   @Test func malformedWordSpansStillGiveTheText() throws {
     for spans in [#""x""#, #"[[1,"a"]]"#, "[[1e40,2]]"] {
       let body = #"{"id":"1","ok":true,"text":"hello","word_spans_ms":"# + spans + "}"
-      let response = try JSONDecoder().decode(DaemonClient.Response.self, from: Data(body.utf8))
+      let response = try JSONDecoder().decode(DaemonResponse.self, from: Data(body.utf8))
       #expect(response.text == "hello" && response.wordSpansMs == nil)
     }
   }

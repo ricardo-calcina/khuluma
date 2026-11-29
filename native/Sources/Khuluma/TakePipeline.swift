@@ -266,51 +266,70 @@ final class TakePipeline {
     case .text(let raw, let text):
       record.rawText = raw
       record.text = text
-      let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication }
-      let (delivery, rule) = take.ruledDelivery(config) { front?.bundleIdentifier }
-      let steps = DeliveryPlan.steps(text: text, delivery: delivery,
-                                     hasOriginalApp: take.originalApp != nil)
-      let target: String?
-      do {
-        target = try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: front?.processIdentifier)
-      } catch {
-        record.status = "paste_failed"
-        record.pasteMs = Int(monotonicMs() - cleanedAt)
-        record.totalMs = recordMs + Int(monotonicMs() - stopAt)
-        logTake("paste_failed", endedAt: monotonicMs(), transcribed: transcribed) { line in
-          line.add("asr", ms: transcribedAt - startedAt)
-          line.add("clean", ms: cleanedAt - transcribedAt)
-          line.add("error", Self.errorCategory(error))
-        }
-        let recorded = persister.persist(record)
-        return .handled(.pasteFailed(error.localizedDescription, recorded: recorded))
-      }
-      let deliveredAt = monotonicMs()
-      let deliveredDate = Date()
-      record.delivered = true
-      record.deliveredAtMs = Int(deliveredDate.timeIntervalSince1970 * 1000)
-      record.deliveredLocalDate = LocalDate.string(for: deliveredDate)
-      record.pasteMs = Int(deliveredAt - cleanedAt)
-      record.totalMs = recordMs + Int(deliveredAt - stopAt)
-      // Live transcription kept no WAV of its own: the debug archive is the
-      // whole take, padded exactly as NativeTranscriber would have written it.
-      if livePrefix != nil, transcription.keepLogs {
-        let wav = AppRuntimePaths.temporary.appendingPathComponent("khuluma-\(UUID().uuidString).wav")
-        let pcm = AudioPrep.padded(WAVEncoder.pcm16(samples), tailPadMs: transcription.tailPad ?? 0)
-        try? WAVEncoder.encode(pcm: pcm).write(to: wav)
-        record.wavPath = wav.path
-      }
-      logTake("delivered", endedAt: deliveredAt, transcribed: transcribed) { line in
-        line.add("asr", ms: transcribedAt - startedAt)
-        line.add("clean", ms: cleanedAt - transcribedAt)
-        line.add("deliver", ms: deliveredAt - cleanedAt)
-        line.add("waits", DeliveryPlan.waitMs(steps))
-        line.add("chars", text.count)
-        line.add("target", target ?? "-")
-        if let rule { line.add("rule", rule) }
-      }
-      return .handled(.delivered(recorded: persister.persist(record)))
+      let delivered = deliverAndPersist(
+        text: text, record: record, take: take, config: config, recordMs: recordMs, stopAt: stopAt,
+        cleanedAt: cleanedAt,
+        beforePersist: { record in
+          // Live transcription kept no WAV of its own: the debug archive is the
+          // whole take, padded exactly as NativeTranscriber would have written it.
+          guard livePrefix != nil, transcription.keepLogs else { return }
+          let wav = AppRuntimePaths.temporary.appendingPathComponent("khuluma-\(UUID().uuidString).wav")
+          let pcm = AudioPrep.padded(WAVEncoder.pcm16(samples), tailPadMs: transcription.tailPad ?? 0)
+          try? WAVEncoder.encode(pcm: pcm).write(to: wav)
+          record.wavPath = wav.path
+        },
+        log: { outcome, endedAt, extra in
+          logTake(outcome, endedAt: endedAt, transcribed: transcribed) { line in
+            line.add("asr", ms: transcribedAt - startedAt)
+            line.add("clean", ms: cleanedAt - transcribedAt)
+            extra(&line)
+          }
+        })
+      return .handled(delivered)
     }
+  }
+
+  /// The tail every route shares once it has text: resolve the target app
+  /// (per-app rules), deliver, stamp the record (paste_failed, or delivered
+  /// with its timestamps) and persist it. `log` writes the take's line for
+  /// the outcome, ended at the given time, adding the route's own fields
+  /// before `extra`'s; `beforePersist` lets a route amend a delivered record.
+  func deliverAndPersist(text: String, record: TakeRecord, take: Take, config: AppConfig,
+                         recordMs: Int, stopAt: Double, cleanedAt: Double,
+                         beforePersist: (inout TakeRecord) -> Void = { _ in },
+                         log: (_ outcome: String, _ endedAt: Double, _ extra: (inout TakeLog) -> Void) -> Void)
+    -> TakeResult {
+    var record = record
+    let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication }
+    let (delivery, rule) = take.ruledDelivery(config) { front?.bundleIdentifier }
+    let steps = DeliveryPlan.steps(text: text, delivery: delivery, hasOriginalApp: take.originalApp != nil)
+    let target: String?
+    do {
+      target = try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: front?.processIdentifier)
+    } catch {
+      let failedAt = monotonicMs()
+      record.status = "paste_failed"
+      record.pasteMs = Int(failedAt - cleanedAt)
+      record.totalMs = recordMs + Int(failedAt - stopAt)
+      log("paste_failed", failedAt) { $0.add("error", Self.errorCategory(error)) }
+      return .pasteFailed(error.localizedDescription, recorded: persister.persist(record))
+    }
+    let deliveredAt = monotonicMs()
+    let deliveredDate = Date()
+    record.delivered = true
+    record.deliveredAtMs = Int(deliveredDate.timeIntervalSince1970 * 1000)
+    record.deliveredLocalDate = LocalDate.string(for: deliveredDate)
+    record.pasteMs = Int(deliveredAt - cleanedAt)
+    record.totalMs = recordMs + Int(deliveredAt - stopAt)
+    beforePersist(&record)
+    log("delivered", deliveredAt) { line in
+      line.add("deliver", ms: deliveredAt - cleanedAt)
+      line.add("waits", DeliveryPlan.waitMs(steps))
+      line.add("chars", text.count)
+      line.add("target", target ?? "-")
+      if let rule { line.add("rule", rule) }
+    }
+    return .delivered(recorded: persister.persist(record))
   }
 
   /// A fixed error category for the take log: never the message.

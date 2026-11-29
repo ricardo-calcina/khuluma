@@ -123,11 +123,12 @@ More fixes are in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md); the inte
 ## Development
 
 - `native/` holds the Swift package. Its main targets are:
-  - `KhulumaDaemonKit`: the engine, protocol and socket server;
+  - `KhulumaProtocol`: the daemon's wire types, shared by the daemon and the app's client (Foundation only);
+  - `KhulumaDaemonKit`: the engine and socket server;
   - `khulumad`: the daemon;
   - `KhulumaCore`: Khuluma's AppKit-free logic, with most of the tests;
   - `Khuluma`: the app shell;
-  - `khuluma-cli`: the bundled `khuluma transcribe` helper.
+  - `khuluma-cli`: the bundled `khuluma transcribe` helper, with `KhulumaCLIKit` (what it shares with `khuluma-live-sim`, a dev-only, never-bundled simulation of transcribe-while-recording over files).
 - `native/VERSION` is the app version.
 - `tools/` holds the app build, signing check, icon and log-report scripts, and `test-affected.sh`.
 - `tests/fixtures/` holds frozen golden files the Swift tests read (cleanup, settings, usage and vocabulary parity with the retired CLI); `tests/` also holds the Python tests for the build script and `test_affected.py`.

@@ -13,12 +13,12 @@ extension TakePipeline {
     // One identity: the in-flight audio's id is the record's take_id, so a
     // recovered copy of an already-recorded take is recognised.
     let startedAt = monotonicMs()
-    func logTake(_ outcome: String, _ extra: (inout TakeLog) -> Void = { _ in }) {
+    func logTake(_ outcome: String, endedAt: Double? = nil, _ extra: (inout TakeLog) -> Void = { _ in }) {
       var line = TakeLog()
       line.add("path", "scribe")
       line.add("outcome", outcome)
       line.add("record", recordMs)
-      line.add("total", ms: monotonicMs() - stopAt)
+      line.add("total", ms: (endedAt ?? monotonicMs()) - stopAt)
       line.add("queue", ms: startedAt - stopAt)
       extra(&line)
       Log.write(line.line)
@@ -36,39 +36,16 @@ extension TakePipeline {
       logTake("no_speech") { $0.add("asr", ms: Double(record.transcribeMs)) }
       persister.persist(record)
       return .noSpeech
-    case .text(let text, var record):
-      let cleanedAt = monotonicMs()
-      let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication }
-      let (delivery, rule) = take.ruledDelivery(config) { front?.bundleIdentifier }
-      let steps = DeliveryPlan.steps(text: text, delivery: delivery,
-                                     hasOriginalApp: take.originalApp != nil)
-      let target: String?
-      do {
-        target = try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: front?.processIdentifier)
-      } catch {
-        record.status = "paste_failed"
-        record.pasteMs = Int(monotonicMs() - cleanedAt)
-        record.totalMs = recordMs + Int(monotonicMs() - stopAt)
-        logTake("paste_failed") { $0.add("asr", ms: Double(record.transcribeMs)) }
-        let recorded = persister.persist(record)
-        return .pasteFailed(error.localizedDescription, recorded: recorded)
-      }
-      let deliveredAt = monotonicMs()
-      let deliveredDate = Date()
-      record.delivered = true
-      record.deliveredAtMs = Int(deliveredDate.timeIntervalSince1970 * 1000)
-      record.deliveredLocalDate = LocalDate.string(for: deliveredDate)
-      record.pasteMs = Int(deliveredAt - cleanedAt)
-      record.totalMs = recordMs + Int(deliveredAt - stopAt)
-      logTake("delivered") { line in
-        line.add("asr", ms: Double(record.transcribeMs))
-        line.add("deliver", ms: deliveredAt - cleanedAt)
-        line.add("waits", DeliveryPlan.waitMs(steps))
-        line.add("chars", text.count)
-        line.add("target", target ?? "-")
-        if let rule { line.add("rule", rule) }
-      }
-      return .delivered(recorded: persister.persist(record))
+    case .text(let text, let record):
+      return deliverAndPersist(
+        text: text, record: record, take: take, config: config, recordMs: recordMs, stopAt: stopAt,
+        cleanedAt: monotonicMs(),
+        log: { outcome, endedAt, extra in
+          logTake(outcome, endedAt: endedAt) { line in
+            line.add("asr", ms: Double(record.transcribeMs))
+            extra(&line)
+          }
+        })
     }
   }
 

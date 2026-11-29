@@ -108,3 +108,50 @@ final class LiveTake: @unchecked Sendable {
     writer?.remove()
   }
 }
+
+extension LiveTake {
+  /// "Transcribe while recording" for one take, started: spool to disk and
+  /// feed the segmenter on a 250 ms timer while the take runs. A spool that
+  /// can't be opened only means capture continues in memory.
+  static func start(takeId: String, transcription: TranscriptionSettings, modelPath: String,
+                    recorder: AudioRecorder) -> LiveTake {
+    var segmentSettings = transcription
+    // Segments are mid-take; a diverging tail pass there would waste a call
+    // for no mergeable benefit. The take's final open segment keeps tail
+    // rescue in processNatively.
+    segmentSettings.tailRescue = false
+    var segmenterConfig = PauseSegmenter.Config()
+    segmenterConfig.minSegmentMs = 12_000
+    segmenterConfig.maxSegmentMs = 30_000
+    segmenterConfig.pauseMs = 500
+    let settings = segmentSettings
+    let client = DaemonClient(socketPath: settings.socketPath)
+    let session = LiveSession(config: segmenterConfig) { samples in
+      let started = ContinuousClock.now
+      let spans = SpansBox()
+      let result = try NativeTranscriber(settings: settings).transcribeTimed(samples: samples) { wav, _ in
+        let pass = try client.transcribePass(
+          wav: wav, language: settings.language, flow: "inline-live",
+          modelPath: modelPath, modelVersion: settings.modelVersion,
+          timeout: TakePipeline.timeout(settings, sampleCount: samples.count))
+        spans.value = pass.wordSpansMs
+        return pass
+      }
+      let elapsed = started.duration(to: ContinuousClock.now)
+      return .init(text: result.transcript, wordSpansMs: spans.value,
+                   asrMs: Int(elapsed.components.seconds * 1000)
+                     + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
+    }
+    var writer: LiveSpool.Writer?
+    do {
+      writer = try LiveSpool.standard.open(takeId: takeId)
+    } catch {
+      writer = nil
+      Log.write("live: could not open the recording spool: \(error.localizedDescription); capture continues in memory")
+    }
+    let live = LiveTake(session: session, writer: writer, transcription: transcription, modelPath: modelPath,
+                        recorder: recorder)
+    live.start()
+    return live
+  }
+}

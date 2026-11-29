@@ -61,7 +61,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(p.test_files["KhulumaCoreTests"],
                          {CT + "LeafTests.swift", CT + "TopTests.swift", CT + "FixUser.swift"})  # Fixture → its user
         self.assertTrue(p.snapshot)  # Panel uses Top, which uses Mid -> Leaf
-        self.assertEqual(p.products, {"Khuluma", "khuluma-cli"})
+        self.assertEqual(p.products, {"Khuluma", "khuluma-cli", "khuluma-live-sim"})
 
     def test_nested_names_do_not_propagate(self):
         p = plan(CORE + "Other/Generic.swift")
@@ -85,7 +85,22 @@ class Selection(unittest.TestCase):
         self.assertIn("KhulumaDaemonKitTests", p.full_targets)
         self.assertIn(CT + "DaemonUse.swift", p.test_files["KhulumaCoreTests"])
         self.assertIn("BundledDaemonIntegrationTests", p.suites["KhulumaCoreTests"])
-        self.assertEqual(p.products, {"khulumad", "khuluma-cli"})
+        self.assertEqual(p.products, {"khulumad", "khuluma-cli", "khuluma-live-sim"})
+
+    def test_protocol_reaches_both_ends(self):
+        p = plan("native/Sources/KhulumaProtocol/DaemonProtocol.swift")
+        self.assertEqual(p.full_targets, {"KhulumaCoreTests", "KhulumaDaemonKitTests"})
+        self.assertEqual(p.products, set(ta.PRODUCTS))
+        self.assertFalse(p.swift_full)
+
+    def test_cli_kit_and_live_sim(self):
+        p = plan("native/Sources/KhulumaCLIKit/FileCommandRunner.swift")
+        self.assertEqual(p.products, {"khuluma-cli", "khuluma-live-sim"})
+        self.assertIn(CT + "FileTranscriptionTests.swift", p.test_files["KhulumaCoreTests"])
+        p = plan("native/Sources/khuluma-live-sim/main.swift")
+        self.assertEqual(p.products, {"khuluma-live-sim"})
+        self.assertFalse(p.has_tests())
+        self.assertFalse(p.swift_full)
 
     def test_khulumad_includes_spawning_suite(self):
         p = plan("native/Sources/khulumad/main.swift")

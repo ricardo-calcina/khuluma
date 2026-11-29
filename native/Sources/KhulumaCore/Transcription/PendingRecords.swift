@@ -159,7 +159,7 @@ public struct PendingRecords: Sendable {
     try FileManager.default.createDirectory(
       at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     // An existing directory keeps its old mode, so enforce it.
-    if chmod(dir.path, 0o700) != 0 { throw Self.posixError(dir.path) }
+    if chmod(dir.path, 0o700) != 0 { throw DataFiles.posix("cannot set the mode of", dir.path) }
   }
 
   /// Renames the file into `quarantine/` without overwriting anything there;
@@ -168,66 +168,22 @@ public struct PendingRecords: Sendable {
     do { try ensureDirectory(quarantineDirectory) } catch { return false }
     var target = quarantineDirectory.appendingPathComponent(url.lastPathComponent)
     for _ in 0..<8 {
-      if renamex_np(url.path, target.path, UInt32(RENAME_EXCL)) == 0 { return true }
-      guard errno == EEXIST else { return false }
+      do {
+        try DataFiles.moveExclusive(url.path, to: target.path)
+        return true
+      } catch let error as DataFiles.Failure where error.code == EEXIST {
+        // Name taken: try a fresh one.
+      } catch {
+        return false
+      }
       target = quarantineDirectory.appendingPathComponent("\(UUID().uuidString.prefix(8))-\(url.lastPathComponent)")
     }
     return false
   }
 
-  /// Unique exclusive temp file 0600 in the same directory, fsync, rename,
-  /// fsync the directory. Succeeds only after the directory fsync.
+  /// Atomic, durable rewrite (DataFiles.write): succeeds only after the
+  /// directory fsync.
   private func write(_ take: PendingTake, to url: URL) throws {
-    let data = try JSONEncoder().encode(take)
-    let dir = url.deletingLastPathComponent()
-    let temp = dir.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString.prefix(8)).tmp")
-    var fd: Int32
-    repeat { fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600) } while fd < 0 && errno == EINTR
-    guard fd >= 0 else { throw Self.posixError(temp.path) }
-    var code: Int32 = 0
-    if fchmod(fd, 0o600) != 0 { code = errno }
-    if code == 0 {
-      data.withUnsafeBytes { raw in
-        var offset = 0
-        while offset < raw.count {
-          let n = Darwin.write(fd, raw.baseAddress! + offset, raw.count - offset)
-          if n < 0 {
-            if errno == EINTR { continue }
-            code = errno
-            return
-          }
-          offset += n
-        }
-      }
-    }
-    if code == 0, let e = Self.sync(fd) { code = e }
-    close(fd)
-    if code != 0 {
-      unlink(temp.path)
-      throw Self.posixError(temp.path, code: code)
-    }
-    if rename(temp.path, url.path) != 0 {
-      let e = errno
-      unlink(temp.path)
-      throw Self.posixError(url.path, code: e)
-    }
-    var dirFd: Int32
-    repeat { dirFd = open(dir.path, O_RDONLY) } while dirFd < 0 && errno == EINTR
-    guard dirFd >= 0 else { throw Self.posixError(dir.path) }
-    let syncError = Self.sync(dirFd)
-    close(dirFd)
-    if let syncError { throw Self.posixError(dir.path, code: syncError) }
-  }
-
-  /// fsync with EINTR retried; the errno on failure.
-  private static func sync(_ fd: Int32) -> Int32? {
-    while fsync(fd) != 0 {
-      if errno != EINTR { return errno }
-    }
-    return nil
-  }
-
-  private static func posixError(_ path: String, code: Int32 = errno) -> Error {
-    NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: path])
+    try DataFiles.write(try JSONEncoder().encode(take), to: url)
   }
 }

@@ -35,7 +35,7 @@ TEST_DIR = "native/Tests/"
 CORE_T = "KhulumaCoreTests"
 DK_T = "KhulumaDaemonKitTests"
 TARGETS = (CORE_T, DK_T)
-PRODUCTS = ("Khuluma", "khulumad", "khuluma-cli")
+PRODUCTS = ("Khuluma", "khulumad", "khuluma-cli", "khuluma-live-sim")
 SNAPSHOT_DIR = NATIVE / ".build" / "khuluma-snapshots"
 SNAPSHOT_PREV = NATIVE / ".build" / "khuluma-snapshots.prev"
 PLUGIN_DIR = "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing"
@@ -51,8 +51,10 @@ OVERRIDES: dict[str, dict] = {
     # test bundle, so daemon code reaches it without any name reference.
     "native/Sources/khulumad/**": {"suites": {CORE_T: ["BundledDaemonIntegrationTests"]}},
     "native/Sources/KhulumaDaemonKit/**": {"suites": {CORE_T: ["BundledDaemonIntegrationTests"]}},
-    # khuluma-cli's main.swift is glue over FileTranscriber/FileTranscribeCommand.
+    # khuluma-cli's main.swift (and KhulumaCLIKit, shared with the dev-only
+    # khuluma-live-sim) is glue over FileTranscriber/FileTranscribeCommand.
     "native/Sources/khuluma-cli/**": {"files": {CORE_T: ["native/Tests/KhulumaCoreTests/FileTranscriptionTests.swift"]}},
+    "native/Sources/KhulumaCLIKit/**": {"files": {CORE_T: ["native/Tests/KhulumaCoreTests/FileTranscriptionTests.swift"]}},
     # SoundsAndPermissionsTests lists assets/sounds/khuluma by #filePath.
     "assets/sounds/**": {"suites": {CORE_T: ["SoundsAndPermissionsTests"]}},
     # Repo files read by #filePath from the Swift tests.
@@ -440,7 +442,7 @@ def classify(path: str, plan: Plan, repo: Repo) -> bool:
         return why("app UI", "build Khuluma + snapshots (no test target imports Khuluma)")
 
     if path.startswith(CORE_SRC):
-        plan.products |= {"Khuluma", "khuluma-cli"}
+        plan.products |= {"Khuluma", "khuluma-cli", "khuluma-live-sim"}
         if path.startswith(CORE_STATS):
             plan.snapshot = True
         names, files, widen = core_closure(repo, path)
@@ -463,9 +465,16 @@ def classify(path: str, plan: Plan, repo: Repo) -> bool:
         plan.products.add("Khuluma")
         return why("objc", f"all {CORE_T} + build Khuluma")
 
+    if path.startswith("native/Sources/KhulumaProtocol/"):
+        # The wire types both ends speak: the daemon, the app's DaemonClient
+        # and every binary that links either.
+        plan.full_targets |= {CORE_T, DK_T}
+        plan.products |= set(PRODUCTS)
+        return why("protocol", f"wire types → all {CORE_T} + all {DK_T} + every product")
+
     if path.startswith("native/Sources/KhulumaDaemonKit/"):
         plan.full_targets.add(DK_T)
-        plan.products |= {"khulumad", "khuluma-cli"}
+        plan.products |= {"khulumad", "khuluma-cli", "khuluma-live-sim"}
         own, _, ok = repo.own_names(path)
         if not ok:
             plan.full_targets.add(CORE_T)
@@ -479,6 +488,17 @@ def classify(path: str, plan: Plan, repo: Repo) -> bool:
         plan.full_targets.add(DK_T)
         plan.products.add("khulumad")
         return why("khulumad", f"build khulumad + {DK_T} + BundledDaemonIntegrationTests (spawns the binary)")
+
+    if path.startswith("native/Sources/khuluma-live-sim/"):
+        plan.products.add("khuluma-live-sim")
+        return why("live-sim", "build khuluma-live-sim (dev-only, not bundled)")
+
+    if path.startswith("native/Sources/KhulumaCLIKit/"):
+        plan.products |= {"khuluma-cli", "khuluma-live-sim"}
+        own = declared(repo.read(path) or "")[0]
+        tests = sorted(expand_support(repo, CORE_T, tests_referencing(repo, CORE_T, own)))
+        plan.test_files[CORE_T].update(tests)
+        return why("cli kit", "build khuluma-cli + khuluma-live-sim + FileTranscriptionTests")
 
     if path.startswith("native/Sources/khuluma-cli/"):
         plan.products.add("khuluma-cli")
