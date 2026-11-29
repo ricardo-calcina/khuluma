@@ -673,6 +673,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       isSelf: { $0.processIdentifier == getpid() })
     let retargeted = frontmost?.processIdentifier == getpid() && original != nil
     let directory = markerDirectory
+    let metering = settingsModel.showRecordingHUD && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     let outcome = starter.start(marker: {
       let marker = TakeMarker.create(directory: directory, takeId: UUID().uuidString.lowercased(), phase: .recording)
       if marker == nil {
@@ -680,7 +681,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         Log.write("markers: could not publish a take marker in \(directory); recording anyway")
       }
       return marker
-    }, capture: { try recorder.start(onFirstAudio: { playChime("at first audio") }) })
+    }, capture: { try recorder.start(metering: metering, onFirstAudio: { playChime("at first audio") }) })
     switch outcome {
     case .started(let engineMs, let marker):
       let startedAt = monotonicMs()
@@ -738,16 +739,13 @@ final class AppController: NSObject, NSApplicationDelegate {
           writer = try LiveSpool.standard.open(takeId: takeID.uuidString.lowercased())
         } catch {
           writer = nil
-          Log.write("live: could not open the recording spool: \(error.localizedDescription)")
+          Log.write("live: could not open the recording spool: \(error.localizedDescription); capture continues in memory")
         }
         take?.live = LiveTake(session: session, writer: writer,
                               transcription: native.transcription, modelPath: modelPath,
                               recorder: recorder)
         take?.live?.start()
       }
-      // Levels are metered only while the indicator needs them.
-      recorder.meteringEnabled = settingsModel.showRecordingHUD
-        && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
       // No start sound loaded: mute now rather than after the chime.
       if settingsModel.muteWhileRecording && muteDelay == nil {
         environment.mute(takeID: takeID)
@@ -1374,11 +1372,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
   }
 
-  /// The paste-last-dictation shortcut: re-pastes the newest history entry,
-  /// without sending and with no new history/usage record. Ignored while a
-  /// take is recording or another paste is in flight.
+  private var pasteIsBusy: Bool {
+    take != nil || starter.isStarting || status.processing > 0 || inFlight.count > 0 || pastingLast || pastingRetry
+  }
+
+  /// Re-pastes the newest history entry without sending or recording usage.
   private func pasteLast() {
-    guard take == nil, !starter.isStarting, !pastingRetry, !pastingLast else {
+    guard !pasteIsBusy else {
       Log.write("paste-last: ignored while a take or paste is in flight")
       return
     }
@@ -1414,7 +1414,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       do {
         let target = try Deliverer.perform(
           DeliveryPlan.steps(text: item.text, delivery: delivery, hasOriginalApp: false),
-          originalApp: nil)
+          originalApp: nil, currentPID: chosen?.processIdentifier)
         Log.write("paste-last: pasted \(item.text.count) chars, target=\(target ?? "-")")
       } catch {
         DispatchQueue.main.async { self?.fail("didn't paste: \(error.localizedDescription)") }
@@ -1425,7 +1425,11 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// Pastes the retried text into the app in front (never sends). The
   /// recording is dropped only once the paste went through.
   private func pasteRetried() {
-    guard let pending = retried, let pipeline, !pastingRetry else { return }
+    guard !pasteIsBusy else {
+      Log.write("paste-retry: ignored while a take or paste is in flight")
+      return
+    }
+    guard let pending = retried, let pipeline else { return }
     pastingRetry = true
     refreshTimedOutItems()
     // Khuluma never takes focus, so this is the app the user chose Paste in.
@@ -1449,7 +1453,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       }
       do {
         let target = try Deliverer.perform(DeliveryPlan.steps(text: pending.text, delivery: delivery, hasOriginalApp: false),
-                                           originalApp: nil)
+                                           originalApp: nil, currentPID: chosen?.processIdentifier)
         var spooled = true
         if var record = pending.record {
           let deliveredDate = Date()

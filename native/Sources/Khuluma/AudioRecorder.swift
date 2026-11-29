@@ -39,9 +39,6 @@ final class AudioRecorder {
     didSet { if failedUID != oldValue { onFallbackChange(failedUID) } }
   }
   private var configurationObserver: NSObjectProtocol?
-  /// Set on main before a take starts: the on-screen indicator wants
-  /// levels. Off, `append` does no metering work on the audio thread.
-  var meteringEnabled = false
   /// The max normalized level since `takeLevel` last drained it.
   private var level: Float = 0
   /// Guards `level` alone, so metering never lengthens the sample lock.
@@ -74,6 +71,8 @@ final class AudioRecorder {
   private var idleRunning = false
   /// Buffers go to `samples` (a take) rather than `ring`. Guarded by `lock`.
   private var capturing = false
+  /// Guarded by the sample lock, alongside capture state.
+  private var meteringEnabled = false
   /// Idle audio, prepended to the next take. Guarded by `lock`.
   private var ring = PreRollRing()
   /// When the ring last took a non-empty buffer, and whether an idle buffer
@@ -196,11 +195,21 @@ final class AudioRecorder {
   }
 
   private func retire(_ old: AVAudioEngine) {
-    _ = try? ObjCException.catching {
-      old.stop()
-      old.reset()
-    }
+    teardown(old, reset: true, context: "retiring engine")
     retireTap()
+  }
+
+  /// Stop the engine before removing its tap. An exception must not skip
+  /// any of the remaining teardown steps.
+  private func teardown(_ engine: AVAudioEngine, reset: Bool = false, context: String) {
+    do { try ObjCException.catching { engine.stop() } }
+    catch { Log.write("audio: engine stop failed (\(context)): \(error.localizedDescription)") }
+    do { try ObjCException.catching { engine.inputNode.removeTap(onBus: 0) } }
+    catch { Log.write("audio: tap removal failed (\(context)): \(error.localizedDescription)") }
+    if reset {
+      do { try ObjCException.catching { engine.reset() } }
+      catch { Log.write("audio: engine reset failed (\(context)): \(error.localizedDescription)") }
+    }
   }
 
   /// The tap was removed: a callback from it still in flight writes nothing.
@@ -331,7 +340,7 @@ final class AudioRecorder {
       rebuild(reason: "input changed before the idle start")
     }
     do {
-      _ = try startEngine(onFirstAudio: nil, idle: true)
+      _ = try startEngine(metering: false, onFirstAudio: nil, idle: true)
       idleRunning = true
       Log.write("audio: idle engine started (\(reason)); keeping \(PreRollRing.defaultCapacity / 16) ms of pre-roll")
     } catch {
@@ -341,11 +350,7 @@ final class AudioRecorder {
 
   private func stopIdle(reason: String) {
     guard idleRunning else { return }
-    let engine = self.engine
-    _ = try? ObjCException.catching {
-      engine.inputNode.removeTap(onBus: 0)
-      engine.stop()
-    }
+    teardown(engine, context: "stopping idle engine (\(reason))")
     retireTap()
     idleRunning = false
     lock.withLock { clearRing() }
@@ -355,7 +360,7 @@ final class AudioRecorder {
   /// A take on the already running idle engine: the ring becomes the
   /// take's first samples. Nil when that engine isn't fit for a take; the
   /// caller then stops it and starts the usual way.
-  private func startOnIdleEngine(onFirstAudio: (() -> Void)?) -> Bool {
+  private func startOnIdleEngine(metering: Bool, onFirstAudio: (() -> Void)?) -> Bool {
     guard idleRunning, !needsRebuild, engine.isRunning,
           !InputEnginePolicy.rebuildBeforeTake(flagged: false, built: built, wanted: intended().target),
           built.target.pinned || (built.defaultAtStart != nil
@@ -368,6 +373,7 @@ final class AudioRecorder {
       return false
     }
     let now = monotonicMs()
+    levelLock.withLock { level = 0 }
     let preroll: Int? = lock.withLock {
       guard !converterFailed, converter != nil, !ringGap,
             let filled = ringFilledAt, now - filled <= Self.prerollFreshMs else { return nil }
@@ -375,11 +381,11 @@ final class AudioRecorder {
       ringFilledAt = nil
       firstBufferAt = nil
       self.onFirstAudio = onFirstAudio
+      meteringEnabled = metering
       capturing = true
       return samples.count
     }
     guard let preroll else { return false }
-    levelLock.withLock { level = 0 }
     idleRunning = false
     prerollSamples = preroll
     isRecording = true
@@ -397,18 +403,18 @@ final class AudioRecorder {
   /// `onFirstAudio` runs on the audio thread when the first buffer arrives:
   /// the moment speech is really captured.
   @discardableResult
-  func start(onFirstAudio: (() -> Void)? = nil) throws -> Double {
+  func start(metering: Bool, onFirstAudio: (() -> Void)? = nil) throws -> Double {
     guard !isRecording else { return 0 }
     prerollSamples = 0
     if idleRunning {
       let started = monotonicMs()
-      if startOnIdleEngine(onFirstAudio: onFirstAudio) { return monotonicMs() - started }
+      if startOnIdleEngine(metering: metering, onFirstAudio: onFirstAudio) { return monotonicMs() - started }
       stopIdle(reason: "not fit for the take")
     }
     if InputEnginePolicy.rebuildBeforeTake(flagged: needsRebuild, built: built, wanted: intended().target) {
       rebuild(reason: needsRebuild ? "input changed since the last take" : "microphone choice changed since the last take")
     }
-    return try RetryWhile.run({ try startEngine(onFirstAudio: onFirstAudio) }, recover: { error, failures in
+    return try RetryWhile.run({ try startEngine(metering: metering, onFirstAudio: onFirstAudio) }, recover: { error, failures in
       let why = error.localizedDescription
       let pinned = built.target.pinned && pinnedUID != nil
       switch CaptureStartPolicy.recovery(afterFailure: failures, pinned: pinned) {
@@ -432,7 +438,7 @@ final class AudioRecorder {
     })
   }
 
-  private func startEngine(onFirstAudio: (() -> Void)?, idle: Bool = false) throws -> Double {
+  private func startEngine(metering: Bool, onFirstAudio: (() -> Void)?, idle: Bool = false) throws -> Double {
     let engine = self.engine
     // Read now, after pinning and prepare: the hardware format is the one
     // the tap must match, and it may have moved since the engine was built.
@@ -462,25 +468,24 @@ final class AudioRecorder {
       samples.removeAll(keepingCapacity: true)
       firstBufferAt = nil
       self.onFirstAudio = onFirstAudio
+      meteringEnabled = metering
       capturing = !idle
       clearRing()
     }
     let tapID = lock.withLock { self.tapID }
     levelLock.withLock { level = 0 }
 
-    try ObjCException.catching {
-      engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { [weak self] buffer, _ in
-        self?.append(buffer, tap: tapID)
-      }
-    }
-    let started = monotonicMs()
+    let started: Double
     do {
+      try ObjCException.catching {
+        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { [weak self] buffer, _ in
+          self?.append(buffer, tap: tapID)
+        }
+      }
+      started = monotonicMs()
       try ObjCException.catching { try engine.start() }
     } catch {
-      _ = try? ObjCException.catching {
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-      }
+      teardown(engine, context: "starting engine")
       retireTap()
       throw error
     }
@@ -526,11 +531,7 @@ final class AudioRecorder {
   /// Stops capture and returns the take.
   func stop() -> [Float] {
     guard isRecording else { return [] }
-    let engine = self.engine
-    _ = try? ObjCException.catching {
-      engine.inputNode.removeTap(onBus: 0)
-      engine.stop()
-    }
+    teardown(engine, context: "stopping take")
     isRecording = false
     // Retire the tap and cut the take in one lock: a buffer that reached the
     // lock first is kept (as before pre-roll), anything later is refused.
@@ -658,27 +659,26 @@ final class AudioRecorder {
       return
     }
     let count = Int(output.frameLength)
+    guard count > 0 else { return }
     let buffer = UnsafeBufferPointer(start: channel, count: count)
-    let (isTake, first) = lock.withLock { () -> (Bool, (() -> Void)?) in
+    let (isTake, shouldMeter, first) = lock.withLock { () -> (Bool, Bool, (() -> Void)?) in
       // A tap removed or replaced while this buffer converted writes nothing.
-      guard tapID == tap else { return (false, nil) }
+      guard tapID == tap else { return (false, false, nil) }
       // Idle: the pre-roll ring only; no take, no meter, no first-audio callback.
       guard capturing else {
-        if count > 0 {
-          ring.append(buffer)
-          ringFilledAt = monotonicMs()
-        }
-        return (false, nil)
+        ring.append(buffer)
+        ringFilledAt = monotonicMs()
+        return (false, false, nil)
       }
       samples.append(contentsOf: buffer)
-      guard firstBufferAt == nil else { return (true, nil) }
+      guard firstBufferAt == nil else { return (true, meteringEnabled, nil) }
       firstBufferAt = monotonicMs()
       defer { onFirstAudio = nil }
-      return (true, onFirstAudio)
+      return (true, meteringEnabled, onFirstAudio)
     }
     // Metered only while the on-screen indicator wants it; the fold into
     // `level` uses its own lock, outside the sample lock.
-    if isTake && meteringEnabled {
+    if isTake && shouldMeter {
       var rms: Float = 0
       vDSP_rmsqv(channel, 1, &rms, vDSP_Length(count))
       let normalized = InputLevel.normalized(rms: rms)

@@ -38,14 +38,13 @@ extension TakePipeline {
       return .noSpeech
     case .text(let text, var record):
       let cleanedAt = monotonicMs()
-      let (delivery, rule) = take.ruledDelivery(config) {
-        DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
-      }
+      let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication }
+      let (delivery, rule) = take.ruledDelivery(config) { front?.bundleIdentifier }
       let steps = DeliveryPlan.steps(text: text, delivery: delivery,
                                      hasOriginalApp: take.originalApp != nil)
       let target: String?
       do {
-        target = try Deliverer.perform(steps, originalApp: take.originalApp)
+        target = try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: front?.processIdentifier)
       } catch {
         record.status = "paste_failed"
         record.pasteMs = Int(monotonicMs() - cleanedAt)
@@ -92,10 +91,7 @@ extension TakePipeline {
       }
     case .text(let text, let record):
       if copy {
-        DispatchQueue.main.sync {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(text, forType: .string)
-        }
+        Deliverer.copyToClipboard(text)
       }
       if persister.persist(record) {
         store.remove(url)

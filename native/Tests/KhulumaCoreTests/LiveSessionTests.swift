@@ -11,6 +11,7 @@ struct LiveSessionTests {
   private func silence(seconds: Double) -> [Float] { [Float](repeating: 0, count: Int(seconds * 16_000)) }
 
   private func session(
+    queue: DispatchQueue = DispatchQueue(label: "khuluma.live.test"),
     transcribe: @escaping @Sendable ([Float]) throws -> LiveSession.SegmentResult = { samples in
       .init(text: "seg", wordSpansMs: [[0, 100]], asrMs: 7)
     }
@@ -19,7 +20,7 @@ struct LiveSessionTests {
     config.minSegmentMs = 1_000
     config.maxSegmentMs = 30_000
     config.pauseMs = 360
-    return LiveSession(config: config, transcribe: transcribe)
+    return LiveSession(config: config, queue: queue, transcribe: transcribe)
   }
 
   /// 13 s speech + 0.5 s silence + 13 s speech + 0.5 s silence → two
@@ -65,16 +66,31 @@ struct LiveSessionTests {
     #expect(calls.count == 1)
   }
 
-  @Test func aSlowClosureTimesOut() {
-    let session = session { _ in
-      Thread.sleep(forTimeInterval: 30)
+  @Test func aSlowClosureTimesOut() throws {
+    let queue = DispatchQueue(label: "khuluma.live.timeout-test")
+    let calls = Calls()
+    let started = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    let session = session(queue: queue) { _ in
+      calls.add()
+      if calls.count == 1 {
+        started.signal()
+        release.wait()
+      }
       return .init(text: "seg", wordSpansMs: nil, asrMs: 0)
     }
-    session.feed(twoPauseAudio)
-    guard case .failure(let reason) = session.finish(timeout: 0.3) else {
-      Issue.record("expected a failure"); return
+    do {
+      defer { release.signal() }
+      session.feed(twoPauseAudio)
+      try #require(started.wait(timeout: .now() + 5) == .success)
+      guard case .failure(let reason) = session.finish(timeout: 0.05) else {
+        Issue.record("expected a failure")
+        return
+      }
+      #expect(reason == .timed_out)
     }
-    #expect(reason == .timed_out)
+    queue.sync {} // Drain the already-queued second segment after releasing the first.
+    #expect(calls.count == 1)
   }
 
   @Test func cancelWins() {
@@ -104,6 +120,7 @@ struct LiveSessionTests {
 /// Mutable counter for calls from @Sendable closures.
 private final class Calls: @unchecked Sendable {
   private let lock = NSLock()
-  private(set) var count = 0
-  func add() { lock.withLock { count += 1 } }
+  private var value = 0
+  var count: Int { lock.withLock { value } }
+  func add() { lock.withLock { value += 1 } }
 }

@@ -81,7 +81,10 @@ public struct RecoveredTakes: Sendable {
   public static func samples(at url: URL) throws -> [Float] {
     let data = try Data(contentsOf: url)
     guard data.count >= 44 else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path]) }
-    let pcm: [Int16] = data.dropFirst(44).withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+    let usable = data.count & ~1
+    let pcm = data.withUnsafeBytes { bytes in
+      Array(UnsafeRawBufferPointer(rebasing: bytes[44..<usable]).bindMemory(to: Int16.self))
+    }
     return pcm.map { Float($0) / 32767 }
   }
 

@@ -62,12 +62,12 @@ final class HistoryModel: ObservableObject {
 
   /// The dictation's text onto the clipboard, with the check feedback.
   func copy(_ item: DictationHistory.Item) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(item.text, forType: .string)
-    copiedID = item.id
     let id = item.id
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-      if self?.copiedID == id { self?.copiedID = nil }
+    Deliverer.copyToClipboard(item.text) { [weak self] in
+      self?.copiedID = id
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+        if self?.copiedID == id { self?.copiedID = nil }
+      }
     }
   }
 

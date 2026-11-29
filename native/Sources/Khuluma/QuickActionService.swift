@@ -72,10 +72,7 @@ final class QuickActionService: NSObject {
     }
     for failure in outcome.failures { Log.write("quick action: \(failure)") }
     if !outcome.combined.isEmpty {
-      DispatchQueue.main.sync {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(outcome.combined, forType: .string)
-      }
+      Deliverer.copyToClipboard(outcome.combined)
     }
     Self.notify(outcome.notification)
   }

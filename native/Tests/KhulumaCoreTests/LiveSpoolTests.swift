@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import KhulumaCore
@@ -25,14 +26,61 @@ struct LiveSpoolTests {
     let recovered = RecoveredTakes(directory: dir.appendingPathComponent("recovered"))
     let samples: [Float] = [0.1, -0.2, 0.3, -0.4, 0.5, -0.6]
     let writer = try spool.open(takeId: "abc123")
-    writer.append(Array(samples[..<3]))
-    writer.append(Array(samples[3...]))
+    #expect(writer.append(Array(samples[..<3])))
+    #expect(writer.append(Array(samples[3...])))
     writer.close()
     #expect(spool.recoverAll(into: recovered) == 1)
     #expect((try? FileManager.default.contentsOfDirectory(atPath: spool.directory.path)) == [])
     let wavs = try FileManager.default.contentsOfDirectory(atPath: recovered.directory.path)
     #expect(wavs.count == 1 && wavs[0].hasSuffix("-abc123.wav"))
     #expect(try wavPCM(recovered.directory.appendingPathComponent(wavs[0])) == WAVEncoder.pcm16(samples))
+  }
+
+  @Test func recoveryDropsAnIncompleteSample() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let spool = LiveSpool(directory: dir.appendingPathComponent("live"))
+    let recovered = RecoveredTakes(directory: dir.appendingPathComponent("recovered"))
+    let writer = try spool.open(takeId: "partial")
+    writer.close()
+    var bytes = Data()
+    bytes.appendLE(Int16(123))
+    bytes.appendLE(Int16(-456))
+    bytes.append(0xFF)
+    try bytes.write(to: writer.url)
+    try Data([0xFF]).write(to: spool.directory.appendingPathComponent("one-byte.pcm"))
+
+    #expect(spool.recoverAll(into: recovered) == 1)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: spool.directory.path).isEmpty)
+    let wav = try #require(recovered.all().first)
+    #expect(try wavPCM(wav) == [123, -456])
+  }
+
+  @Test func openThrowsWhenTheSpoolPathCannotBeOpenedForWriting() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let spool = LiveSpool(directory: dir)
+    try FileManager.default.createDirectory(at: dir.appendingPathComponent("blocked.pcm"),
+                                            withIntermediateDirectories: false)
+    #expect {
+      _ = try spool.open(takeId: "blocked")
+    } throws: { error in
+      let error = error as NSError
+      return error.domain == NSPOSIXErrorDomain && error.code == Int(EISDIR)
+    }
+  }
+
+  @Test func appendReportsAWriteFailureAndClosesTheWriter() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appendingPathComponent("readonly.pcm")
+    try Data([0x01, 0x02]).write(to: url)
+    let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC)
+    try #require(fd >= 0)
+    let writer = LiveSpool.Writer(url: url, fileDescriptor: fd)
+    #expect(!writer.append([0.5]))
+    #expect(!writer.append([0.5]))
+    #expect(try Data(contentsOf: url) == Data([0x01, 0x02]))
   }
 
   @Test func anEmptySpoolIsJustDeleted() throws {

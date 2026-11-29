@@ -15,59 +15,84 @@ enum Deliverer {
   /// The post-event check, replaceable in tests.
   nonisolated(unsafe) static var postEventAllowed: () -> Bool = { CGPreflightPostEventAccess() }
 
-  /// The general pasteboard before a dictation overwrites it, per item per
-  /// type. Kept whole: restoring means writing every item back.
+  /// Delivery and copy jobs share this queue, including delayed restores.
+  /// AppKit access runs on main while the delivery queue waits for it.
+  private static let queue = DispatchQueue(label: "khuluma.delivery", qos: .userInitiated)
+
   private typealias ClipboardSnapshot = [[String: Data]]
-  /// A restore still due when another delivery starts: its snapshot is the
-  /// user's clipboard (the pasteboard between holds dictation text).
-  nonisolated(unsafe) private static var pendingRestore: (snapshot: ClipboardSnapshot, token: Int)?
+  private typealias ClipboardRestoreState = (snapshot: ClipboardSnapshot, written: Int)
+  // Only accessed by delivery queue jobs.
+  nonisolated(unsafe) private static var pendingRestore: (state: ClipboardRestoreState, token: Int)?
   nonisolated(unsafe) private static var restoreToken = 0
 
-  /// Snapshots the pasteboard on the main thread. A pending restore's
-  /// snapshot is adopted (and the pending one cancelled) so back-to-back
-  /// dictations put back the user's own clipboard. nil: nothing to restore
-  /// or too large (logged).
-  private static func snapshotClipboard() -> ClipboardSnapshot? {
-    DispatchQueue.main.sync {
-      if let pending = pendingRestore {
-        pendingRestore = nil
-        return pending.snapshot
+  private static func snapshotClipboard(_ board: NSPasteboard) -> ClipboardSnapshot? {
+    let items = (board.pasteboardItems ?? []).map { item -> [String: Data] in
+      var types: [String: Data] = [:]
+      for type in item.types {
+        if let data = item.data(forType: type) { types[type.rawValue] = data }
       }
-      let items = (NSPasteboard.general.pasteboardItems ?? []).map { item -> [String: Data] in
-        var types: [String: Data] = [:]
-        for type in item.types {
-          if let data = item.data(forType: type) { types[type.rawValue] = data }
-        }
-        return types
-      }.filter { !$0.isEmpty }
-      let sizes = items.map { $0.values.reduce(0) { $0 + $1.count } }
-      switch ClipboardRestore.plan(itemSizes: sizes, limitBytes: DeliveryPlan.clipboardRestoreLimitBytes) {
-      case .restore:
-        return items
-      case .skip(let reason):
-        Log.write("deliver: clipboard not restored (\(reason))")
-        return nil
-      }
+      return types
+    }.filter { !$0.isEmpty }
+    let sizes = items.map { $0.values.reduce(0) { $0 + $1.count } }
+    switch ClipboardRestore.plan(itemSizes: sizes, limitBytes: DeliveryPlan.clipboardRestoreLimitBytes) {
+    case .restore:
+      return items
+    case .skip(let reason):
+      Log.write("deliver: clipboard not restored (\(reason))")
+      return nil
     }
   }
 
-  /// Schedules the write-back on the main queue after the delay; it runs
-  /// only if the pasteboard still holds what was pasted.
-  private static func scheduleRestore(_ snapshot: ClipboardSnapshot, written: Int, afterMs: Int) {
-    DispatchQueue.main.async {
-      restoreToken += 1
-      let token = restoreToken
-      pendingRestore = (snapshot, token)
-      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(afterMs)) {
-        guard pendingRestore?.token == token else { return }
-        pendingRestore = nil
+  /// Adopt a pending snapshot only while the clipboard still holds our text.
+  /// An explicit copy clears the pending restore and leaves the new text there.
+  @discardableResult
+  private static func writeClipboard(_ text: String, restoring: Bool = false) -> ClipboardRestoreState? {
+    let pending = pendingRestore?.state
+    pendingRestore = nil
+    return DispatchQueue.main.sync {
+      let board = NSPasteboard.general
+      let snapshot: ClipboardSnapshot?
+      if !restoring {
+        snapshot = nil
+      } else if let pending, ClipboardRestore.shouldRestore(written: pending.written, current: board.changeCount) {
+        snapshot = pending.snapshot
+      } else {
+        snapshot = snapshotClipboard(board)
+      }
+      board.clearContents()
+      board.setString(text, forType: .string)
+      return snapshot.map { ($0, board.changeCount) }
+    }
+  }
+
+  /// A copy from a background worker completes before the worker continues.
+  static func copyToClipboard(_ text: String) {
+    queue.sync { _ = writeClipboard(text) }
+  }
+
+  /// A UI copy queues the write and reports completion on main.
+  static func copyToClipboard(_ text: String, onCopied: @escaping @MainActor @Sendable () -> Void) {
+    queue.async {
+      writeClipboard(text)
+      DispatchQueue.main.async { onCopied() }
+    }
+  }
+
+  private static func scheduleRestore(_ state: ClipboardRestoreState, afterMs: Int) {
+    restoreToken += 1
+    let token = restoreToken
+    pendingRestore = (state, token)
+    queue.asyncAfter(deadline: .now() + .milliseconds(afterMs)) {
+      guard pendingRestore?.token == token else { return }
+      pendingRestore = nil
+      DispatchQueue.main.sync {
         let board = NSPasteboard.general
-        guard ClipboardRestore.shouldRestore(written: written, current: board.changeCount) else {
+        guard ClipboardRestore.shouldRestore(written: state.written, current: board.changeCount) else {
           Log.write("deliver: clipboard left alone (changed since paste)")
           return
         }
         board.clearContents()
-        board.writeObjects(snapshot.map { types -> NSPasteboardItem in
+        board.writeObjects(state.snapshot.map { types -> NSPasteboardItem in
           let item = NSPasteboardItem()
           for (type, data) in types { item.setData(data, forType: NSPasteboard.PasteboardType(rawValue: type)) }
           return item
@@ -76,30 +101,25 @@ enum Deliverer {
     }
   }
 
-  /// Runs on a background queue; waits are real sleeps between steps.
-  /// Returns the app that was frontmost when the first key was posted (the
-  /// one that received the paste), for the log.
+  /// Call from a background worker. Holds the delivery queue through the
+  /// paste and any send delay. Returns the name of the app that got Cmd+V.
   @discardableResult
-  static func perform(_ steps: [DeliveryStep], originalApp: NSRunningApplication?) throws -> String? {
-    // The clipboard needs no permission, so the text is never lost: copy it
-    // first, then require Accessibility only for activation and key events.
+  static func perform(_ steps: [DeliveryStep], originalApp: NSRunningApplication?, currentPID: Int32?) throws -> String? {
+    try queue.sync {
+      try performOnQueue(steps, originalApp: originalApp, currentPID: currentPID)
+    }
+  }
+
+  private static func performOnQueue(_ steps: [DeliveryStep], originalApp: NSRunningApplication?,
+                                     currentPID: Int32?) throws -> String? {
+    // Copy first, then require Accessibility for activation and key events.
     var remaining = steps[...]
-    let snapshot = steps.contains { if case .restoreClipboard = $0 { return true }; return false }
-      ? snapshotClipboard() : nil
+    let restoring = steps.contains { if case .restoreClipboard = $0 { return true }; return false }
+    var restore: ClipboardRestoreState?
     while case .setClipboard(let text)? = remaining.first {
-      DispatchQueue.main.sync {
-        let board = NSPasteboard.general
-        board.clearContents()
-        board.setString(text, forType: .string)
-      }
+      restore = writeClipboard(text, restoring: restoring)
       remaining = remaining.dropFirst()
     }
-    // The changeCount the restore step compares against.
-    let written = snapshot == nil ? 0
-      : DispatchQueue.main.sync { NSPasteboard.general.changeCount }
-    // A denied or revoked permission fails the delivery: macOS would drop the
-    // key events silently and the take would look delivered. The text stays
-    // on the clipboard.
     if let failure = PermissionPolicy.deliveryFailure(accessibilityTrusted: isTrusted(prompt: false),
                                                       postEventAllowed: postEventAllowed()) {
       Log.write("deliver: refused, \(failure.code == PermissionPolicy.postEventMissingCode ? "no permission to post key events" : "accessibility not granted")")
@@ -107,41 +127,54 @@ enum Deliverer {
     }
 
     var target: String?
-    for step in remaining {
-      if target == nil, step.postsKey {
-        let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication }
-        // E.g. Khuluma's own window in front: paste and send nothing.
-        if DeliveryTarget.isSelf(frontmostPID: front?.processIdentifier, ownPID: getpid()) {
+    var intendedPID = currentPID
+    func postIfFocused(command: Bool, control: Bool, resolveCode: () throws -> UInt16) throws {
+      try DispatchQueue.main.sync {
+        let front = NSWorkspace.shared.frontmostApplication
+        guard DeliveryTarget.canPostKey(frontmostPID: front?.processIdentifier, intendedPID: intendedPID,
+                                        ownPID: getpid()) else {
+          let reason = DeliveryTarget.isSelf(frontmostPID: front?.processIdentifier, ownPID: getpid())
+            ? "Khuluma was in front" : "\(front?.localizedName ?? "no app") was in front instead of the target"
+          if target != nil {
+            Log.write("deliver: send suppressed because \(reason)")
+            return
+          }
           throw NSError(domain: "Khuluma", code: 4, userInfo: [
-            NSLocalizedDescriptionKey: "Khuluma was in front: text is on the clipboard",
+            NSLocalizedDescriptionKey: "\(reason): text is on the clipboard",
           ])
         }
+        postKey(code: try resolveCode(), command: command, control: control)
         target = front?.localizedName ?? "-"
       }
+    }
+
+    for step in remaining {
       switch step {
       case .setClipboard(let text):
-        DispatchQueue.main.sync {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(text, forType: .string)
-        }
+        restore = writeClipboard(text, restoring: restoring)
       case .activateOriginalApp:
-        DispatchQueue.main.sync {
-          _ = originalApp?.activate()
+        guard let originalApp, DispatchQueue.main.sync(execute: { originalApp.activate() }) else {
+          Log.write("deliver: could not activate the original app; paste suppressed")
+          throw NSError(domain: "Khuluma", code: 4, userInfo: [
+            NSLocalizedDescriptionKey: "could not activate the original app: text is on the clipboard",
+          ])
         }
+        intendedPID = originalApp.processIdentifier
       case .wait(let milliseconds):
         usleep(useconds_t(milliseconds * 1000))
       case .shortcut(let character, let command, let control):
-        let code = DispatchQueue.main.sync { KeyboardLayout.keyCode(for: character) }
-        guard let code else {
-          throw NSError(domain: "Khuluma", code: 3, userInfo: [
-            NSLocalizedDescriptionKey: "no key types \"\(character)\" in the current keyboard layout: text is on the clipboard",
-          ])
+        try postIfFocused(command: command, control: control) {
+          guard let code = KeyboardLayout.keyCode(for: character) else {
+            throw NSError(domain: "Khuluma", code: 3, userInfo: [
+              NSLocalizedDescriptionKey: "no key types \"\(character)\" in the current keyboard layout: text is on the clipboard",
+            ])
+          }
+          return code
         }
-        postKey(code: code, command: command, control: control)
       case .key(let code, let command, let control):
-        postKey(code: code, command: command, control: control)
+        try postIfFocused(command: command, control: control) { code }
       case .restoreClipboard(let afterMs):
-        if let snapshot { scheduleRestore(snapshot, written: written, afterMs: afterMs) }
+        if let restore { scheduleRestore(restore, afterMs: afterMs) }
       }
     }
     return target
@@ -158,15 +191,6 @@ enum Deliverer {
     up?.flags = flags
     down?.post(tap: .cghidEventTap)
     up?.post(tap: .cghidEventTap)
-  }
-}
-
-private extension DeliveryStep {
-  var postsKey: Bool {
-    switch self {
-    case .shortcut, .key: true
-    case .setClipboard, .activateOriginalApp, .wait, .restoreClipboard: false
-    }
   }
 }
 

@@ -138,7 +138,8 @@ public struct DaemonClient: Sendable {
     guard response.ok else {
       throw ClientError.daemon(code: response.errorCode ?? "unknown", message: response.message ?? "unknown error")
     }
-    return NativeTranscriber.Pass(text: response.text ?? "", daemonMs: response.durationMs,
+    guard let text = response.text else { throw ClientError.protocolError("missing transcript") }
+    return NativeTranscriber.Pass(text: text, daemonMs: response.durationMs,
                                 wordSpansMs: response.wordSpansMs)
   }
 
@@ -217,12 +218,15 @@ public struct DaemonClient: Sendable {
       if received.count > Self.maxResponseBytes { throw ClientError.protocolError("response too large") }
     }
     let lineEnd = received.firstIndex(of: 0x0A) ?? received.endIndex
-    let body = received[received.startIndex..<lineEnd]
+    return try Self.decodeResponse(received[received.startIndex..<lineEnd])
+  }
+
+  static func decodeResponse(_ body: Data) throws -> Response {
     guard !body.isEmpty else { throw ClientError.protocolError("empty response") }
     do {
       return try JSONDecoder().decode(Response.self, from: body)
     } catch {
-      throw ClientError.protocolError("bad response: \(String(decoding: body.prefix(200), as: UTF8.self))")
+      throw ClientError.protocolError("bad response")
     }
   }
 

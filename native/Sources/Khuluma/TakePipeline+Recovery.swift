@@ -46,10 +46,7 @@ extension TakePipeline {
         record.rawText = raw
         record.text = text
         if copy {
-          DispatchQueue.main.sync {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-          }
+          Deliverer.copyToClipboard(text)
         }
         Log.write("recover: \(url.lastPathComponent) transcribed (\(text.count) chars)" + (copy ? ", copied to the clipboard" : ""))
       case .noSpeech:

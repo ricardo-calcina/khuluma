@@ -24,6 +24,7 @@ final class LiveTake: @unchecked Sendable {
   private var timer: DispatchSourceTimer?
   /// Samples spooled and fed so far — only ever read and written on `queue`.
   private var fed = 0
+  private var spoolFailed = false
   private var stopped = false
 
   init(session: LiveSession, writer: LiveSpool.Writer?,
@@ -52,8 +53,15 @@ final class LiveTake: @unchecked Sendable {
     let new = recorder.samples(from: fed)
     guard !new.isEmpty else { return }
     fed += new.count
-    writer?.append(new)
-    session.feed(new)
+    feed(new)
+  }
+
+  private func feed(_ samples: [Float]) {
+    if let writer, !spoolFailed, !writer.append(samples) {
+      spoolFailed = true
+      Log.write("live: recording spool write failed; crash recovery is incomplete and capture continues in memory")
+    }
+    session.feed(samples)
   }
 
   /// Stop the timer, then spool and feed the tail the timer had not yet
@@ -68,8 +76,7 @@ final class LiveTake: @unchecked Sendable {
       let remaining = Array(allSamples.dropFirst(fed))
       if !remaining.isEmpty {
         fed += remaining.count
-        writer?.append(remaining)
-        session.feed(remaining)
+        feed(remaining)
       }
       writer?.close()
     }

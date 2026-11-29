@@ -234,6 +234,8 @@ private actor FakeDaemon: DaemonRequestHandling {
       if request.flow == "fail" {
         return .failure(id: request.id, code: "model_path_invalid", message: "bad model")
       }
+      if request.flow == "missing-text" { return DaemonResponse(id: request.id, ok: true) }
+      if request.flow == "empty-text" { return DaemonResponse(id: request.id, ok: true, text: "") }
       return DaemonResponse(id: request.id, ok: true, text: "café \u{1F600} transcript", durationMs: 42)
     case .warmup:
       return DaemonResponse(id: request.id, ok: true)
@@ -292,6 +294,33 @@ struct DaemonClientTests {
         try client.transcribe(wav: URL(fileURLWithPath: "/tmp/x.wav"), language: "en", flow: "fail",
                               modelPath: "/m", modelVersion: nil, timeout: 5)
       }
+    }
+  }
+
+  @Test func aSuccessfulTranscriptionRequiresTextButAcceptsEmptyText() async throws {
+    let path = socketPath()
+    let server = UnixSocketServer(socketPath: path, handler: FakeDaemon())
+    try server.start()
+    defer { server.stop() }
+    let client = DaemonClient(socketPath: path)
+
+    await #expect(throws: DaemonClient.ClientError.protocolError("missing transcript")) {
+      _ = try await offPool {
+        try client.transcribePass(wav: URL(fileURLWithPath: "/tmp/take.wav"), language: "en", flow: "missing-text",
+                                  modelPath: "/m", modelVersion: nil, timeout: 5)
+      }
+    }
+    let pass = try await offPool {
+      try client.transcribePass(wav: URL(fileURLWithPath: "/tmp/take.wav"), language: "en", flow: "empty-text",
+                                modelPath: "/m", modelVersion: nil, timeout: 5)
+    }
+    #expect(pass.text.isEmpty)
+  }
+
+  @Test func aMalformedResponseDoesNotExposeItsTranscript() {
+    let response = Data(#"{"id":"test","ok":"invalid","text":"private dictation"}"#.utf8)
+    #expect(throws: DaemonClient.ClientError.protocolError("bad response")) {
+      _ = try DaemonClient.decodeResponse(response)
     }
   }
 
@@ -386,6 +415,19 @@ struct DaemonClientTests {
 }
 
 struct RecoveredTakesTests {
+  @Test func dropsAnIncompleteSampleAtTheEndOfAWAV() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("khuluma-recovered-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("partial.wav")
+    var wav = WAVEncoder.encode(pcm: [123, -456, 789])
+    wav.removeLast()
+    try wav.write(to: url)
+
+    #expect(WAVEncoder.pcm16(try RecoveredTakes.samples(at: url)) == [123, -456])
+  }
+
   @Test func savesListsAndReloadsTakes() throws {
     let dir = URL(fileURLWithPath: NSTemporaryDirectory() + "khuluma-recovered-\(UUID().uuidString)")
     let store = RecoveredTakes(directory: dir)

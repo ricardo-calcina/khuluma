@@ -13,7 +13,7 @@ public enum DeliveryStep: Equatable, Sendable {
   /// A layout-independent key (Return), as an ANSI virtual key code.
   case key(code: UInt16, command: Bool, control: Bool)
   /// Put back what was on the clipboard before the dictation, `afterMs`
-  /// after it. Reached only when every key step has succeeded.
+  /// after it. Reached after the paste, including when send is suppressed.
   case restoreClipboard(afterMs: Int)
 }
 
@@ -55,6 +55,12 @@ public enum DeliveryTarget {
   /// the text would land nowhere yet count as delivered.
   public static func isSelf(frontmostPID: Int32?, ownPID: Int32) -> Bool {
     frontmostPID == ownPID
+  }
+
+  /// Every key requires the same external app to still have focus.
+  public static func canPostKey(frontmostPID: Int32?, intendedPID: Int32?, ownPID: Int32) -> Bool {
+    guard let intendedPID else { return false }
+    return intendedPID != ownPID && frontmostPID == intendedPID
   }
 
   /// The take's original app: the frontmost one, or the last other app that

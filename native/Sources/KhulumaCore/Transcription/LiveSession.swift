@@ -42,7 +42,7 @@ public final class LiveSession: @unchecked Sendable {
     let forced: Bool
   }
 
-  private let queue = DispatchQueue(label: "khuluma.live")
+  private let queue: DispatchQueue
   private let lock = NSLock()
   private let transcribe: @Sendable (_ samples: [Float]) throws -> SegmentResult
   private var segmenter: PauseSegmenter
@@ -58,8 +58,14 @@ public final class LiveSession: @unchecked Sendable {
   private var forced = 0
   private var asrMs = 0
 
-  public init(config: PauseSegmenter.Config,
-              transcribe: @escaping @Sendable (_ samples: [Float]) throws -> SegmentResult) {
+  public convenience init(config: PauseSegmenter.Config,
+                          transcribe: @escaping @Sendable (_ samples: [Float]) throws -> SegmentResult) {
+    self.init(config: config, queue: DispatchQueue(label: "khuluma.live"), transcribe: transcribe)
+  }
+
+  init(config: PauseSegmenter.Config, queue: DispatchQueue,
+       transcribe: @escaping @Sendable (_ samples: [Float]) throws -> SegmentResult) {
+    self.queue = queue
     self.segmenter = PauseSegmenter(config: config)
     self.transcribe = transcribe
   }
@@ -138,9 +144,7 @@ public final class LiveSession: @unchecked Sendable {
     let reached = DispatchSemaphore(value: 0)
     queue.async { reached.signal() }
     guard reached.wait(timeout: .now() + timeout) == .success else {
-      lock.lock()
-      done = true
-      lock.unlock()
+      cancel()
       return .failure(.timed_out)
     }
     lock.lock()

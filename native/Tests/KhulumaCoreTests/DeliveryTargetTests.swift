@@ -9,6 +9,15 @@ struct DeliveryTargetTests {
     #expect(!DeliveryTarget.isSelf(frontmostPID: nil, ownPID: 42))
   }
 
+  @Test func everyKeyRequiresTheIntendedExternalAppToHaveFocus() {
+    let intended: Int32 = 7, own: Int32 = 42
+    #expect(DeliveryTarget.canPostKey(frontmostPID: intended, intendedPID: intended, ownPID: own))
+    #expect(!DeliveryTarget.canPostKey(frontmostPID: 9, intendedPID: intended, ownPID: own))
+    #expect(!DeliveryTarget.canPostKey(frontmostPID: nil, intendedPID: intended, ownPID: own))
+    #expect(!DeliveryTarget.canPostKey(frontmostPID: nil, intendedPID: nil, ownPID: own))
+    #expect(!DeliveryTarget.canPostKey(frontmostPID: own, intendedPID: own, ownPID: own))
+  }
+
   @Test func aTakeStartedWithKhulumaInFrontIsForTheLastOtherApp() {
     let isSelf = { (app: String) in app == "Khuluma" }
     #expect(DeliveryTarget.original(frontmost: "Ghostty", lastExternal: "Claude", isSelf: isSelf) == "Ghostty")

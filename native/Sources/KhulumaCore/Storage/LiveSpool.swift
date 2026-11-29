@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// The recording on disk while it is being made ("transcribe while
@@ -19,11 +20,13 @@ public struct LiveSpool: Sendable {
     try FileManager.default.createDirectory(
       at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let url = directory.appendingPathComponent("\(takeId).pcm")
-    guard FileManager.default.createFile(atPath: url.path, contents: nil,
-                                         attributes: [.posixPermissions: 0o600]) else {
-      throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path])
+    var fd: Int32
+    repeat { fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600) }
+    while fd < 0 && errno == EINTR
+    guard fd >= 0 else {
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: url.path])
     }
-    return Writer(url: url)
+    return Writer(url: url, fileDescriptor: fd)
   }
 
   /// Launch: turn every leftover spool file into a recovered take and delete
@@ -36,12 +39,15 @@ public struct LiveSpool: Sendable {
     for name in names where name.hasSuffix(".pcm") {
       let url = directory.appendingPathComponent(name)
       guard let data = try? Data(contentsOf: url) else { continue }
-      if data.isEmpty {
+      let usable = data.count & ~1
+      if usable == 0 {
         try? FileManager.default.removeItem(at: url)
         continue
       }
       // The spool is raw LE PCM16; adopt wraps it in a WAV as recovered/.
-      let pcm = data.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+      let pcm = data.withUnsafeBytes { bytes in
+        Array(UnsafeRawBufferPointer(rebasing: bytes[..<usable]).bindMemory(to: Int16.self))
+      }
       guard (try? recovered.adopt(wav: WAVEncoder.encode(pcm: pcm), takeId: String(name.dropLast(4)))) != nil
       else { continue }
       try? FileManager.default.removeItem(at: url)
@@ -50,31 +56,32 @@ public struct LiveSpool: Sendable {
     return count
   }
 
-  /// One open spool file. `append` never throws: a write failure closes the
-  /// writer (the audio then just lives in memory).
+  /// One open spool file. A write failure closes it and is reported by
+  /// `append`; any complete samples on disk are still recoverable.
   public final class Writer: @unchecked Sendable {
     public let url: URL
     private let lock = NSLock()
     private var handle: FileHandle?
-    private var broken = false
 
-    init(url: URL) {
+    init(url: URL, fileDescriptor: Int32) {
       self.url = url
-      handle = try? FileHandle(forWritingTo: url)
+      handle = FileHandle(fileDescriptor: fileDescriptor, closeOnDealloc: true)
     }
 
-    public func append(_ samples: [Float]) {
-      guard !samples.isEmpty else { return }
-      let pcm = WAVEncoder.pcm16(samples)
-      let data = pcm.withUnsafeBufferPointer { buffer in
-        Data(bytes: buffer.baseAddress!, count: buffer.count * 2)
-      }
+    @discardableResult
+    public func append(_ samples: [Float]) -> Bool {
       lock.withLock {
-        guard let handle, !broken else { return }
-        do { try handle.write(contentsOf: data) }
-        catch {
-          broken = true
+        guard let handle else { return false }
+        guard !samples.isEmpty else { return true }
+        let pcm = WAVEncoder.pcm16(samples)
+        let data = pcm.withUnsafeBytes { Data($0) }
+        do {
+          try handle.write(contentsOf: data)
+          return true
+        } catch {
           try? handle.close()
+          self.handle = nil
+          return false
         }
       }
     }
