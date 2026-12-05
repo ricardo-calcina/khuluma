@@ -182,6 +182,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     let settings = settingsModel
     hotkeys.holdText = { settings.holdHotkey }
     hotkeys.pasteLastText = { settings.pasteLastHotkey }
+    hotkeys.cancelText = { settings.cancelHotkey }
     hotkeys.fail = { [weak self] in self?.fail($0) }
 
     settingsFile.isReady = { [weak self] in self?.pipeline != nil }
@@ -343,29 +344,41 @@ final class AppController: NSObject, NSApplicationDelegate {
     return true
   }
 
+  /// When the last hold-key tap was discarded, for double-tap lock.
+  private var lastHoldTapReleaseMs: Double?
+
   /// The hold key went down. A press during a toggle take is ignored; a
-  /// second press of a hold take means its release was lost, so finish it.
+  /// second press of a hold take means its release was lost (or the take is
+  /// locked), so finish it. A press soon after a discarded tap, with
+  /// double-tap lock on, starts a locked take.
   private func holdPressed() {
     let hotkeyAt = monotonicMs()
     if let take {
       if take.mode == .hold {
-        Log.write("hold: pressed again, finishing the take")
+        Log.write(take.locked ? "hold: pressed, finishing the locked take" : "hold: pressed again, finishing the take")
         stopRecording()
       }
       return
     }
+    let locked = HoldPolicy.lockOnPress(lockEnabled: settingsModel.holdDoubleTapLock, nowMs: hotkeyAt,
+                                        lastTapReleaseMs: lastHoldTapReleaseMs)
+    lastHoldTapReleaseMs = nil
     guard canStart() else { return }
-    Log.write("hold: pressed, starting a hold-to-talk take")
-    startRecording(hotkeyAt: hotkeyAt, mode: .hold)
+    Log.write(locked ? "hold: double-tap, locked" : "hold: pressed, starting a hold-to-talk take")
+    startRecording(hotkeyAt: hotkeyAt, mode: .hold, locked: locked)
   }
 
   /// The hold key came up. Ignored unless the take in progress is a hold
   /// take; a tap discards it, a hold finishes it after a short tail.
   private func holdReleased() {
     guard let take, take.mode == .hold else { return }
-    let heldMs = Int(monotonicMs() - take.hotkeyAt)
-    switch HoldPolicy.onRelease(heldMs: heldMs) {
+    let releasedAt = monotonicMs()
+    let heldMs = Int(releasedAt - take.hotkeyAt)
+    // A locked take keeps recording when the key comes up.
+    guard let action = HoldPolicy.onRelease(heldMs: heldMs, locked: take.locked) else { return }
+    switch action {
     case .discard:
+      lastHoldTapReleaseMs = releasedAt
       hotkeys.unbindTakeKeys()
       _ = recorder.stop()
       take.live?.discard()
@@ -390,7 +403,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
   }
 
-  private func startRecording(hotkeyAt: Double, mode: TakeMode) {
+  private func startRecording(hotkeyAt: Double, mode: TakeMode, locked: Bool = false) {
+    // A discarded hold tap never carries over a take into a double-tap.
+    lastHoldTapReleaseMs = nil
     // The chime is the cue to speak, so it plays only once the first audio
     // buffer has arrived: words spoken at the chime are always captured.
     // (It used to play before the engine started, ~120 ms before capture.)
@@ -398,9 +413,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     let takeID = UUID()
     let sounds = self.sounds
     let environment = self.environment
-    // Mute other audio only after the start chime, so it stays audible.
-    // Without a loaded start sound the mute happens when the take starts.
-    let muteDelay = settingsModel.muteWhileRecording ? sounds.duration(.start) : nil
+    // Mute or duck other audio only after the start chime, so it stays
+    // audible. Without a loaded start sound it happens when the take starts.
+    let ducking = settingsModel.audioDucking
+    let muteDelay = ducking != .off ? sounds.duration(.start) : nil
     let playChime: (String) -> Void = { how in
       guard chime.fire() else { return }
       sounds.play(.start) { playMs in
@@ -409,7 +425,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       }
       if let muteDelay {
         DispatchQueue.main.asyncAfter(deadline: .now() + muteDelay + 0.05) {
-          environment.mute(takeID: takeID)
+          environment.apply(ducking, takeID: takeID)
         }
       }
     }
@@ -438,6 +454,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         settings: SettingsFetch(queue: settingsQueue, load: settingsFile.loadResolved),
         chime: chime
       )
+      take?.locked = locked
+      take?.silenceGate = settingsModel.silenceGate
+      if settingsModel.screenContextHints {
+        take?.hints = ScreenContext.start(pid: original?.processIdentifier)
+      }
       DispatchQueue.main.asyncAfter(deadline: .now() + Self.chimeFallback) {
         playChime("with no audio yet after \(Int(Self.chimeFallback * 1000))ms")
       }
@@ -449,9 +470,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         take?.live = LiveTake.start(takeId: takeID.uuidString.lowercased(), transcription: native.transcription,
                                     modelPath: native.modelPath, recorder: recorder)
       }
-      // No start sound loaded: mute now rather than after the chime.
-      if settingsModel.muteWhileRecording && muteDelay == nil {
-        environment.mute(takeID: takeID)
+      // No start sound loaded: mute or duck now rather than after the chime.
+      if ducking != .off && muteDelay == nil {
+        environment.apply(ducking, takeID: takeID)
       }
       status.recordingStarted()
       hotkeys.bindTakeKeys(mode: mode, pasteOnlyModifier: settingsModel.pasteOnlyModifier)

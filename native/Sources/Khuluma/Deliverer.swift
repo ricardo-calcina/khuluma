@@ -19,6 +19,12 @@ enum Deliverer {
   /// AppKit access runs on main while the delivery queue waits for it.
   private static let queue = DispatchQueue(label: "khuluma.delivery", qos: .userInitiated)
 
+  /// nspasteboard.org markers on delivery pastes: concealed (clipboard
+  /// managers shouldn't keep a dictation) and, when the clipboard will be
+  /// restored, transient (it is only there for the paste).
+  private static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+  private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+
   private typealias ClipboardSnapshot = [[String: Data]]
   private typealias ClipboardRestoreState = (snapshot: ClipboardSnapshot, written: Int)
   // Only accessed by delivery queue jobs.
@@ -28,7 +34,9 @@ enum Deliverer {
   private static func snapshotClipboard(_ board: NSPasteboard) -> ClipboardSnapshot? {
     let items = (board.pasteboardItems ?? []).map { item -> [String: Data] in
       var types: [String: Data] = [:]
-      for type in item.types {
+      // Transient is a marker of an earlier paste of ours, not the user's
+      // content; a concealed marker stays so a password stays concealed.
+      for type in item.types where type != transientType {
         if let data = item.data(forType: type) { types[type.rawValue] = data }
       }
       return types
@@ -46,7 +54,8 @@ enum Deliverer {
   /// Adopt a pending snapshot only while the clipboard still holds our text.
   /// An explicit copy clears the pending restore and leaves the new text there.
   @discardableResult
-  private static func writeClipboard(_ text: String, restoring: Bool = false) -> ClipboardRestoreState? {
+  private static func writeClipboard(_ text: String, restoring: Bool = false,
+                                     delivery: Bool = false) -> ClipboardRestoreState? {
     let pending = pendingRestore?.state
     pendingRestore = nil
     return DispatchQueue.main.sync {
@@ -61,6 +70,10 @@ enum Deliverer {
       }
       board.clearContents()
       board.setString(text, forType: .string)
+      if delivery {
+        board.setData(Data(), forType: concealedType)
+        if restoring { board.setData(Data(), forType: transientType) }
+      }
       return snapshot.map { ($0, board.changeCount) }
     }
   }
@@ -117,7 +130,7 @@ enum Deliverer {
     let restoring = steps.contains { if case .restoreClipboard = $0 { return true }; return false }
     var restore: ClipboardRestoreState?
     while case .setClipboard(let text)? = remaining.first {
-      restore = writeClipboard(text, restoring: restoring)
+      restore = writeClipboard(text, restoring: restoring, delivery: true)
       remaining = remaining.dropFirst()
     }
     if let failure = PermissionPolicy.deliveryFailure(accessibilityTrusted: isTrusted(prompt: false),
@@ -153,7 +166,7 @@ enum Deliverer {
     for step in remaining {
       switch step {
       case .setClipboard(let text):
-        restore = writeClipboard(text, restoring: restoring)
+        restore = writeClipboard(text, restoring: restoring, delivery: true)
       case .activateOriginalApp:
         guard let originalApp else {
           Log.write("deliver: could not activate the original app; paste suppressed")

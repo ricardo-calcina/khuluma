@@ -14,6 +14,7 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 
 - Installed: build 518 from `main` (c0051e9, 2026-11-18), the first build without the CLI-era code. The app and its bundled `khulumad` are the whole product.
 - Hex parity rounds 1 and 2 are built and installed (hold-to-talk, mute other audio, keep awake, on-screen indicator, Transcribe again with retention, spoken formatting, Labs › Keep microphone ready). Ricardo is trying round 2 in daily use.
+- Hex parity round 3 is in source on `main`, not installed: ConcealedType clipboard marking for delivery pastes (always on), and opt-in Skip silent takes, Other audio while recording (Off / Duck to 20% / Mute, replacing Mute other audio; the old switch carries over as Mute), a Cancel recording shortcut, Double-tap to lock for hold-to-talk, and on-screen names as spelling hints. To try after the next install: a silent take and a whispered one with the gate on (`gate:` lines in app.log), Duck with music playing then stop, cancel and quit, the cancel shortcut mid-take, a double-tap lock on the hold key, and hints in an editor showing a CamelCase name (`hints: n=… applied=…`).
 - Open work is on the shared `vb` board: `vb tasks --label project=khuluma` for what an agent can do, `proj/waiting-on-ricardo` (label `status=awaiting_approval`) for what only Ricardo can decide or test.
 - Open: his trial of round 2, the live-transcription and final-pass watch on real takes, the Apple Developer Program then phase 2 (Developer ID signing, notarised .dmg with Sparkle), and the khuluma.app site.
 - Rollback: the one kept app copy `~/Applications/.khuluma-app.vymIcS/previous.app` (build 510) goes to the Bin once 518 has had a few days; after that git is the rollback.
@@ -36,6 +37,8 @@ Kept current; the day each was taken is in brackets.
 - Identity (2026-10-30, parked): keep the native Mac look; the earlier Ndebele/cursed-speech Stats concepts read as non-Mac. Name: Khuluma, bundle `com.ricardo-nth.khuluma` with a dedicated local signing identity.
 - Checks (2026-11-06): run only what a change affects through `tools/test-affected.sh`; the full Swift suite is CI's job. Work in the main checkout with its shared `native/.build`; a worktree only when two sessions must edit the same files.
 - Distribution (2026-11-05): a notarised .dmg from khuluma.app with Sparkle, no Homebrew cask; Mac App Store parked.
+
+- Hex parity round 3 (2026-12-05): the silence gate is a KhulumaCore energy check (30 ms frames, adaptive floor capped at -50 dBFS; drops a take only if it has under 150 ms of voiced audio and never peaks above -30 dBFS, or is digital silence), because FluidAudio 0.15.6's VAD downloads a Silero/FSMN model. It never runs on takes kept for settings problems. Screen hints read only the focused window title and focused field through Accessibility when it is already allowed (0.1 s per call, 150 ms, 4,000 chars), respell only names with a CamelCase, identifier, digit or acronym shape (everyday words, contractions and ALL-CAPS UI words are skipped), and are never logged, stored or sent. Delivery pastes carry `org.nspasteboard.ConcealedType`, plus `TransientType` when the clipboard is restored; History's Copy stays unmarked. The built-in Control–Escape cancel stays alongside the custom one.
 
 ## Requirements
 

@@ -28,6 +28,8 @@ final class HotkeyCoordinator {
   /// Settings' current hold-to-talk and paste-last shortcuts ("" = off).
   var holdText: () -> String = { "" }
   var pasteLastText: () -> String = { "" }
+  /// Settings' own cancel shortcut ("" = off), bound only while a take records.
+  var cancelText: () -> String = { "" }
   /// Reports a registration failure to the user.
   var fail: (String) -> Void = { _ in }
 
@@ -41,6 +43,10 @@ final class HotkeyCoordinator {
     self?.actions.pasteLast()
   }
   private lazy var cancelKey = HotkeyMonitor(signature: 0x4B48434E /* 'KHCN' */) { [weak self] in
+    self?.actions.cancel()
+  }
+  /// Settings' cancel shortcut, beside the built-in Control–Escape.
+  private lazy var customCancelKey = HotkeyMonitor(signature: 0x4B484358 /* 'KHCX' */) { [weak self] in
     self?.actions.cancel()
   }
   /// The toggle plus the chosen modifier (Shift by default) finishes a take
@@ -105,6 +111,9 @@ final class HotkeyCoordinator {
     if let last = pasteLastKey.binding ?? (try? HotkeySpec.parse(pasteLastText())), spec == last {
       return "\(last.display) is your paste-last-dictation shortcut; clear it or choose another"
     }
+    if let cancel = try? HotkeySpec.parse(cancelText()), spec == cancel {
+      return "\(cancel.display) is your cancel-recording shortcut; clear it or choose another"
+    }
     return nil
   }
 
@@ -148,6 +157,7 @@ final class HotkeyCoordinator {
       toggleKey.unregister()
       holdKey.unregister()
       pasteLastKey.unregister()
+      customCancelKey.unregister()
       return
     }
     if toggleKey.binding == nil, let text = restoreToggle, let spec = try? HotkeySpec.parse(text) {
@@ -168,8 +178,20 @@ final class HotkeyCoordinator {
     } catch {
       Log.write("hotkey: \(cancel.display) to cancel is unavailable this take: \(error.localizedDescription)")
     }
-    if mode == .toggle, let binding = toggleKey.binding,
-       let pasteOnly = pasteOnlyModifier.stopShortcut(for: binding) {
+    let pasteOnlyCombo = mode == .toggle ? toggleKey.binding.flatMap { pasteOnlyModifier.stopShortcut(for: $0) } : nil
+    if let custom = try? HotkeySpec.parse(cancelText()), custom != cancel {
+      let clash: String? = custom == toggleKey.binding ? "the dictation shortcut"
+        : custom == holdKey.binding ? "the hold-to-talk shortcut"
+        : custom == pasteOnlyCombo ? "the paste-without-sending shortcut" : nil
+      if let clash {
+        Log.write("hotkey: \(custom.display) to cancel is skipped this take (it is \(clash))")
+      } else {
+        do { try customCancelKey.register(custom) } catch {
+          Log.write("hotkey: \(custom.display) to cancel is unavailable this take: \(error.localizedDescription)")
+        }
+      }
+    }
+    if mode == .toggle, let pasteOnly = pasteOnlyCombo {
       do { try pasteOnlyKey.register(pasteOnly) } catch {
         Log.write("hotkey: \(pasteOnly.display) to paste without sending is unavailable this take: \(error.localizedDescription)")
       }
@@ -178,6 +200,7 @@ final class HotkeyCoordinator {
 
   func unbindTakeKeys() {
     cancelKey.unregister()
+    customCancelKey.unregister()
     pasteOnlyKey.unregister()
   }
 

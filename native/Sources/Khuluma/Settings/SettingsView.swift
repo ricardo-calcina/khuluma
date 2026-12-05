@@ -197,7 +197,12 @@ struct SettingsView: View {
         }
       }
       .help("A second shortcut: hold it to record, release to finish. A quick tap discards the take.")
-      SettingsRow("Paste last dictation", note: "Pastes your most recent dictation again, without sending.", last: true) {
+      SettingsRow("Double-tap to lock", note: "Tap twice quickly to keep recording hands-free; press again to finish.") {
+        Toggle("Double-tap to lock", isOn: Binding(get: { model.holdDoubleTapLock }, set: model.setHoldDoubleTapLock))
+          .labelsHidden()
+          .disabled(model.holdHotkey.isEmpty)
+      }
+      SettingsRow("Paste last dictation", note: "Pastes your most recent dictation again, without sending.") {
         HStack(spacing: 8) {
           ShortcutRecorder(value: model.pasteLastHotkey, isEnabled: model.editable,
                            onCapture: { model.setPasteLastHotkey($0) },
@@ -209,14 +214,34 @@ struct SettingsView: View {
           }
         }
       }
+      SettingsRow("Cancel recording", note: "Discards the recording in progress, like Control–Escape. Off until you set a shortcut.",
+                  last: true) {
+        HStack(spacing: 8) {
+          ShortcutRecorder(value: model.cancelHotkey, isEnabled: model.editable,
+                           onCapture: { model.setCancelHotkey($0) },
+                           onRecordingChange: model.onShortcutRecordingChange)
+            .fixedSize()
+          if !model.cancelHotkey.isEmpty {
+            Button("Clear") { model.setCancelHotkey("") }
+              .fixedSize()
+          }
+        }
+      }
     }
     SettingsGroup("Microphone") {
       microphoneRow
     }
     SettingsGroup("While recording") {
-      SettingsRow("Mute other audio", note: "Silences this Mac's sound output while you dictate, after the start sound.") {
-        Toggle("Mute other audio", isOn: Binding(get: { model.muteWhileRecording },
-                                               set: model.setMuteWhileRecording))
+      SettingsRow("Other audio while recording",
+                  note: "Turns this Mac's sound output down or off while you dictate, after the start sound.") {
+        Picker("Other audio while recording", selection: Binding(get: { model.audioDucking },
+                                                                 set: model.selectAudioDucking)) {
+          ForEach(AudioDucking.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .labelsHidden().fixedSize()
+      }
+      SettingsRow("Skip silent takes", note: "Discards takes with no speech before transcription.") {
+        Toggle("Skip silent takes", isOn: Binding(get: { model.silenceGate }, set: model.setSilenceGate))
           .labelsHidden()
       }
       SettingsRow("Keep Mac awake", note: "Stops the Mac sleeping during long dictation.") {
@@ -300,8 +325,10 @@ struct SettingsView: View {
                     label: "\(URL(fileURLWithPath: path).lastPathComponent) (missing)"))
     }
     var note = item.note
-    if item.event == "start", model.muteWhileRecording {
-      note += " Other audio is muted once it has played."
+    switch model.audioDucking {
+    case .mute where item.event == "start": note += " Other audio is muted once it has played."
+    case .duck where item.event == "start": note += " Other audio is turned down once it has played."
+    default: break
     }
     if case .missing = choice {
       note = "This file is missing, so no sound plays."
@@ -654,6 +681,14 @@ struct SettingsView: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel("Manage Vocabulary")
+      Divider()
+      SettingsRow("Use on-screen names as spelling hints",
+                  note: "Reads the focused window's visible text on this Mac when Accessibility is allowed. Nothing is stored or sent.",
+                  last: true) {
+        Toggle("Use on-screen names as spelling hints",
+               isOn: Binding(get: { model.screenContextHints }, set: model.setScreenContextHints))
+          .labelsHidden()
+      }
     }
   }
 

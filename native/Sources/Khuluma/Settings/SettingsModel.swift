@@ -12,7 +12,16 @@ final class SettingsModel: ObservableObject {
   @Published private(set) var holdHotkey: String
   /// Re-paste the newest dictation, "" = off (Settings › Recording).
   @Published private(set) var pasteLastHotkey: String
-  @Published private(set) var muteWhileRecording: Bool
+  /// Other audio while recording: off, ducked or muted (Settings › Recording).
+  @Published private(set) var audioDucking: AudioDucking
+  /// Cancels a recording take, "" = off (Settings › Recording).
+  @Published private(set) var cancelHotkey: String
+  /// A hold-key double-tap starts a hands-free take. Off by default.
+  @Published private(set) var holdDoubleTapLock: Bool
+  /// Drops takes with no speech before transcription. Off by default.
+  @Published private(set) var silenceGate: Bool
+  /// Reads on-screen names as spelling hints (local only). Off by default.
+  @Published private(set) var screenContextHints: Bool
   @Published private(set) var keepAwakeWhileRecording: Bool
   @Published private(set) var showRecordingHUD: Bool
   @Published private(set) var liveTranscription: Bool
@@ -117,7 +126,13 @@ final class SettingsModel: ObservableObject {
   private static let microphoneNameKey = "microphoneName"
   private static let holdHotkeyKey = "holdHotkey"
   private static let pasteLastHotkeyKey = "pasteLastHotkey"
-  private static let muteWhileRecordingKey = "muteWhileRecording"
+  /// The older Bool, read only as the fallback for `audioDucking`.
+  private static let legacyMuteKey = "muteWhileRecording"
+  private static let audioDuckingKey = "audioDucking"
+  private static let cancelHotkeyKey = "cancelHotkey"
+  private static let holdDoubleTapLockKey = "holdDoubleTapLock"
+  private static let silenceGateKey = "silenceGate"
+  private static let screenContextHintsKey = "screenContextHints"
   private static let keepAwakeWhileRecordingKey = "keepAwakeWhileRecording"
   private static let showRecordingHUDKey = "showRecordingHUD"
   private static let liveTranscriptionKey = "liveTranscription"
@@ -132,7 +147,12 @@ final class SettingsModel: ObservableObject {
     menuShowsWeek = defaults.object(forKey: Self.menuShowsWeekKey) as? Bool ?? true
     holdHotkey = defaults.string(forKey: Self.holdHotkeyKey) ?? ""
     pasteLastHotkey = defaults.string(forKey: Self.pasteLastHotkeyKey) ?? ""
-    muteWhileRecording = defaults.bool(forKey: Self.muteWhileRecordingKey)
+    audioDucking = AudioDucking.stored(defaults.string(forKey: Self.audioDuckingKey),
+                                       legacyMute: defaults.bool(forKey: Self.legacyMuteKey))
+    cancelHotkey = defaults.string(forKey: Self.cancelHotkeyKey) ?? ""
+    holdDoubleTapLock = defaults.bool(forKey: Self.holdDoubleTapLockKey)
+    silenceGate = defaults.bool(forKey: Self.silenceGateKey)
+    screenContextHints = defaults.bool(forKey: Self.screenContextHintsKey)
     keepAwakeWhileRecording = defaults.bool(forKey: Self.keepAwakeWhileRecordingKey)
     showRecordingHUD = defaults.bool(forKey: Self.showRecordingHUDKey)
     liveTranscription = defaults.bool(forKey: Self.liveTranscriptionKey)
@@ -202,6 +222,13 @@ final class SettingsModel: ObservableObject {
        let combo = modifier.stopShortcut(for: toggle),
        let last = try? HotkeySpec.parse(pasteLastHotkey), combo == last {
       message = "\(combo.display) is your paste-last-dictation shortcut; clear it or choose another modifier"
+      failed = true
+      return
+    }
+    if let toggle = try? HotkeySpec.parse(config?.hotkey ?? ""),
+       let combo = modifier.stopShortcut(for: toggle),
+       let cancel = try? HotkeySpec.parse(cancelHotkey), combo == cancel {
+      message = "\(combo.display) is your cancel-recording shortcut; clear it or choose another modifier"
       failed = true
       return
     }
@@ -291,7 +318,8 @@ final class SettingsModel: ObservableObject {
       failed = true
       return
     }
-    switch HoldPolicy.hotkey(text, toggle: try? HotkeySpec.parse(config?.hotkey ?? ""), pasteOnly: pasteOnlyShortcut) {
+    switch HoldPolicy.hotkey(text, toggle: try? HotkeySpec.parse(config?.hotkey ?? ""), pasteOnly: pasteOnlyShortcut,
+                             cancel: try? HotkeySpec.parse(cancelHotkey)) {
     case .refused(let reason):
       message = reason
       failed = true
@@ -313,6 +341,7 @@ final class SettingsModel: ObservableObject {
         (try? HotkeySpec.parse(holdHotkey), "hold-to-talk"),
         (pasteOnlyShortcut, "paste-without-sending"),
         (try? HotkeySpec.parse("ctrl+escape"), "cancel"),
+        (try? HotkeySpec.parse(cancelHotkey), "cancel-recording"),
       ]
       for (other, what) in clashes where other == new {
         message = "\(new.display) is your \(what) shortcut; clear it or choose another"
@@ -327,10 +356,46 @@ final class SettingsModel: ObservableObject {
     onPasteLastHotkeyChange()
   }
 
+  /// "" turns the cancel shortcut off. Bound only while a take records, so
+  /// a change applies from the next take. It can't take over another shortcut.
+  func setCancelHotkey(_ text: String) {
+    switch HoldPolicy.cancelHotkey(text, toggle: try? HotkeySpec.parse(config?.hotkey ?? ""),
+                                   hold: try? HotkeySpec.parse(holdHotkey),
+                                   pasteLast: try? HotkeySpec.parse(pasteLastHotkey),
+                                   pasteOnly: pasteOnlyShortcut) {
+    case .refused(let reason):
+      message = reason
+      failed = true
+    case .ok:
+      cancelHotkey = text
+      failed = false
+      message = nil
+      if !preview || isolated { defaults.set(text, forKey: Self.cancelHotkeyKey) }
+    }
+  }
+
+  /// Read when each hold press starts a take.
+  func setHoldDoubleTapLock(_ on: Bool) {
+    holdDoubleTapLock = on
+    if !preview || isolated { defaults.set(on, forKey: Self.holdDoubleTapLockKey) }
+  }
+
   /// Read when each take starts, so a change applies from the next take.
-  func setMuteWhileRecording(_ on: Bool) {
-    muteWhileRecording = on
-    if !preview || isolated { defaults.set(on, forKey: Self.muteWhileRecordingKey) }
+  func selectAudioDucking(_ mode: AudioDucking) {
+    audioDucking = mode
+    if !preview || isolated { defaults.set(mode.rawValue, forKey: Self.audioDuckingKey) }
+  }
+
+  /// Read when each take starts, so a change applies from the next take.
+  func setSilenceGate(_ on: Bool) {
+    silenceGate = on
+    if !preview || isolated { defaults.set(on, forKey: Self.silenceGateKey) }
+  }
+
+  /// Read when each take starts, so a change applies from the next take.
+  func setScreenContextHints(_ on: Bool) {
+    screenContextHints = on
+    if !preview || isolated { defaults.set(on, forKey: Self.screenContextHintsKey) }
   }
 
   /// Applied at once: the idle engine starts or stops.

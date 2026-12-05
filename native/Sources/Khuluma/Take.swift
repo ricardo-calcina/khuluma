@@ -30,6 +30,13 @@ struct Take {
   var pasteOnly = false
   /// "Transcribe while recording" side-band, when it was on at take start.
   var live: LiveTake?
+  /// "Skip silent takes" as it was at take start.
+  var silenceGate = false
+  /// Started by a hold-key double-tap: releasing the key doesn't end it.
+  var locked = false
+  /// On-screen spelling hints, read in the background from take start
+  /// (nil when the setting was off or Accessibility isn't allowed).
+  var hints: ScreenContext.Hints?
 
   func delivery(_ base: Delivery) -> Delivery {
     let delivery = retargeted ? base.restoringOriginalApp() : base

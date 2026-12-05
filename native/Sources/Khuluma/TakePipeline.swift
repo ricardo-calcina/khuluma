@@ -263,7 +263,9 @@ final class TakePipeline {
       }
       persister.persist(record)
       return .handled(.noSpeech)
-    case .text(let raw, let text):
+    case .text(let raw, let cleaned):
+      // On-screen spelling hints after cleanup: the record keeps what was delivered.
+      let text = take.hints?.apply(to: cleaned) ?? cleaned
       record.rawText = raw
       record.text = text
       let delivered = deliverAndPersist(
@@ -287,6 +289,29 @@ final class TakePipeline {
         })
       return .handled(delivered)
     }
+  }
+
+  /// "Skip silent takes" dropped the take before transcription: the same
+  /// ending, record and history handling as a transcript with no speech
+  /// (status no_speech, nothing pasted, the audio settled).
+  func discardSilent(take: Take, takeId: String, sampleCount: Int, recordMs: Int, appName: String?,
+                     stopAt: Double) -> TakeResult {
+    var record = TakeRecord(takeId: takeId, status: "no_speech", delivered: false)
+    record.app = appName
+    record.recordMs = recordMs
+    record.startupMs = take.startupMs
+    record.startedAtMs = take.startedEpochMs
+    record.captureWavMs = AudioPrep.ffprobeDurationMs(sampleCount: sampleCount)
+    record.captureWavBytes = 44 + 2 * sampleCount
+    record.totalMs = recordMs + Int(monotonicMs() - stopAt)
+    var line = TakeLog()
+    line.add("path", "gate")
+    line.add("outcome", "no_speech")
+    line.add("record", recordMs)
+    line.add("total", ms: monotonicMs() - stopAt)
+    Log.write(line.line)
+    persister.persist(record)
+    return .noSpeech
   }
 
   /// The tail every route shares once it has text: resolve the target app

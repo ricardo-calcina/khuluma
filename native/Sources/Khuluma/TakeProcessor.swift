@@ -79,8 +79,29 @@ final class TakeProcessor {
       // retargeted take is delivered to its original app, so it's that one.
       let appName = DeliveryTarget.deliveryApp(pasteTarget: fresh?.inline.pasteTarget, retargeted: take.retargeted,
                                                original: take.originalApp?.localizedName, frontmostAtStop: frontmostAtStop)
+      let route = TakeRoute.decide(config: fresh, problem: problem)
+      // "Skip silent takes": a take with no voiced audio ends as no speech
+      // before transcription, so nothing is transcribed, uploaded or pasted.
+      // Never on the keep route: a take that can't be routed waits as before.
+      let transcribes: Bool
+      if case .keep = route { transcribes = false } else { transcribes = true }
+      if take.silenceGate, transcribes {
+        let decision = SilenceGate.decide(samples: samples)
+        let m = decision.metrics
+        if let reason = decision.reason {
+          Log.write(String(format: "gate: discarded (%@) dur=%dms voiced=%dms peak=%.1fdBFS floor=%.1fdBFS",
+                           reason, m.durationMs, m.voicedMs, m.peakDbfs, m.noiseFloorDbfs))
+          take.live?.cancelSession()
+          let result = pipeline.discardSilent(take: take, takeId: takeId, sampleCount: samples.count,
+                                              recordMs: recordMs, appName: appName, stopAt: stopAt)
+          settled = result.settlesAudio
+          DispatchQueue.main.async { self.finish(.result(result)) }
+          return
+        }
+        Log.write(String(format: "gate: kept voiced=%dms peak=%.1fdBFS", m.voicedMs, m.peakDbfs))
+      }
       let result: TakeResult
-      switch TakeRoute.decide(config: fresh, problem: problem) {
+      switch route {
       case .keep(let kept):
         // No model yet, unusable settings: the take waits in recovered/.
         // Cancel the session; the spool goes once inFlight.keep succeeds.

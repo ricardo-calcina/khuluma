@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Dictations Khuluma pastes are marked so clipboard managers skip them (`org.nspasteboard.ConcealedType`, and `TransientType` when Restore clipboard is on). Copying from History is unchanged.
+- Add **Skip silent takes** (Settings → Recording, off by default): a take with no speech is dropped before transcription, so nothing is pasted. Quiet speech is kept.
+- **Mute other audio** becomes **Other audio while recording**: Off, Duck to 20% or Mute. If you had Mute on, it stays on. The volume comes back after every take, cancel or quit.
+- Add a **Cancel recording** shortcut (Settings → Recording, off until set) beside the built-in Control–Escape, and **Double-tap to lock** for hold-to-talk: tap the hold key twice to keep recording hands-free, press it again to finish.
+- Add **Use on-screen names as spelling hints** (Settings → Text, off by default): when Accessibility is already allowed, names like `WezTerm` or `Package.swift` in the window you dictate into fix how they are spelled in that take. Nothing is stored or sent.
 - Retire the bash `khuluma` CLI, `install.sh`, `bootstrap.sh` and the Homebrew formula. Khuluma is the macOS app only: it keeps its own data, runs its own daemon, and bundles the `khuluma transcribe` helper (link `~/.local/bin/khuluma` to `Khuluma.app/Contents/Helpers/khuluma`) and the Finder Quick Actions. The CLI tests, fixture generators, identity-migration tools and formula updater are removed; the cleanup fixtures stay as frozen golden files for the Swift tests.
 - Add a **History** tab to the Khuluma window: recent dictations grouped by day with search and a Copy button for each one (Command-2).
 - Add a **Paste last dictation** shortcut (Settings → Recording, off by default) that pastes your most recent dictation again without sending.

@@ -2,19 +2,30 @@ import CoreAudio
 import Foundation
 import KhulumaCore
 
-/// Silences the system default output while a take records (Settings ›
-/// Dictation › Mute other audio). What it applied is kept in defaults, so a
+/// Silences or turns down (ducks) the system default output while a take
+/// records (Settings › Recording › Other audio while recording). What it applied is kept in defaults, so a
 /// crash can't leave the Mac silent: `restorePending()` at launch puts it
 /// back by the same rule. Restore always targets the device that was muted,
 /// never whatever happens to be default then.
 final class OutputMuter {
   private struct Applied: Codable {
-    enum Method: String, Codable { case mute, volume }
+    enum Method: String, Codable { case mute, volume, duck }
     var deviceID: UInt32
     var uid: String
     var method: Method
-    /// The volume to put back (method .volume only).
+    /// The volume to put back (methods .volume and .duck).
     var volume: Float
+    /// The lowered level set by .duck; absent in older records.
+    var duckedTo: Float?
+
+    /// What was applied, as the policy's plan, for `shouldRestore`.
+    var plan: OutputMutePolicy.Plan {
+      switch method {
+      case .mute: return .setMute
+      case .volume: return .zeroVolume(restore: volume)
+      case .duck: return .lowerVolume(to: duckedTo ?? 0, restore: volume)
+      }
+    }
   }
 
   private let defaults: UserDefaults
@@ -25,8 +36,8 @@ final class OutputMuter {
     self.defaults = defaults
   }
 
-  /// Mutes the default output per `OutputMutePolicy`. One mute at a time; a
-  /// second call while muted does nothing.
+  /// Mutes the default output per `OutputMutePolicy`. One mute or duck at
+  /// a time; a second call while applied does nothing.
   func mute() {
     guard applied == nil, persisted() == nil else { return }
     guard let device = Self.defaultOutput(), let uid = Self.uid(of: device) else {
@@ -57,6 +68,37 @@ final class OutputMuter {
       }
       save(Applied(deviceID: device, uid: uid, method: .volume, volume: restore))
       Log.write("mute: zeroed \(uid) (was \(String(format: "%.2f", restore)))")
+    case .lowerVolume:
+      // `plan` never lowers; only `duckPlan` does.
+      break
+    }
+  }
+
+  /// Turns the default output down per `OutputMutePolicy.duckPlan`. Shares
+  /// the one record with `mute`, so only one of them applies at a time.
+  func duck() {
+    guard applied == nil, persisted() == nil else { return }
+    guard let device = Self.defaultOutput(), let uid = Self.uid(of: device) else {
+      Log.write("duck: skipped (no default output device)")
+      return
+    }
+    let muted = CoreAudioProperty.uint32(device, Self.muteAddress) == 1
+    let volumeAddress = Self.volumeAddress(for: device)
+    let volume = volumeAddress.flatMap { CoreAudioProperty.float(device, $0) } ?? 0
+    switch OutputMutePolicy.duckPlan(volumeSettable: volumeAddress != nil, currentlyMuted: muted, currentVolume: volume) {
+    case .none(let reason):
+      Log.write("duck: skipped (\(reason))")
+    case .lowerVolume(let to, let restore):
+      guard let address = volumeAddress, CoreAudioProperty.set(device, address, to) else {
+        Log.write("duck: could not lower the volume of \(uid)")
+        return
+      }
+      // Read back: the device may round the level, and restore compares to it.
+      let set = CoreAudioProperty.float(device, address) ?? to
+      save(Applied(deviceID: device, uid: uid, method: .duck, volume: restore, duckedTo: set))
+      Log.write("duck: lowered \(uid) to \(String(format: "%.2f", set)) (was \(String(format: "%.2f", restore)))")
+    case .setMute, .zeroVolume:
+      break
     }
   }
 
@@ -76,16 +118,17 @@ final class OutputMuter {
 
   private func restore(_ applied: Applied) {
     guard let device = Self.device(uid: applied.uid) ?? Self.device(id: applied.deviceID) else {
-      Log.write("mute: the muted device (\(applied.uid)) is gone; nothing to restore")
+      let tag = applied.method == .duck ? "duck" : "mute"
+      Log.write("\(tag): the \(applied.method == .duck ? "ducked" : "muted") device (\(applied.uid)) is gone; nothing to restore")
       return
     }
     let muteAddress = Self.muteAddress
     let nowMuted = CoreAudioProperty.uint32(device, muteAddress) == 1
     let volumeAddress = Self.volumeAddress(for: device)
     let nowVolume = volumeAddress.flatMap { CoreAudioProperty.float(device, $0) } ?? 0
-    let plan: OutputMutePolicy.Plan = applied.method == .mute ? .setMute : .zeroVolume(restore: applied.volume)
-    guard OutputMutePolicy.shouldRestore(applied: plan, nowMuted: nowMuted, nowVolume: nowVolume) else {
-      Log.write("mute: left \(applied.uid) alone (changed while muted)")
+    let tag = applied.method == .duck ? "duck" : "mute"
+    guard OutputMutePolicy.shouldRestore(applied: applied.plan, nowMuted: nowMuted, nowVolume: nowVolume) else {
+      Log.write("\(tag): left \(applied.uid) alone (changed while \(applied.method == .duck ? "ducked" : "muted"))")
       return
     }
     switch applied.method {
@@ -94,13 +137,13 @@ final class OutputMuter {
         Log.write("mute: could not unmute \(applied.uid)")
         return
       }
-    case .volume:
+    case .volume, .duck:
       guard let address = volumeAddress, CoreAudioProperty.set(device, address, applied.volume) else {
-        Log.write("mute: could not restore the volume of \(applied.uid)")
+        Log.write("\(tag): could not restore the volume of \(applied.uid)")
         return
       }
     }
-    Log.write("mute: restored \(applied.uid)")
+    Log.write("\(tag): restored \(applied.uid)")
   }
 
   // MARK: Record

@@ -36,7 +36,10 @@ extension TakePipeline {
       logTake("no_speech") { $0.add("asr", ms: Double(record.transcribeMs)) }
       persister.persist(record)
       return .noSpeech
-    case .text(let text, let record):
+    case .text(let cleaned, var record):
+      // On-screen spelling hints, local only: never part of the request.
+      let text = take.hints?.apply(to: cleaned) ?? cleaned
+      record.text = text
       return deliverAndPersist(
         text: text, record: record, take: take, config: config, recordMs: recordMs, stopAt: stopAt,
         cleanedAt: monotonicMs(),
