@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Personal values arrive at runtime, not while Amp builds shared snapshots.
+if [ -z "${TAILSCALE_CLIENT_ID:-}" ] || [ -z "${TAILSCALE_AUDIENCE:-}" ]; then
+  echo 'Tailscale not configured: set personal TAILSCALE_CLIENT_ID and TAILSCALE_AUDIENCE in Amp.' >&2
+  exit 0
+fi
+
+sudo install -d /etc/systemd/system/tailscaled.service.d
+sudo tee /etc/systemd/system/tailscaled.service.d/amp-orb.conf >/dev/null <<'EOF'
+[Service]
+Environment=TS_ASSUME_NETWORK_UP_FOR_TEST=true
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable tailscaled.service
+sudo systemctl restart tailscaled.service
+
+(
+  # Keep this short-lived credential out of arguments, logs, Git and snapshots.
+  token_file=$(mktemp /dev/shm/amp-tailscale-token.XXXXXX)
+  trap 'rm -f "$token_file"' EXIT
+  amp orb id-token --audience "$TAILSCALE_AUDIENCE" --subject-scope user >"$token_file"
+  sudo tailscale up \
+    --client-id="${TAILSCALE_CLIENT_ID}?ephemeral=true&preauthorized=true" \
+    --id-token="file:$token_file" \
+    --advertise-tags=tag:amp-orb \
+    --hostname=amp-orb \
+    --timeout=30s
+)

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Tagged tailnet devices need their own board identity, not a user's login.
+# Mint on each invocation so a long-running orb never keeps an expired token.
+if [ -z "${BOARD_TOKEN:-}" ]; then
+  : "${BOARD_URL:?Set BOARD_URL in personal Amp environment variables}"
+  export BOARD_TOKEN
+  BOARD_TOKEN=$(amp orb id-token --audience "$BOARD_URL" --subject-scope project)
+fi
+exec /opt/amp-board/bin/vb "$@"

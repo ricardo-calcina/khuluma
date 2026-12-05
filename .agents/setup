@@ -40,3 +40,46 @@ cat >"$HOME/.config/amp/AGENTS.md" <<'NOTES'
 NOTES
 
 step "Done in ${SECONDS}s"
+
+# Amp Orb shared task board hooks: installs the pinned board CLI and vb, and
+# installs Tailscale but does not join the tailnet. .agents/resume joins at runtime with a personal token.
+echo "==> Connecting orb to the shared task board"
+
+# Pin the CLI to the self-hosted board's version, outside app dependencies.
+if [ "$(node -p 'try { require("/opt/amp-board/lib/node_modules/@vercel/board/package.json").version } catch { "" }')" != 0.57.0 ]; then
+  sudo npm install --global --prefix /opt/amp-board @vercel/board@0.57.0
+fi
+sudo install -m 0755 .agents/vb /usr/local/bin/vb
+
+# Install only; a shared project snapshot must never contain a tailnet identity.
+if ! command -v tailscale >/dev/null 2>&1; then
+  . /etc/os-release
+  curl --compressed -fsSL "https://pkgs.tailscale.com/stable/debian/${VERSION_CODENAME}.noarmor.gpg" \
+    | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
+  curl --compressed -fsSL "https://pkgs.tailscale.com/stable/debian/${VERSION_CODENAME}.tailscale-keyring.list" \
+    | sudo tee /etc/apt/sources.list.d/tailscale.list >/dev/null
+
+  (
+    mkdir -p .amp/in/orb-backup
+    policy_backup=$(mktemp .amp/in/orb-backup/tailscale-policy.XXXXXX)
+    if [ -e /usr/sbin/policy-rc.d ]; then
+      sudo cp -p /usr/sbin/policy-rc.d "$policy_backup"
+    else
+      rm "$policy_backup"
+    fi
+    restore_policy() {
+      if [ -e "$policy_backup" ]; then
+        sudo cp -p "$policy_backup" /usr/sbin/policy-rc.d
+      else
+        sudo rm -f /usr/sbin/policy-rc.d
+      fi
+      rm -f "$policy_backup"
+    }
+    trap restore_policy EXIT
+    printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d >/dev/null
+    sudo chmod 0755 /usr/sbin/policy-rc.d
+    sudo apt-get update
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tailscale
+  )
+fi
+sudo systemctl disable --now tailscaled.service
