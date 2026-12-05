@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for contributing to Khuluma. Current product work is in [`LOG.md`](LOG.md).
+Thanks for contributing to Khuluma. Current state is in the README's `## Status` and `## Decisions`; open product work is on the shared `vb` board (`vb tasks --label project=khuluma`).
 
 ## Scope and Direction
 
@@ -19,7 +19,7 @@ tools/build-khuluma-app.sh       # build, sign and install ~/Applications/Khulum
 
 ## Work tracking
 
-Keep current tasks, priorities and decisions in `LOG.md`; completed public release notes belong in `CHANGELOG.md`. Routine work does not require a separate spec, PRD or issue. The old rename roadmap is retained as historical context in `docs/archive/KHULUMA_RENAME_ROADMAP.md`.
+Pick work from the shared `vb` board (`vb tasks --label project=khuluma`) and complete the task when the change is pushed; decisions that outlive the task go in the README's `## Decisions`, and public release notes belong in `CHANGELOG.md`. Routine work does not require a separate spec, PRD or issue. The old rename roadmap is retained as historical context in `docs/archive/KHULUMA_RENAME_ROADMAP.md`.
 
 ## Branching and PRs
 
@@ -60,7 +60,7 @@ It fails safe: anything it can't place widens the set, never empties it. `OVERRI
 
 **The full suite** is CI's job: `.github/workflows/swift.yml` runs it on every push to `main`. Run it locally (`tools/test-affected.sh --full`) only for `Package.swift` or cross-cutting changes, or before an install when CI isn't available. Compiling is most of the cost: the whole Swift test run takes about 10 s, while `swift build --build-tests` takes a minute or more. So the big saving comes from UI and docs changes, which skip building the tests.
 
-**One checkout, one `.build`.** Work in the main checkout and share `native/.build` (~1.4 GB); SwiftPM waits if another session is building. A git worktree needs its own `.build`, so use one only when two sessions must edit the same files (`LOG.md` Decisions).
+**One checkout, one `.build`.** Work in the main checkout and share `native/.build` (~1.4 GB); SwiftPM waits if another session is building. A git worktree needs its own `.build`, so use one only when two sessions must edit the same files (README, `## Decisions`).
 
 Running Swift by hand: build first with `swift build --build-tests`, then `swift test --skip-build`, which avoids "TestingMacros not found". With the Command Line Tools toolchain, add `-Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing` to both.
 

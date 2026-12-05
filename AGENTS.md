@@ -1,6 +1,6 @@
 # Khuluma working agreement
 
-Read `README.md` for how the app works and `LOG.md` for current work, priorities and decisions. Use `LOG.md` as the internal work list; public completed changes belong in `CHANGELOG.md`. A separate specification, PRD, issue or implementation slice is not required for routine work. GitHub issues can provide external context when relevant.
+Read `README.md` for how the app works and its `## Status` and `## Decisions` for current state. Open work is on the shared `vb` board, not in this repo: `vb tasks --label project=khuluma` lists what an agent can pick up, and `proj/waiting-on-ricardo` (label `status=awaiting_approval`) holds what only Ricardo can decide or test. Complete a board task when it is done and pushed; public release notes belong in `CHANGELOG.md`. A separate specification, PRD, issue or implementation slice is not required for routine work. GitHub issues can provide external context when relevant.
 
 Khuluma is the native macOS app in `native/`, and it is the daily required app. Documentation work must preserve source `.build/`, model files and caches, and `~/Applications/Khuluma.app`. Do not install, build, restart or release anything to validate prose. Source inspection does not establish installed-version or live health.
 

@@ -1,8 +1,8 @@
 # Historical documentation
 
-Frozen on 22 October 2026 during the personal-folder documentation cleanup. Current entry points: [README.md](../../README.md), [AGENTS.md](../../AGENTS.md), [LOG.md](../../LOG.md).
+Frozen on 22 October 2026 during the personal-folder documentation cleanup. Current entry points: [README.md](../../README.md) (`## Status`, `## Decisions`) and [AGENTS.md](../../AGENTS.md). Open work lives on the shared `vb` board (`vb tasks --label project=khuluma`), not in this repo.
 
-These originals preserve wording and evidence. Old paths, dates, status, instructions and checkboxes may be stale; this archive is not another workflow to maintain. Current work belongs in LOG. Private records, build output and runtime state were left in their original locations.
+These originals preserve wording and evidence. Old paths, dates, status, instructions and checkboxes may be stale; this archive is not another workflow to maintain. Current work belongs on the shared `vb` board. Private records, build output and runtime state were left in their original locations.
 
 ## Preserved originals
 

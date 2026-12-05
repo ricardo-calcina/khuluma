@@ -1,6 +1,6 @@
 # Direction
 
-Khuluma is the native menu-bar app, and only the app (Ricardo, 2026-11-05). The bash `khuluma` CLI, its Homebrew formula and `install.sh` were retired in 2026-11 ([archived plan](docs/plans/archive/CLI_SUNSET.md)): the app keeps its own data, runs its own daemon, and bundles file transcription (`khuluma transcribe`, for the agent skill), ElevenLabs Scribe and the Finder Quick Actions. Current tasks, priorities and decisions live in [`LOG.md`](LOG.md).
+Khuluma is the native menu-bar app, and only the app (Ricardo, 2026-11-05). The bash `khuluma` CLI, its Homebrew formula and `install.sh` were retired in 2026-11 ([archived plan](docs/plans/archive/CLI_SUNSET.md)): the app keeps its own data, runs its own daemon, and bundles file transcription (`khuluma transcribe`, for the agent skill), ElevenLabs Scribe and the Finder Quick Actions. Current state and decisions are in [README.md](README.md)'s `## Status` and `## Decisions`; open work is on the shared `vb` board (`vb tasks --label project=khuluma`).
 
 Dictation stays local and fast, recovery must not lose a take, and usage/logs hold counts and timings, not text. The earlier rename roadmap is [archived](docs/archive/KHULUMA_RENAME_ROADMAP.md); its App Store research still holds. The two-product plan of 2026-10-27 (a free CLI with SwiftBar beside a paid app) was dropped on 2026-11-05 before any code; it is kept at git tag `archive/two-product-plan`.
 

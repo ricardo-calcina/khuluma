@@ -2,13 +2,40 @@
 
 Dictation for macOS. Press a key, speak, and the text is pasted into the app in front of you. Parakeet (Swift/CoreML) transcribes locally by default. You can explicitly choose ElevenLabs Scribe v2 in Settings; that sends audio to ElevenLabs and uses your API credits.
 
-**Khuluma** means "speak" in isiNdebele and isiZulu. Current work, installed-state evidence and open gates are in [`LOG.md`](LOG.md). The [archived identity-rename outcome](docs/plans/archive/KHULUMA_IDENTITY_RENAME.md) records the transition from the earlier Tmux Whisper/Lowkey identities. Everything is one Swift package in `native/`:
+**Khuluma** means "speak" in isiNdebele and isiZulu. What is built, installed and still open is in [Status](#status) below; open work lives on the shared `vb` board, not in this repo. The [archived identity-rename outcome](docs/plans/archive/KHULUMA_IDENTITY_RENAME.md) records the transition from the earlier Tmux Whisper/Lowkey identities. Everything is one Swift package in `native/`:
 
 - **Khuluma** (`native/Sources/Khuluma`): the menu-bar app you dictate with. It owns the hotkey, the microphone, the sounds, cleanup, delivery (paste, optionally send), History, Vocabulary, Stats and Settings, and keeps its data in `~/Library/Application Support/Khuluma`.
 - **`khulumad`**: the local Parakeet daemon that keeps the model loaded. The app bundles it and supervises it.
 - **`khuluma`** (`native/Sources/khuluma-cli`): a small command bundled in the app, `khuluma transcribe`, for audio files from a terminal or an agent.
 
 The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 2026-11; before that, the tmux pane flow, CLI recording, LLM post-processing, the Raycast scripts and the SwiftBar plugin (see `CHANGELOG.md`).
+
+## Status
+
+- Installed: build 518 from `main` (c0051e9, 2026-11-18), the first build without the CLI-era code. The app and its bundled `khulumad` are the whole product.
+- Hex parity rounds 1 and 2 are built and installed (hold-to-talk, mute other audio, keep awake, on-screen indicator, Transcribe again with retention, spoken formatting, Labs › Keep microphone ready). Ricardo is trying round 2 in daily use.
+- Open work is on the shared `vb` board: `vb tasks --label project=khuluma` for what an agent can do, `proj/waiting-on-ricardo` (label `status=awaiting_approval`) for what only Ricardo can decide or test.
+- Open: his trial of round 2, the live-transcription and final-pass watch on real takes, the Apple Developer Program then phase 2 (Developer ID signing, notarised .dmg with Sparkle), and the khuluma.app site.
+- Rollback: the one kept app copy `~/Applications/.khuluma-app.vymIcS/previous.app` (build 510) goes to the Bin once 518 has had a few days; after that git is the rollback.
+
+## Decisions
+
+Kept current; the day each was taken is in brackets.
+
+- Priorities: local, fast dictation and never losing a take.
+- Khuluma is the native macOS app only. The bash CLI, its formula and tap, tmux capture, Raycast and SwiftBar were retired in 2026-11 ([archived plan](docs/plans/archive/CLI_SUNSET.md)); git is the record, so no compatibility shims return.
+- References (2026-11-18): it stays Ricardo's own app. Wispr Flow (the reason it exists), Superwhisper, Monologue and Hex are inspiration; borrow what suits a Mac-only app, as settings.
+- Data (2026-11-05): `~/Library/Application Support/Khuluma` (settings, vocabulary, history, usage) with logs in `~/Library/Logs/Khuluma`, after a one-time copy-only import from `~/.config/khuluma` ([plan](docs/plans/APP_INDEPENDENCE.md)). Usage, Stats and logs keep counts and timings, never transcript text.
+- Settings (2026-11-11): General, Recording, Sounds, Transcription, Text, Cloud, Advanced; each switch sits with what it affects. Parakeet locally by default, Scribe v2 only when chosen (key in the Keychain).
+- Delivery: per-app auto-send rules, an opt-in restore-clipboard after pasting, and Shift at the finish key to paste without sending. Tap to start and stop stays the default; hold-to-talk is a second shortcut, off until set.
+- Repetition cleanup (2026-11-11): levels 0-3 keep the retired CLI's meaning and fixtures; 4 adds sentences plus single words, 5 short phrases. Word cleanup still joins doubles such as "had had".
+- Tail-rescue merge (2026-11-10): `TranscriptMerge.mergeTailAnchored` only extends from a shared run of 3+ words; the old exact-suffix merge repeated the last ~25 words in 28 of 189 long takes.
+- Transcribe while recording (2026-11-10): cut at pauses and transcribe finished segments on the normal whole-clip path, not FluidAudio's streaming manager; the wait after stop fell from 0.5-1.8 s to 0.09-0.37 s.
+- Vocabulary inside the model is parked (2026-11-10): FluidAudio CTC boosting was wrong at its default threshold and cost 0.8-3.4 s per take; evidence in tag `archive/vocab-boost-experiment`.
+- Not doing: unloading the model when idle, trimming the 150 ms delivery gap (Electron apps need it), pausing other apps instead of muting (private API), and Hex's cross-platform, meetings, Annotate, API/SDK and TypeScript config.
+- Identity (2026-10-30, parked): keep the native Mac look; the earlier Ndebele/cursed-speech Stats concepts read as non-Mac. Name: Khuluma, bundle `com.ricardo-nth.khuluma` with a dedicated local signing identity.
+- Checks (2026-11-06): run only what a change affects through `tools/test-affected.sh`; the full Swift suite is CI's job. Work in the main checkout with its shared `native/.build`; a worktree only when two sessions must edit the same files.
+- Distribution (2026-11-05): a notarised .dmg from khuluma.app with Sparkle, no Homebrew cask; Mac App Store parked.
 
 ## Requirements
 
@@ -132,7 +159,7 @@ More fixes are in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md); the inte
 - `native/VERSION` is the app version.
 - `tools/` holds the app build, signing check, icon and log-report scripts, and `test-affected.sh`.
 - `tests/fixtures/` holds frozen golden files the Swift tests read (cleanup, settings, usage and vocabulary parity with the retired CLI); `tests/` also holds the Python tests for the build script and `test_affected.py`.
-- `LOG.md` holds current tasks and decisions. Historical plans remain under `docs/archive/` and `docs/plans/archive/`.
+- Open work is on the shared `vb` board (`vb tasks --label project=khuluma`; anything waiting on Ricardo is in `proj/waiting-on-ricardo` with `status=awaiting_approval`). This file's [Status](#status) and [Decisions](#decisions) hold the current state. Historical plans remain under `docs/archive/` and `docs/plans/archive/`.
 
 ```bash
 tools/test-affected.sh          # the checks your change affects

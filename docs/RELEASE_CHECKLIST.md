@@ -8,7 +8,7 @@
   - [ ] `tools/test-affected.sh --full`
   - [ ] `./tests/ci.sh`
 - [ ] Confirm the changelog is updated (`CHANGELOG.md`).
-- [ ] Confirm `LOG.md` reflects current tasks and decisions if scope changed.
+- [ ] Confirm the README's `## Status` and `## Decisions` still describe the release, and the board covers the next release.
 - [ ] Verify delivered-usage accounting in the installed app:
   - [ ] Deliver one dictation; confirm Stats advances the delivery and word totals and `usage.json` holds no transcript text.
   - [ ] Cancel a recording (Ctrl+Esc); confirm the totals did not advance.
@@ -27,5 +27,5 @@ Complete the pre-release checks before this section. Tagging and publication are
 
 ## Post-release
 
-- [ ] Record the release and verification results in `LOG.md`. Public announcements require separate authorization.
+- [ ] Record the release and verification results in the commit and on the board (`proj/khuluma` work that follows). Public announcements require separate authorization.
 - [ ] Track regressions/issues under the next milestone.
