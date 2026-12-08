@@ -7,6 +7,8 @@ import KhulumaCore
 final class HistoryModel: ObservableObject {
   @Published private(set) var items: [DictationHistory.Item] = []
   @Published var query = ""
+  /// The model filter (a display name); nil shows every model.
+  @Published var selectedModel: String? = nil
   /// The row whose text was just copied (the checkmark feedback).
   @Published private(set) var copiedID: String?
   /// Rows clicked open to full text (the view toggles them).
@@ -32,7 +34,11 @@ final class HistoryModel: ObservableObject {
 
   private var generation = 0
 
-  var filtered: [DictationHistory.Item] { DictationHistory.filter(items, query: query) }
+  var availableModels: [String] { DictationHistory.availableModels(in: items) }
+
+  var filtered: [DictationHistory.Item] {
+    DictationHistory.filter(items, query: query, model: selectedModel)
+  }
 
   var days: [DictationHistory.Day] {
     DictationHistory.days(filtered, now: Date(), calendar: .current, locale: .current)
@@ -47,13 +53,23 @@ final class HistoryModel: ObservableObject {
       DispatchQueue.main.async {
         guard let self, self.generation == generation else { return }
         self.items = items
+        if let selected = self.selectedModel,
+           !DictationHistory.availableModels(in: items).contains(selected) {
+          self.selectedModel = nil
+        }
         if let days = self.retentionProvider?() { self.retentionDays = days }
       }
     }
   }
 
   /// Previews and snapshots set fixture items directly (reload is async).
-  func adopt(_ items: [DictationHistory.Item]) { self.items = items }
+  func adopt(_ items: [DictationHistory.Item]) {
+    self.items = items
+    if let selected = selectedModel,
+       !DictationHistory.availableModels(in: items).contains(selected) {
+      selectedModel = nil
+    }
+  }
 
   /// Called after a take settles: reload only while the page is showing.
   func reloadIfShowing(_ page: AppNavigation.Page) {
@@ -87,9 +103,9 @@ final class HistoryModel: ObservableObject {
       switch transcribeAgain(wav) {
       case .failed(let why): failure = why
       case .noSpeech: failure = "No speech found"
-      case .text(let raw, let processed):
+      case .text(let raw, let processed, let model):
         do {
-          try HistoryRevision.replace(at: url, raw: raw, processed: processed)
+          try HistoryRevision.replace(at: url, raw: raw, processed: processed, model: model)
           saved = true
         } catch {
           failure = "Couldn't save the new text"

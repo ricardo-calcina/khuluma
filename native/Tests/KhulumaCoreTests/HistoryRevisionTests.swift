@@ -50,6 +50,84 @@ struct HistoryRevisionTests {
     #expect(HistoryWriter(directory: root.appendingPathComponent("history")).entryURL(takeId: "abc") != nil)
   }
 
+  @Test func revisionCarriesTheNewModelAndArchivesTheOldOne() {
+    let object: [String: Any] = ["raw": "r0", "processed": "p0", "take_id": "t", "model": "parakeet-v3"]
+    let revised = HistoryRevision.revised(object, raw: "r1", processed: "p1",
+                                         model: "cohere-transcribe-2.0-nano", replacedAt: "at1")
+    #expect(revised["model"] as? String == "cohere-transcribe-2.0-nano")
+    #expect(revised["take_id"] as? String == "t")
+    let versions = revised["versions"] as? [[String: Any]] ?? []
+    #expect(versions.count == 1)
+    #expect(versions.first?["raw"] as? String == "r0")
+    #expect(versions.first?["model"] as? String == "parakeet-v3")
+  }
+
+  @Test func revisionWithoutAModelKeepsTheExistingOne() {
+    let object: [String: Any] = ["raw": "r0", "processed": "p0", "model": "scribe_v2"]
+    let cases: [String?] = [nil, "", "   "]
+    for model in cases {
+      let revised = HistoryRevision.revised(object, raw: "r1", processed: "p1", model: model, replacedAt: "at1")
+      #expect(revised["model"] as? String == "scribe_v2")
+      // The archived pair still carries the model it was written with.
+      #expect((revised["versions"] as? [[String: Any]])?.first?["model"] as? String == "scribe_v2")
+    }
+    // A blank new model is never stored as-is.
+    let trimmed = HistoryRevision.revised(object, raw: "r1", processed: "p1", model: "  parakeet-v2  ", replacedAt: "at1")
+    #expect(trimmed["model"] as? String == "parakeet-v2")
+  }
+
+  @Test func revisionOmitsTheArchivedModelWhenThereWasNone() {
+    let object: [String: Any] = ["raw": "r0", "processed": "p0"]
+    let cases: [String?] = [nil, "parakeet-v3"]
+    for model in cases {
+      let revised = HistoryRevision.revised(object, raw: "r1", processed: "p1", model: model, replacedAt: "at1")
+      #expect((revised["versions"] as? [[String: Any]])?.first?["model"] == nil)
+      #expect(revised["model"] as? String == model)
+    }
+  }
+
+  @Test func replaceUpdatesTheModelAndArchivesTheOldOne() throws {
+    let root = try scratch(); defer { try? FileManager.default.removeItem(at: root) }
+    let history = root.appendingPathComponent("history")
+    let url = history.appendingPathComponent("2026-11-09T10-00-00.json")
+    let json: [String: Any] = ["timestamp": "2026-11-09T10:00:00Z", "app": "Notes", "raw": "old",
+                               "processed": "Old.", "take_id": "m1", "model": "parakeet-v3",
+                               "metrics": ["record_ms": 900]]
+    try JSONSerialization.data(withJSONObject: json).write(to: url)
+
+    try HistoryRevision.replace(at: url, raw: "new", processed: "New.", model: "scribe_v2")
+    var object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    #expect(object["model"] as? String == "scribe_v2")
+    #expect((object["versions"] as? [[String: Any]])?.first?["model"] as? String == "parakeet-v3")
+    #expect(object["take_id"] as? String == "m1")
+    #expect(DictationHistory.load(directory: history).first?.modelDisplayName == "Scribe v2")
+
+    // A revision with no model (e.g. the model is unchanged) keeps the entry's.
+    try HistoryRevision.replace(at: url, raw: "newer", processed: "Newer.")
+    object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    #expect(object["model"] as? String == "scribe_v2")
+    let versions = object["versions"] as? [[String: Any]] ?? []
+    #expect(versions.count == 2)
+    #expect(versions.first?["model"] as? String == "scribe_v2")
+  }
+
+  @Test func revisionStripsAnUnusableExistingModel() {
+    // `null`, blank and non-string models are dropped, not carried forward.
+    let unusable: [Any] = [NSNull(), "", "   ", 7, ["a": 1]]
+    for existing in unusable {
+      var object: [String: Any] = ["raw": "r0", "processed": "p0"]
+      object["model"] = existing
+      let revised = HistoryRevision.revised(object, raw: "r1", processed: "p1", replacedAt: "at1")
+      #expect(revised["model"] == nil)
+      // ...and is not archived either.
+      #expect((revised["versions"] as? [[String: Any]])?.first?["model"] == nil)
+    }
+    // A usable one survives, trimmed.
+    let usable: [String: Any] = ["raw": "r0", "processed": "p0", "model": "  scribe_v2  "]
+    let kept = HistoryRevision.revised(usable, raw: "r1", processed: "p1", replacedAt: "at1")
+    #expect(kept["model"] as? String == "scribe_v2")
+  }
+
   @Test func failedReplaceLeavesEntryUntouched() throws {
     let root = try scratch(); defer { try? FileManager.default.removeItem(at: root) }
     let url = root.appendingPathComponent("history/a.json")

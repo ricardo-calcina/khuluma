@@ -11,27 +11,45 @@ public enum HistoryRevision {
   public static let maxVersions = 5
 
   /// `object` with `raw`/`processed` replaced and the previous pair pushed
-  /// onto `versions`.
+  /// onto `versions`. The previous `model` travels with the archived pair; the
+  /// new one replaces it when given. A nil or blank `model` keeps the entry's
+  /// model when it is a usable string and removes the key when it is not
+  /// (`null`, blank or a non-string), so a rewrite never leaves `"model": null`.
   public static func revised(_ object: [String: Any], raw: String, processed: String,
-                             replacedAt: String) -> [String: Any] {
+                             model: String? = nil, replacedAt: String) -> [String: Any] {
     var out = object
-    let previous: [String: Any] = [
+    var previous: [String: Any] = [
       "raw": object["raw"] as? String ?? "",
       "processed": object["processed"] as? String ?? "",
       "replaced_at": replacedAt,
     ]
+    if let prevModel = (object["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !prevModel.isEmpty {
+      previous["model"] = prevModel
+    }
     let older = (object["versions"] as? [[String: Any]]) ?? []
     out["versions"] = Array(([previous] + older).prefix(maxVersions))
     out["raw"] = raw
     out["processed"] = processed
+    if let newModel = model?.trimmingCharacters(in: .whitespacesAndNewlines), !newModel.isEmpty {
+      out["model"] = newModel
+    } else if let existing = out["model"] {
+      // No new model: keep a usable one, trimmed, and drop anything else so a
+      // rewrite never carries `"model": null` (or a blank/non-string) forward.
+      if let kept = (existing as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !kept.isEmpty {
+        out["model"] = kept
+      } else {
+        out.removeValue(forKey: "model")
+      }
+    }
     return out
   }
 
   /// Rewrites the entry at `url` atomically, under the data lock (the
   /// history folder's parent's `.data.lock`, as TakeRecorder uses). Throws,
   /// leaving the file untouched, when it is missing or not a JSON object.
-  public static func replace(at url: URL, raw: String, processed: String, now: Date = Date(),
-                             lockTimeout: TimeInterval = 5) throws {
+  public static func replace(at url: URL, raw: String, processed: String, model: String? = nil,
+                             now: Date = Date(), lockTimeout: TimeInterval = 5) throws {
     let lock = url.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".data.lock")
     try DataFiles.withLock(lock, timeout: lockTimeout) {
       let data = try Data(contentsOf: url)
@@ -39,7 +57,7 @@ public enum HistoryRevision {
         throw DataFiles.Failure("history entry is not a JSON object: \(url.lastPathComponent)")
       }
       let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-      let revised = revised(object, raw: raw, processed: processed, replacedAt: UsageLedger.isoStamp(now))
+      let revised = revised(object, raw: raw, processed: processed, model: model, replacedAt: UsageLedger.isoStamp(now))
       var out = try JSONSerialization.data(withJSONObject: revised,
                                            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
       out.append(0x0A)

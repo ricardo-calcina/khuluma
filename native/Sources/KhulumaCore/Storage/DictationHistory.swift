@@ -23,14 +23,21 @@ public enum DictationHistory {
     /// The take's kept WAV (`audio.debug_archive_prefix` + ".wav"), only
     /// while it still exists.
     public let keptWAV: URL?
+    /// The record's `model` (the transcription model's bench label), when the
+    /// record has one. Older records and blank values read as nil.
+    public let model: String?
 
     /// The raw transcript differs from the text shown.
     public var rawDiffers: Bool {
       !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && raw != text
     }
 
+    /// A readable label for `model` (`Parakeet v3`, `Cohere 2.0 Nano`, …).
+    public var modelDisplayName: String? { DictationHistory.modelDisplayName(model) }
+
     public init(id: String, date: Date, app: String, text: String,
-                delivered: Bool, recordMs: Int?, raw: String = "", keptWAV: URL? = nil) {
+                delivered: Bool, recordMs: Int?, raw: String = "", keptWAV: URL? = nil,
+                model: String? = nil) {
       self.id = id
       self.date = date
       self.app = app
@@ -39,6 +46,7 @@ public enum DictationHistory {
       self.recordMs = recordMs
       self.raw = raw
       self.keptWAV = keptWAV
+      self.model = model
     }
   }
 
@@ -74,17 +82,51 @@ public enum DictationHistory {
     return nil
   }
 
-  /// Every whitespace-separated term must occur in the text or the app,
-  /// case- and diacritic-insensitive. A blank query keeps everything.
-  public static func filter(_ items: [Item], query: String) -> [Item] {
+  /// Every whitespace-separated term must occur in the text, the app, the
+  /// model or the model's display name, case- and diacritic-insensitive. A
+  /// non-blank `model` keeps only that model first. A blank query keeps
+  /// everything.
+  public static func filter(_ items: [Item], query: String, model: String? = nil) -> [Item] {
+    var candidates = items
+    if let selected = model?.trimmingCharacters(in: .whitespacesAndNewlines), !selected.isEmpty {
+      candidates = candidates.filter { item in
+        item.modelDisplayName?.localizedCaseInsensitiveCompare(selected) == .orderedSame
+          || item.model?.localizedCaseInsensitiveCompare(selected) == .orderedSame
+      }
+    }
     let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-    guard !terms.isEmpty else { return items }
-    return items.filter { item in
+    guard !terms.isEmpty else { return candidates }
+    return candidates.filter { item in
       terms.allSatisfy { term in
         item.text.localizedStandardContains(term)
           || item.app.localizedStandardContains(term)
+          || item.model?.localizedStandardContains(term) == true
+          || item.modelDisplayName?.localizedStandardContains(term) == true
       }
     }
+  }
+
+  /// The models present in `items`, by display name: the known ones first in
+  /// capture order, then any others alphabetically. Distinct, never blank.
+  public static func availableModels(in items: [Item]) -> [String] {
+    let present = Set(items.compactMap(\.modelDisplayName))
+    let known = ["Parakeet v3", "Parakeet v2", "Parakeet", "Cohere 2.0 Nano", "Scribe v2", "Scribe"]
+    let ordered = known.filter { present.contains($0) }
+    let others = present.subtracting(ordered).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    return ordered + others
+  }
+
+  /// The model's readable name, nil when there is none to show.
+  public static func modelDisplayName(_ model: String?) -> String? {
+    guard let trimmed = model?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+    let lower = trimmed.lowercased()
+    if lower.contains("cohere") { return "Cohere 2.0 Nano" }
+    if lower.contains("scribe") { return lower.contains("v2") ? "Scribe v2" : "Scribe" }
+    if lower.contains("parakeet") {
+      if lower.contains("v3") { return "Parakeet v3" }
+      return lower.contains("v2") ? "Parakeet v2" : "Parakeet"
+    }
+    return trimmed
   }
 
   /// Consecutive same-day runs, newest first: "Today", "Yesterday", else
@@ -140,11 +182,14 @@ public enum DictationHistory {
     guard let date else { return nil }
     let delivered = (object["delivered"] as? Bool) ?? true
     let metrics = object["metrics"] as? [String: Any]
+    let trimmedModel = (object["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let model = trimmedModel?.isEmpty == false ? trimmedModel : nil
     let wav = ((object["audio"] as? [String: Any])?["debug_archive_prefix"] as? String)
       .flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0 + ".wav") }
       .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
     return Item(id: id, date: date, app: object["app"] as? String ?? "",
                 text: text, delivered: delivered,
-                recordMs: metrics?["record_ms"] as? Int, raw: raw, keptWAV: wav)
+                recordMs: metrics?["record_ms"] as? Int, raw: raw, keptWAV: wav,
+                model: model)
   }
 }

@@ -37,15 +37,21 @@ public struct HistoryWriter: Sendable {
     public var metrics: [(String, Int)]
     /// Ints or strings, in the CLI's order.
     public var audio: [(String, AudioValue)]
+    /// The transcription model the take used, as the bench labels it
+    /// (`parakeet-v3`, `cohere-transcribe-2.0-nano`, …). Omitted from the
+    /// entry when nil or blank.
+    public var model: String?
 
     public init(app: String, raw: String, processed: String, takeId: String?,
-                metrics: [(String, Int)], audio: [(String, AudioValue)] = []) {
+                metrics: [(String, Int)], audio: [(String, AudioValue)] = [],
+                model: String? = nil) {
       self.app = app
       self.raw = raw
       self.processed = processed
       self.takeId = takeId
       self.metrics = metrics
       self.audio = audio
+      self.model = model
     }
   }
 
@@ -144,6 +150,9 @@ public struct HistoryWriter: Sendable {
       "  \"processed\": \(Self.json(entry.processed))",
     ]
     if let takeId = entry.takeId, !takeId.isEmpty { lines.append("  \"take_id\": \(Self.json(takeId))") }
+    if let model = entry.model?.trimmingCharacters(in: .whitespacesAndNewlines), !model.isEmpty {
+      lines.append("  \"model\": \(Self.json(model))")
+    }
     if !entry.delivered { lines.append("  \"delivered\": false") }
     if !entry.metrics.isEmpty {
       let body = entry.metrics.map { "    \"\($0.0)\": \($0.1)" }.joined(separator: ",\n")

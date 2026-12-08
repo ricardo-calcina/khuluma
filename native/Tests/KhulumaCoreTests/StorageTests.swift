@@ -223,6 +223,99 @@ struct StorageTests {
     #expect(rec.record(take("locked")) == .init(history: .written, usage: .written))
   }
 
+  // MARK: - The transcription model
+
+  private func historyObjects(_ rec: TakeRecorder) throws -> [[String: Any]] {
+    var objects: [[String: Any]] = []
+    for url in historyFiles(rec) {
+      objects.append(try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]))
+    }
+    return objects
+  }
+
+  @Test func historyEntryCarriesTheModelJustAfterTheTakeId() throws {
+    let rec = recorder(try makeRoot())
+    for (n, model) in ["parakeet-v3", "cohere-transcribe-2.0-nano", "scribe_v2"].enumerated() {
+      var r = take("m\(n)", text: "take \(n)")
+      r.model = model
+      #expect(rec.record(r).history == .written)
+    }
+    let entries = try historyObjects(rec)
+    #expect(entries.compactMap { $0["model"] as? String } == ["parakeet-v3", "cohere-transcribe-2.0-nano", "scribe_v2"])
+    // Written right after take_id, before delivered and the metrics/audio blocks.
+    let text = try String(contentsOf: historyFiles(rec)[0], encoding: .utf8)
+    let offsets = ["\"take_id\"", "\"model\"", "\"metrics\""].compactMap { text.range(of: $0)?.lowerBound }
+    #expect(offsets.count == 3)
+    #expect(offsets == offsets.sorted())
+  }
+
+  @Test func blankOrMissingModelWritesNoModelKey() throws {
+    let cases: [String?] = [nil, "", "   ", "\n\t "]
+    for (n, model) in cases.enumerated() {
+      let rec = recorder(try makeRoot())
+      var r = take("n\(n)")
+      r.model = model
+      #expect(rec.record(r).history == .written)
+      let text = try String(contentsOf: historyFiles(rec)[0], encoding: .utf8)
+      #expect(!text.contains("\"model\""))
+      #expect(!text.contains("null"))  // never `"model": null`
+    }
+  }
+
+  @Test func recoveredAndPasteFailedTakesKeepTheirModel() throws {
+    let rec = recorder(try makeRoot())
+    var recovered = take("rec", status: "recovered", delivered: false)
+    recovered.model = "cohere-transcribe-2.0-nano"
+    var pasteFailed = take("pf", status: "paste_failed", delivered: false)
+    pasteFailed.model = "scribe_v2"
+    #expect(rec.record(recovered).history == .written)
+    #expect(rec.record(pasteFailed).history == .written)
+    let entries = try historyObjects(rec)
+    #expect(entries.compactMap { $0["model"] as? String } == ["cohere-transcribe-2.0-nano", "scribe_v2"])
+    #expect(entries.last?["delivered"] as? Bool == false)
+  }
+
+  @Test func modelRoundTripsThroughTheSpoolAndReplay() throws {
+    let root = try makeRoot()
+    let rec = recorder(root)
+    let pending = PendingRecords(directory: root.appendingPathComponent("pending"))
+    var r = take("spooled")
+    r.model = "scribe_v2"
+    let url = try pending.save(r)
+    let spooled = try #require(pending.leftovers().records.first)
+    #expect(spooled.take.record.model == "scribe_v2")
+    #expect(rec.apply(spooled.take, spooled: spooled.url, pending: pending))
+    #expect(try historyObjects(rec).first?["model"] as? String == "scribe_v2")
+    #expect(pending.leftovers().records.isEmpty)
+    #expect(FileManager.default.fileExists(atPath: url.path) == false)
+  }
+
+  /// A spool file from a build that predates `model` (build 415's bare
+  /// TakeRecord) replays into a history entry with no `model` key at all.
+  @Test func legacySpooledTakeWithoutAModelWritesNoModelKey() throws {
+    let root = try makeRoot()
+    let rec = recorder(root)
+    let dir = root.appendingPathComponent("pending")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appendingPathComponent("0000000000001-legacy.json")
+    try Data("""
+    {"take_id": "legacy", "status": "ok", "delivered": true, "raw_text": "h\u{e9}llo w\u{f6}rld",
+     "text": "H\u{e9}llo, w\u{f6}rld!", "app": "TextEdit", "record_ms": 1000, "transcribe_ms": 20,
+     "clean_ms": 0, "paste_ms": 0, "total_ms": 1200, "startup_ms": 0}
+    """.utf8).write(to: url)
+    let pending = PendingRecords(directory: dir)
+    let spooled = try #require(pending.leftovers().records.first)
+    #expect(spooled.take.record.model == nil)
+    #expect(spooled.take.record.text == "H\u{e9}llo, w\u{f6}rld!")
+    #expect(rec.apply(spooled.take, spooled: url, pending: pending))
+    let objects = try historyObjects(rec)
+    #expect(objects.count == 1)
+    #expect(objects[0]["take_id"] as? String == "legacy")
+    #expect(objects[0]["model"] == nil)
+    let text = try String(contentsOf: historyFiles(rec)[0], encoding: .utf8)
+    #expect(!text.contains("\"model\""))
+  }
+
   // MARK: - Retention and the debug archive
 
   @Test func expiredHistoryGoesToTheTrash() throws {

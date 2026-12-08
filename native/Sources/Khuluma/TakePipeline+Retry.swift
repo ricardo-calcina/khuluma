@@ -87,7 +87,7 @@ enum KeptTranscriptionFailure: Error {
 }
 
 enum TranscribeAgainOutcome {
-  case text(raw: String, processed: String)
+  case text(raw: String, processed: String, model: String?)
   case noSpeech
   case failed(String)
 }
@@ -134,7 +134,7 @@ extension TakePipeline {
     case .success(let kept):
       switch TextPipeline(settings: kept.cleanup).process(transcript: kept.transcript).formatted(kept.cleanup) {
       case .noSpeech: return .noSpeech
-      case .text(let raw, let text): return .text(raw: raw, processed: text)
+      case .text(let raw, let text): return .text(raw: raw, processed: text, model: kept.transcription.modelLabel)
       }
     }
   }

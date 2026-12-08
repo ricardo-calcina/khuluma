@@ -222,7 +222,8 @@ public struct TakeRecorder: Sendable {
           app: (r.app?.isEmpty ?? true) ? "current" : r.app!, raw: r.rawText, processed: r.text,
           takeId: r.takeId.isEmpty ? nil : r.takeId,
           metrics: metrics,
-          audio: audio)
+          audio: audio,
+          model: r.model)
         entry.delivered = !Self.keepsUndelivered(r)
         switch try writer.save(entry, protectedTakeIds: protectedTakeIds, checkDuplicate: false, log: log) {
         case .saved: return .written

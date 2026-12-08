@@ -1,3 +1,4 @@
+import AppKit
 import KhulumaCore
 import SwiftUI
 
@@ -14,15 +15,24 @@ struct HistoryView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      KhulumaSearchField(prompt: "Search dictations", text: $model.query,
-                         accessibilityLabel: "Search dictations")
+      HStack(spacing: 8) {
+        KhulumaSearchField(prompt: "Search dictations", text: $model.query,
+                           accessibilityLabel: "Search dictations")
+        if !model.availableModels.isEmpty {
+          KhulumaDropdown(model.selectedModel ?? "All models",
+                          items: [.choice("All models", "")] + model.availableModels.map { .choice($0, $0) },
+                          selected: model.selectedModel ?? "",
+                          maxWidth: 160,
+                          accessibilityLabel: "Filter by model",
+                          onSelect: { model.selectedModel = $0.isEmpty ? nil : $0 })
+        }
+      }
         .padding(.horizontal, 20)
         .padding(.top, 14)
         .padding(.bottom, 10)
       if model.filtered.isEmpty {
         Spacer()
-        Text(model.items.isEmpty ? "No dictations yet."
-                                 : "No dictations match “\(model.query)”.")
+        Text(emptyMessage)
           .font(.callout).foregroundStyle(.secondary)
         Spacer()
       } else {
@@ -53,14 +63,42 @@ struct HistoryView: View {
     .onAppear { model.reload() }
   }
 
+  /// Why the filtered list is empty: no history, or which filters excluded it.
+  /// The query is trimmed like `DictationHistory.filter`, so a whitespace-only
+  /// query counts as no search.
+  private var emptyMessage: String {
+    if model.items.isEmpty { return "No dictations yet." }
+    let trimmed = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !trimmed.isEmpty, let selected = model.selectedModel {
+      return "No \(selected) dictations match “\(trimmed)”."
+    }
+    if !trimmed.isEmpty { return "No dictations match “\(trimmed)”." }
+    if let selected = model.selectedModel { return "No dictations from \(selected)." }
+    return "No dictations yet."
+  }
+
   private func row(_ item: DictationHistory.Item) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(alignment: .center, spacing: 4) {
         Text("\(timeFormatter.string(from: item.date)) · \(item.app.isEmpty ? "-" : item.app) · \(WordCount.count(item.text)) words")
           .font(.caption).foregroundStyle(.secondary)
+          .lineLimit(1).truncationMode(.tail)
+        if let label = item.modelDisplayName {
+          Text(label)
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(width: pillWidth(label), alignment: .leading)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(Capsule().fill(Ink.track))
+            .overlay(Capsule().strokeBorder(Ink.rule, lineWidth: 0.5))
+        }
         if !item.delivered {
           Text("Not pasted")
             .font(.caption).foregroundStyle(Ember.accent)
+            .fixedSize()
         }
         Spacer(minLength: 8)
         if item.rawDiffers {
@@ -102,6 +140,15 @@ struct HistoryView: View {
     .padding(.vertical, 7)
     .contentShape(Rectangle())
     .onTapGesture { toggle(&model.expanded, item.id) }
+  }
+
+  /// Exact label width capped at 148 pt (160 pt with capsule padding), matching
+  /// `KhulumaDropdown.titleWidth`: short badges hug tightly without creating an
+  /// empty gap before "Not pasted", while long custom folder names truncate.
+  private func pillWidth(_ label: String) -> CGFloat {
+    let font = NSFont.systemFont(ofSize: 10, weight: .medium)
+    let measured = (label as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 1
+    return min(measured, 148)
   }
 
   private func toggle(_ set: inout Set<String>, _ id: String) {

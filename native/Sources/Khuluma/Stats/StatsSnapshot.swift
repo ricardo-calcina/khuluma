@@ -136,17 +136,24 @@ enum StatsSnapshot {
       longRule.page = .text
       save("settings-text-long-rule", view: AnyView(SettingsView(model: longRule)), width: 560, height: 634)
 
-      // History: today/yesterday/older, a long entry and a not-pasted one.
+      // History: today/yesterday/older, a long entry, a not-pasted one and
+      // mixed models (including a legacy take with no model recorded).
       let hour: TimeInterval = 3600, now = Date()
       func entry(_ name: String, _ ago: TimeInterval, _ text: String,
-                 app: String = "Notes", delivered: Bool = true) -> DictationHistory.Item {
-        .init(id: name, date: now - ago, app: app, text: text, delivered: delivered, recordMs: 4200)
+                 app: String = "Notes", delivered: Bool = true,
+                 raw: String = "", model: String? = nil) -> DictationHistory.Item {
+        .init(id: name, date: now - ago, app: app, text: text, delivered: delivered, recordMs: 4200,
+              raw: raw, model: model)
       }
       let entries = [
-        entry("a", 2 * hour, "Book the table for Thursday and remind Tom to bring the slides."),
-        entry("b", 5 * hour, "A short note that failed to paste.", delivered: false),
-        entry("c", 26 * hour, String(repeating: "A longer dictation goes on for a while. ", count: 12), app: "Messages"),
-        entry("d", 75 * hour, "Filed under an older day.", app: "Safari"),
+        entry("a", 2 * hour, "Book the table for Thursday and remind Tom to bring the slides.",
+              raw: "uh book the table for Thursday and remind Tom to bring the slides",
+              model: "cohere-transcribe-2.0-nano"),
+        entry("b", 5 * hour, "A short note that failed to paste.", delivered: false,
+              model: "parakeet-tdt-0.6b-v3-coreml"),
+        entry("c", 26 * hour, String(repeating: "A longer dictation goes on for a while. ", count: 12), app: "Messages",
+              model: "scribe_v2"),
+        entry("d", 75 * hour, "Filed under an older day.", app: "Safari", model: nil),
       ]
       let history = HistoryModel()
       history.loadItems = { _ in entries }
@@ -161,6 +168,11 @@ enum StatsSnapshot {
       search.adopt(entries)
       search.query = "table"
       save("history-search", view: AnyView(HistoryView(model: search)), width: 560, height: 634)
+      let modelFilter = HistoryModel()
+      modelFilter.loadItems = { _ in entries }
+      modelFilter.adopt(entries)
+      modelFilter.selectedModel = "Cohere 2.0 Nano"
+      save("history-model-filter", view: AnyView(HistoryView(model: modelFilter)), width: 560, height: 634)
       // A chosen microphone that isn't connected: still chosen, with a note.
       let missingMicrophone = try UISettingsFixture().model()
       missingMicrophone.page = .recording
