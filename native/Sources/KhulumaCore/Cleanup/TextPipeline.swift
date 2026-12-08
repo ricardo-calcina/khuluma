@@ -55,10 +55,22 @@ public enum CleanupOutcome: Equatable, Sendable {
   /// Nothing left after artefact/filler cleanup ("No speech detected").
   case noSpeech
 
-  /// Applies spoken formatting to the delivered text when it's on; `raw` is untouched.
+  /// Applies `new line` / `new paragraph` first when spoken formatting is on,
+  /// then spoken time formatting whenever cleanup or spoken formatting is on;
+  /// `raw` is untouched. Breaks come first so a break placed before a spoken
+  /// time is not rebuilt into more text ("eight am new line starts" stays one
+  /// line).
   public func formatted(_ settings: CleanupSettings) -> CleanupOutcome {
-    guard settings.spokenFormattingEnabled, case .text(let raw, let text) = self else { return self }
-    return .text(raw: raw, text: SpokenFormatting.apply(text))
+    guard case .text(let raw, let text) = self else { return self }
+    var out = text
+    if settings.spokenFormattingEnabled {
+      out = SpokenFormatting.apply(out)
+    }
+    if settings.fillersEnabled || settings.spokenFormattingEnabled {
+      out = SpokenTimeFormatting.apply(out)
+    }
+    guard out != text else { return self }
+    return .text(raw: raw, text: out)
   }
 }
 
