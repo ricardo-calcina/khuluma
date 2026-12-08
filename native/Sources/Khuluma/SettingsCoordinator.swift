@@ -68,8 +68,7 @@ final class SettingsCoordinator {
         guard let self else { return }
         self.apply(resolved.config, resolved.settings)
         if feedback {
-          self.model.finished()
-          self.model.message = "Settings reloaded"
+          self.model.finished(confirmation: "Settings reloaded")
         }
       }
     }

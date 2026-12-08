@@ -1,0 +1,33 @@
+{
+  "screen": "Settings",
+  "artifact": "https://claude.ai/artifact/8zKqmotyavMjTrGqFjmRY8",
+  "slug": "40b0fa04-7c09-4390-8429-19657fd36b2d",
+  "chosen": null,
+  "rounds": [
+    {
+      "round": 1,
+      "date": "2026-12-08",
+      "note": "Three bets on what leads a Settings page across all eight tabs: inset groups, visible choices, a form column. Each answers saves without the permanent footer.",
+      "variants": [
+        {
+          "file": "r1-inset-groups.html",
+          "name": "Inset groups",
+          "note": "System Settings wells under clear headings, full-width long pickers, indented dependent rows, a fading Saved chip beside the page title.",
+          "width": 660
+        },
+        {
+          "file": "r1-visible-choices.html",
+          "name": "Visible choices",
+          "note": "Titled boxes, segmented controls for short choices, radio cards for the dictation model, dependent rows disclosed, a toast for saves.",
+          "width": 660
+        },
+        {
+          "file": "r1-form-column.html",
+          "name": "Form column",
+          "note": "Classic Mac preferences form: section rail, checkboxes and labelled pop-ups on one left edge, save status at the sidebar foot.",
+          "width": 660
+        }
+      ]
+    }
+  ]
+}

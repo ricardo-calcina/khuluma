@@ -59,4 +59,35 @@ struct TranscriptMergeAnchoredTests {
   @Test func aBlankTailKeepsFull() {
     #expect(merge("the plan", "  \n ") == "the plan")
   }
+
+  // MARK: Echoes of the anchor's last word
+
+  @Test func anEchoedLastWordIsNotAppended() {
+    let full = "I know where it came from."
+    #expect(merge(full, "where it came from from.") == full)
+  }
+
+  @Test func repeatedEchoesOfTheLastWordAreNotAppended() {
+    let full = "I know where it came from."
+    #expect(merge(full, "where it came from from from.") == full)
+  }
+
+  @Test func anEchoedLastWordWithNewSpeechIsAppended() {
+    let full = "I know where it came from."
+    // The guarded echo must not block real rescued speech after it.
+    #expect(merge(full, "where it came from from yesterday")
+      == "I know where it came from. from yesterday")
+  }
+
+  @Test func newSpeechAfterTheAnchorIsAppended() {
+    let full = "I know where it came from."
+    let merged = merge(full, "where it came from yesterday")
+    #expect(merged == "I know where it came from. yesterday")
+  }
+
+  @Test func anEchoIsBlockedOnlyWhenNothingButTheEchoFollows() {
+    // Genuine rescued speech that happens to repeat a different word extends.
+    #expect(merge("we went to the beach", "to the beach beach ball games")
+      == "we went to the beach beach ball games")
+  }
 }

@@ -57,6 +57,7 @@ struct SettingsView: View {
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { footer }
     }
+    .animation(.easeInOut(duration: 0.2), value: showsFooter)
     .toggleStyle(.switch)
     .tint(Ember.accent)
     .background(Surface.canvas)
@@ -368,7 +369,8 @@ struct SettingsView: View {
           Divider()
           Text("Choose File…").tag("choose")
         }
-        .labelsHidden().fixedSize()
+        .labelsHidden()
+        .frame(maxWidth: 200, alignment: .trailing)
         .disabled(!model.editable || !(model.config?.soundsEnabled ?? true))
         Button { preview(item.event, choice: choice) } label: {
           Image(systemName: "play.fill")
@@ -410,8 +412,7 @@ struct SettingsView: View {
       let imported = try SoundLibrary(directory: model.soundsDirectory).importFile(url)
       model.saveSound(event: event, path: imported.path, enabled: true)
     } catch {
-      model.message = error.localizedDescription
-      model.failed = true
+      model.showError(error.localizedDescription)
     }
   }
 
@@ -529,15 +530,17 @@ struct SettingsView: View {
 
   @ViewBuilder private var transcription: some View {
     SettingsGroup("Model") {
-      // Shown before Scribe is chosen too: choosing it saves at once.
+      // Shown before Scribe is chosen too: choosing it saves at once. The note
+      // sits under the row, so the pop-up's label never squeezes it.
       SettingsRow("Dictation model",
-                  note: "Scribe uploads new and recovered dictation to ElevenLabs and uses your credits.") {
+                  footnote: "Scribe uploads new and recovered dictation to ElevenLabs and uses your credits.") {
         Picker("Dictation model", selection: Binding(get: { model.provider }, set: { model.save("transcription.provider", $0) })) {
           Text(localModelTitle).tag("parakeet")
-          Text("Cohere Transcribe 2.0 Nano · On this Mac").tag("cohere")
-          Text("ElevenLabs Scribe v2").tag("elevenlabs")
+          Text("Cohere 2.0 Nano · Local").tag("cohere")
+          Text("ElevenLabs Scribe v2 · Cloud").tag("elevenlabs")
         }
-        .labelsHidden().fixedSize()
+        .labelsHidden()
+        .frame(maxWidth: 210, alignment: .trailing)
         .disabled(!model.editable)
       }
       if model.provider == "elevenlabs", model.config?.transcription.keyAvailable != true {
@@ -560,7 +563,8 @@ struct SettingsView: View {
                                                 set: { model.save("transcription.language", $0) })) {
             ForEach(showsCohereLanguage ? cohereLanguageCodes : languageCodes, id: \.self) { Text(languageTitle($0)).tag($0) }
           }
-          .labelsHidden().fixedSize()
+          .labelsHidden()
+          .frame(maxWidth: 200, alignment: .trailing)
           .disabled(!model.editable)
           .help(showsCohereLanguage
                 ? "Auto-detect, or one of the 14 languages Cohere Transcribe 2.0 Nano recognises."
@@ -604,8 +608,9 @@ struct SettingsView: View {
                   footnote: "Used for Scribe dictation and Finder's Transcribe with Cloud. Saved keys go in Keychain.",
                   last: true) {
         HStack(spacing: 8) {
+          // Flexible, so Save and Remove always fit beside it.
           SecureField("API key", text: $model.keyDraft)
-            .labelsHidden().frame(width: 110)
+            .labelsHidden().frame(minWidth: 80, maxWidth: 110)
             .accessibilityLabel("ElevenLabs API key")
             .onSubmit { model.saveKey() }
           Button("Save") { model.saveKey() }
@@ -691,7 +696,8 @@ struct SettingsView: View {
           Text("Single words").tag(RepetitionChoice.Words.words)
           Text("Words and short phrases").tag(RepetitionChoice.Words.phrases)
         }
-        .labelsHidden().fixedSize()
+        .labelsHidden()
+        .frame(maxWidth: 200, alignment: .trailing)
         .disabled(!model.editable || model.config?.cleanup.clean != "1")
       }
       SettingsRow("Spoken formatting",
@@ -774,16 +780,21 @@ struct SettingsView: View {
   }
 
   /// Recording, save and error feedback: a footer outside the scroll, so it
-  /// stays visible in short windows, shown only when there is something to say.
+  /// stays visible in short windows, shown only when there is something to
+  /// say. A confirmation clears itself, so the footer fades in and out rather
+  /// than snapping the page's height.
   @ViewBuilder private var footer: some View {
-    if model.recording || model.message != nil || model.saving {
+    if showsFooter {
       VStack(alignment: .leading, spacing: 0) {
         Rule()
         status.padding(.horizontal, 20).padding(.vertical, 10)
       }
       .background(Surface.canvas)
+      .transition(.opacity)
     }
   }
+
+  private var showsFooter: Bool { model.recording || model.message != nil || model.saving }
 
   private var status: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -826,7 +837,7 @@ struct SettingsView: View {
   private var localModelTitle: String {
     let stored = model.config?.transcription.modelVersion
     let version = (stored == "v2" || stored == "v3") ? stored! : "v3"
-    return "Parakeet \(version) · On this Mac"
+    return "Parakeet \(version) · Local"
   }
 
   /// Auto-detect, common Scribe languages, and any other code set in config.
@@ -955,7 +966,9 @@ private struct SettingsRow<Control: View>: View {
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 8) {
             icon?.resizable().aspectRatio(contentMode: .fit).frame(width: 16, height: 16)
-            Text(title).fixedSize()
+            // Long titles wrap: a fixed width would push the row past the
+            // page, squashing the sidebar's icons.
+            Text(title).fixedSize(horizontal: false, vertical: true)
           }
           if let note {
             Text(note).font(.caption).foregroundStyle(.secondary)

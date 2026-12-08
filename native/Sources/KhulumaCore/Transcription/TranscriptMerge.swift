@@ -9,8 +9,12 @@ public enum TranscriptMerge {
   /// transcript: anchored on the longest shared run of ≥3 keys inside the
   /// last 80 tokens of `full`, and applied only when the tail then has more
   /// keyed tokens after that run than the full transcript does. Anything
-  /// else — no anchor, a diverging or shorter tail — returns `full`
-  /// byte-for-byte unchanged.
+  /// else — no anchor, a diverging or shorter tail, or a tail that only
+  /// echoes the anchor's last word — returns `full` byte-for-byte unchanged.
+  /// The tail pass of a long take can hallucinate the last word it was given.
+  /// With nothing else after the anchor, that is an echo, not rescued speech:
+  /// appending it would leave a duplicate that punctuation hides from
+  /// `repeatedWord`.
   public static func mergeTailAnchored(full: String, tail: String) -> String {
     func tokens(_ text: String) -> [String] {
       text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
@@ -55,9 +59,16 @@ public enum TranscriptMerge {
 
     let fullRest = Array(fullTokens[(f[anchor.fEnd - 1].0 + 1)...])
     let tailRest = Array(tailTokens[(t[anchor.tEnd - 1].0 + 1)...])
-    guard tailRest.filter({ !key($0).isEmpty }).count > fullRest.filter({ !key($0).isEmpty }).count else {
+    let fullRestKeys = fullRest.map(key).filter { !$0.isEmpty }
+    let tailRestKeys = tailRest.map(key).filter { !$0.isEmpty }
+    // A tail whose only extra words echo the anchor's last key ("…came from."
+    // + "from.") hallucinated the repeat; `repeatedWord` can't collapse a
+    // duplicate that punctuation splits, so keep `full` untouched.
+    let anchorKey = f[anchor.fEnd - 1].1
+    if fullRestKeys.isEmpty, !tailRestKeys.isEmpty, tailRestKeys.allSatisfy({ $0 == anchorKey }) {
       return full
     }
+    guard tailRestKeys.count > fullRestKeys.count else { return full }
     return (fullTokens[...f[anchor.fEnd - 1].0] + tailRest).joined(separator: " ")
   }
 }

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khuluma · Settings designs</title>
+<meta name="claude:search" content="Three design directions for the Settings window of Khuluma, a macOS menu-bar dictation app, shown side by side as live mockups. Each regroups the same eight pages (General, Recording, Sounds, Transcription, Text, Cloud, Advanced, Labs) and answers saves without a permanent footer. A design comparison board with light and dark appearance.">
+<style>
+/* VOICE   a design review board: quiet, so the three windows do the talking
+   IDEA    a contact sheet of the real Settings window, one frame per direction
+   PICTURE the three live mockups at their real width
+   COLOUR  Khuluma's white canvas and warm rule, flame only for the pick
+   TYPE    the system face, as the app uses
+   LAYOUT  short head with the pick, then the round's frames side by side, stacked when narrow */
+:root{color-scheme:light dark;--bg:light-dark(#F4F2EF,#1C1C1C);--card:light-dark(#FFFFFF,#2A2A2A);--ink:light-dark(rgba(0,0,0,.86),rgba(255,255,255,.88));--ink2:light-dark(rgba(0,0,0,.56),rgba(255,255,255,.58));--rule:light-dark(#E5E2E0,rgba(255,255,255,.1));--acc:light-dark(#B8401A,#EA5F2A);--sel:light-dark(rgba(227,88,30,.14),rgba(234,95,42,.22))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);overflow-x:clip}
+body{color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:2240px;margin:0 auto;padding:28px max(16px,3vw) 48px}
+h1{font:600 32px/1.1 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+.lede{max-width:72ch;margin:0 0 6px;color:var(--ink2);text-wrap:pretty}
+.lede b{color:var(--ink);font-weight:600}
+h2{font-size:17px;font-weight:600;margin:30px 0 4px}
+.round{color:var(--ink2);margin:0 0 14px;max-width:80ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,720px),1fr));gap:20px}
+.v{background:var(--card);border-radius:14px;box-shadow:0 0 0 1px var(--rule);padding:16px 10px 10px;display:flex;flex-direction:column}
+.v.pick{box-shadow:0 0 0 1.5px var(--acc)}
+.vh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:0 10px}
+.vh h3{margin:0;font-size:16px;font-weight:600}
+.tag{font-size:12px;font-weight:600;color:var(--acc);background:var(--sel);padding:1px 8px;border-radius:99px}
+.vh a{margin-left:auto;color:var(--acc);font-size:13px;text-underline-offset:3px}
+.vn{margin:4px 10px 10px;color:var(--ink2);font-size:14px;text-wrap:pretty}
+.frame{overflow-x:auto;border-radius:10px}
+iframe{display:block;width:700px;height:712px;border:0;margin:0 auto;border-radius:10px}
+ul{margin:6px 0 0;padding-left:20px;color:var(--ink2);max-width:80ch}
+li{margin:2px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Khuluma Settings, three directions</h1>
+<p class="lede">The same eight pages, real labels and states, regrouped so each page scans in one pass, long model and microphone names never meet their titles at 560–660 points, and a save answers quietly instead of a permanent footer. Each frame is live: switch pages, flip Light and Dark, try 560 wide, and tick <b>Next save fails</b> to see the error stay put.</p>
+<p class="lede"><b>Pick: Inset groups.</b> It is the most familiar Mac pattern, keeps every control where it is today, fixes the collisions with full-width pickers, and its save chip lives in the page title where nothing else needs the space.</p>
+
+<h2>Round 1</h2>
+<p class="round">8 December 2026. First pass: three bets on what should lead a Settings page, each with its own save answer.</p>
+<div class="grid">
+  <article class="v pick">
+    <div class="vh"><h3>Inset groups</h3><span class="tag">Pick</span><a href="r1-inset-groups.html" target="_blank" rel="noopener">Open full size</a></div>
+    <p class="vn">System Settings wells under clear section headings; long pickers take the full row; dependent rows indent under their switch; a small Saved chip beside the page title fades after two seconds.</p>
+    <div class="frame"><iframe src="r1-inset-groups.html" title="Inset groups mockup" loading="lazy"></iframe></div>
+  </article>
+  <article class="v">
+    <div class="vh"><h3>Visible choices</h3><a href="r1-visible-choices.html" target="_blank" rel="noopener">Open full size</a></div>
+    <p class="vn">Titled boxes; short choices become segmented controls and the dictation model is three radio cards with Scribe’s upload notice on its card; dependent settings appear only when they apply; saves answer with a toast at the foot of the page.</p>
+    <div class="frame"><iframe src="r1-visible-choices.html" title="Visible choices mockup" loading="lazy"></iframe></div>
+  </article>
+  <article class="v">
+    <div class="vh"><h3>Form column</h3><a href="r1-form-column.html" target="_blank" rel="noopener">Open full size</a></div>
+    <p class="vn">A classic Mac preferences form: section names in a left rail, checkboxes and labelled pop-ups down one left edge, so nothing competes for the right side; save status sits at the foot of the sidebar.</p>
+    <div class="frame"><iframe src="r1-form-column.html" title="Form column mockup" loading="lazy"></iframe></div>
+  </article>
+</div>
+<h2>What every direction keeps</h2>
+<ul>
+  <li>The sidebar of ring marks and its flame selection, the window tabs, and the app’s own wording for every row.</li>
+  <li>Recording splits into Shortcuts, Microphone, While recording and a new On-screen indicator group; Transcription into Model, Language and Live dictation.</li>
+  <li>Saves are still immediate. Success fades on its own; a failed save stays, says so in words and offers Try again.</li>
+</ul>
+</div>
+</body>
+</html>

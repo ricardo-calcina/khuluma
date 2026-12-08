@@ -31,6 +31,7 @@ enum StatsSnapshot {
       let local = try UISettingsFixture().model()
       let cloud = try UISettingsFixture(provider: "elevenlabs", keyAvailable: true).model()
       let missingKey = try UISettingsFixture(provider: "elevenlabs").model()
+      let cohere = try UISettingsFixture(provider: "cohere").model()
       var labelsOffFixture = UISettingsFixture(provider: "elevenlabs", keyAvailable: true)
       try labelsOffFixture.save("transcription.scribe_tag_audio_events", value: "false")
       let labelsOff = try labelsOffFixture.model()
@@ -87,7 +88,8 @@ enum StatsSnapshot {
         model.page = page
         save("settings-\(page.rawValue)", view: AnyView(SettingsView(model: model)), width: 560, height: 634)
       }
-      for (name, model) in [("transcription-cloud", cloud), ("transcription-cloud-labels-off", labelsOff),
+      for (name, model) in [("transcription-cohere", cohere), ("transcription-cloud", cloud),
+                            ("transcription-cloud-labels-off", labelsOff),
                             ("transcription-key-missing", missingKey)] {
         model.page = .transcription
         save("settings-\(name)", view: AnyView(SettingsView(model: model)), width: 560, height: 634)
@@ -105,6 +107,15 @@ enum StatsSnapshot {
       sounds.refreshConfiguredSounds()
       sounds.page = .sounds
       save("settings-sounds", view: AnyView(SettingsView(model: sounds)), width: 560, height: 634)
+      // A long file name is clipped inside the pop-up, never widening the row.
+      let longSound = "Recording start - bright bell with a long tail (final mix).wav"
+      try? Data([1]).write(to: soundsDir.appendingPathComponent(longSound))
+      var longNameSounds = AppSettings.Sounds()
+      longNameSounds.events["start"] = .init(enabled: true,
+                                            path: soundsDir.appendingPathComponent(longSound).path)
+      sounds.soundsProvider = { longNameSounds }
+      sounds.refreshConfiguredSounds()
+      save("settings-sounds-long-name", view: AnyView(SettingsView(model: sounds)), width: 560, height: 634)
       // Text with two app rules and the clipboard restore switch on.
       var textFixture = UISettingsFixture()
       textFixture.set("inline", key: "restore_clipboard", value: true)
@@ -115,6 +126,15 @@ enum StatsSnapshot {
       let textRules = try textFixture.model()
       textRules.page = .text
       save("settings-text-rules", view: AnyView(SettingsView(model: textRules)), width: 560, height: 634)
+      // A long app name wraps its title rather than squeezing the sidebar.
+      var longRuleFixture = UISettingsFixture()
+      longRuleFixture.set("inline", key: "app_rules", value: [
+        ["bundle_id": "com.example.long", "name": "A Very Long Application Name That Has To Wrap",
+         "autosend": true],
+      ])
+      let longRule = try longRuleFixture.model()
+      longRule.page = .text
+      save("settings-text-long-rule", view: AnyView(SettingsView(model: longRule)), width: 560, height: 634)
 
       // History: today/yesterday/older, a long entry and a not-pasted one.
       let hour: TimeInterval = 3600, now = Date()
@@ -149,7 +169,7 @@ enum StatsSnapshot {
       // The shortest window, with feedback showing in the footer.
       let short = try UISettingsFixture().model()
       short.page = .recording
-      short.message = "Preview setting saved in memory."
+      short.showConfirmation("Preview setting saved in memory.")
       save("settings-recording-short", view: AnyView(SettingsView(model: short)), width: 560, height: 420)
       save("vocabulary", view: AnyView(VocabularyView(model: VocabularyModel(settings: local), settings: local)),
            width: 560, height: 634)
@@ -348,8 +368,8 @@ private struct UISettingsFixture {
     model.adopt(try config())
     model.selectMicrophone(nil)
     model.adoptAudioInputs(PreviewInputs.connected)
-    model.onOpenLog = { [weak model] in model?.message = "Preview: diagnostic logs are disabled." }
-    model.onOpenConfig = { [weak model] in model?.message = "Preview settings are kept in memory." }
+    model.onOpenLog = { [weak model] in model?.showConfirmation("Preview: diagnostic logs are disabled.") }
+    model.onOpenConfig = { [weak model] in model?.showConfirmation("Preview settings are kept in memory.") }
     installPreviewVocabulary(model)
     return model
   }
@@ -413,10 +433,10 @@ final class UIPreviewController: NSObject, NSApplicationDelegate {
     // Sample inputs only: the preview never reads CoreAudio or records.
     settings.adoptAudioInputs(PreviewInputs.connected)
     settings.onSave = { [weak self] key, value in self?.save(key, value: value) }
-    settings.onReload = { [weak self] in self?.settings.message = "Preview settings reloaded from memory." }
-    settings.onOpenLog = { [weak self] in self?.settings.message = "Preview: diagnostic logs are disabled." }
-    settings.onOpenConfig = { [weak self] in self?.settings.message = "Preview settings are kept in memory." }
-    settings.onToggleLogin = { [weak self] in self?.settings.message = "Preview: Start at Login stays off." }
+    settings.onReload = { [weak self] in self?.settings.showConfirmation("Preview settings reloaded from memory.") }
+    settings.onOpenLog = { [weak self] in self?.settings.showConfirmation("Preview: diagnostic logs are disabled.") }
+    settings.onOpenConfig = { [weak self] in self?.settings.showConfirmation("Preview settings are kept in memory.") }
+    settings.onToggleLogin = { [weak self] in self?.settings.showConfirmation("Preview: Start at Login stays off.") }
     installPreviewVocabulary(settings)
     menu.onShowStats = { [weak self] in self?.showWindow(settings: false) }
     menu.onShowSettings = { [weak self] in self?.showWindow(settings: true) }
@@ -462,8 +482,7 @@ final class UIPreviewController: NSObject, NSApplicationDelegate {
     do {
       try fixture.save(key, value: value)
       settings.adopt(try fixture.config())
-      settings.finished()
-      settings.message = "Preview setting saved in memory."
+      settings.finished(confirmation: "Preview setting saved in memory.")
     } catch { settings.finished(error: error.localizedDescription) }
   }
 }

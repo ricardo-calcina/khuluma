@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khuluma Settings, inset groups</title>
+<meta name="claude:search" content="A mockup of the Khuluma macOS Settings window with each page grouped into rounded inset wells under clear section headings, like System Settings. Switch pages in the sidebar, change controls and see a quiet Saved chip beside the page title. Light and dark appearance.">
+<style>
+/* VOICE   work: a native macOS Settings window, quiet and exact
+   IDEA    Khuluma's own Settings tab, regrouped so each page scans in one pass
+   PICTURE the window itself at its real width, every page live
+   COLOUR  white canvas (charcoal at night), warm neutral track and rule, flame for selection and state only
+   TYPE    the system face (SF Pro, rounded for the page title), 13pt body as macOS draws it
+   LAYOUT  150pt sidebar of ring marks, scrolling page on the right; harness strip above the window */
+:root{color-scheme:light;--desk:#E4E1DD;--canvas:#FFFFFF;--track:#EFEDEB;--rule:#E5E2E0;--well:#F7F6F4;--ink:rgba(0,0,0,.86);--ink2:rgba(0,0,0,.55);--ink3:rgba(0,0,0,.32);--hover:rgba(0,0,0,.05);--flame:#E3581E;--acc-t:#B8401A;--sel-t:#A8370F;--sel:rgba(227,88,30,.14);--ctl:#FFFFFF;--ctl-edge:rgba(0,0,0,.16);--ctl-sh:0 .5px 1.5px rgba(0,0,0,.14);--knob:#FFFFFF;--toast:#FFFFFF;--shadow:0 20px 50px rgba(40,30,20,.22),0 0 0 .5px rgba(0,0,0,.2)}
+:root[data-mode=dark]{color-scheme:dark;--desk:#151515;--canvas:#2C2C2C;--track:rgba(255,255,255,.07);--rule:rgba(255,255,255,.10);--well:rgba(255,255,255,.045);--ink:rgba(255,255,255,.88);--ink2:rgba(255,255,255,.58);--ink3:rgba(255,255,255,.32);--hover:rgba(255,255,255,.06);--flame:#EA5F2A;--acc-t:#F59656;--sel-t:#FFB48E;--sel:rgba(234,95,42,.22);--ctl:rgba(255,255,255,.13);--ctl-edge:rgba(255,255,255,.10);--ctl-sh:0 .5px 1px rgba(0,0,0,.4);--knob:#EDEDED;--toast:#3A3A3A;--shadow:0 20px 50px rgba(0,0,0,.6),0 0 0 .5px rgba(255,255,255,.14)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--desk);overflow-x:clip}
+body{font:13px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;font-synthesis:none}
+::selection{background:var(--sel)}
+button,select,input{font:inherit;color:inherit}
+.stage{overflow-x:auto;padding:12px 20px 24px}
+.harness{width:var(--w);margin:0 auto 10px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:12px;color:var(--ink2)}
+.harness .grp{display:flex;align-items:center;gap:6px}
+.hseg{display:inline-flex;padding:2px;border-radius:99px;background:var(--track);border:.5px solid var(--rule)}
+.hseg button{border:0;background:none;padding:2px 10px;border-radius:99px;cursor:pointer;color:var(--ink2);font-size:12px}
+.hseg button[aria-pressed=true]{background:var(--sel);color:var(--sel-t);font-weight:600}
+.harness label{display:flex;gap:5px;align-items:center;cursor:pointer}
+.harness input{accent-color:var(--flame)}
+.win{width:var(--w);height:640px;margin:0 auto;border-radius:12px;overflow:hidden;background:var(--canvas);box-shadow:var(--shadow);display:flex;flex-direction:column}
+.tb{height:40px;flex:none;display:grid;grid-template-columns:76px 1fr 76px;align-items:center;border-bottom:1px solid var(--rule)}
+.lights{display:flex;gap:8px;padding-left:14px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#FF5F57;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.15)}
+.lights i:nth-child(2){background:#FEBC2E}.lights i:nth-child(3){background:#28C840}
+.tabs{justify-self:center;display:flex;padding:2px;border-radius:99px;background:var(--track);border:.5px solid var(--rule);height:26px}
+.tabs span{display:grid;place-items:center;width:86px;border-radius:99px;color:var(--ink2)}
+.tabs span.on{background:var(--sel);color:var(--sel-t);font-weight:600}
+.body{flex:1;display:flex;min-height:0}
+.side{width:165px;flex:none;padding:16px 10px 12px;display:flex;flex-direction:column;gap:2px}
+.vr{width:1px;background:var(--rule);flex:none}
+.sb{display:flex;align-items:center;gap:9px;border:0;background:none;padding:6px 8px;border-radius:7px;cursor:pointer;text-align:left;color:var(--ink);outline:0}
+.sb:hover{background:var(--track)}
+.sb.sel{background:var(--sel);color:var(--sel-t);font-weight:600}
+.sb:focus-visible{box-shadow:inset 0 0 0 2px var(--flame)}
+.ring{width:20px;height:20px;flex:none;color:var(--ink);opacity:.72}
+.sb.sel .ring{color:var(--flame);opacity:1}
+.sbfoot{margin-top:auto;min-height:34px}
+.main{flex:1;display:flex;flex-direction:column;min-height:0;position:relative}
+.scroll{flex:1;overflow-y:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--ink3) transparent}
+h1{font:600 20px/1.2 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;margin:0;letter-spacing:-.01em}
+#head{transition:box-shadow .15s}
+#head.scrolled{box-shadow:0 1px 0 var(--rule)}
+.n{font-size:11px;line-height:1.36;color:var(--ink2);text-wrap:pretty}
+.intro{color:var(--ink2);margin:0 0 4px;font-size:12px}
+/* Controls, drawn as AppKit draws them */
+.sw{width:32px;height:18px;border-radius:99px;border:0;padding:0;background:var(--track);box-shadow:inset 0 0 0 .5px var(--ctl-edge);position:relative;cursor:pointer;flex:none}
+.sw i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--knob);box-shadow:0 .5px 1.5px rgba(0,0,0,.35);transition:transform .16s cubic-bezier(.16,1,.3,1)}
+.sw[aria-checked=true]{background:var(--flame);box-shadow:none}
+.sw[aria-checked=true] i{transform:translateX(14px)}
+.sw:disabled,.pop select:disabled,.btn:disabled,.rec:disabled{opacity:.45;cursor:default}
+.sw:focus-visible,.btn:focus-visible,.rec:focus-visible,.pop select:focus-visible,.seg:focus-within,.key:focus-visible,.cb input:focus-visible+b{outline:3px solid color-mix(in oklab,var(--flame) 45%,transparent);outline-offset:1px}
+.pop{position:relative;display:inline-flex;max-width:100%}
+.pop select{appearance:none;-webkit-appearance:none;height:22px;padding:0 24px 0 9px;border-radius:6px;border:0;background:var(--ctl);box-shadow:var(--ctl-sh),inset 0 0 0 .5px var(--ctl-edge);cursor:pointer;max-width:100%;text-overflow:ellipsis;outline:0}
+.pop::after{content:"";position:absolute;right:8px;top:5px;width:8px;height:12px;pointer-events:none;background:var(--ink2);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 12'%3E%3Cpath d='M1 4.5 4 1.5l3 3M1 7.5l3 3 3-3' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
+.btn,.rec{height:22px;padding:0 11px;border-radius:6px;border:0;background:var(--ctl);box-shadow:var(--ctl-sh),inset 0 0 0 .5px var(--ctl-edge);cursor:pointer;white-space:nowrap;outline:0}
+.btn:active,.rec:active{filter:brightness(.94)}
+.rec{min-width:124px;font-variant-numeric:tabular-nums}
+.rec.empty{color:var(--ink2)}
+.rec.on{box-shadow:inset 0 0 0 1.5px var(--flame);color:var(--acc-t)}
+.hstack{display:inline-flex;gap:8px;align-items:center}
+.icon{border:0;background:none;padding:2px;cursor:pointer;color:var(--ink2);display:grid;place-items:center;border-radius:5px}
+.icon:hover{background:var(--hover);color:var(--ink)}
+.icon.play{color:var(--flame)}
+.icon:disabled{opacity:.35;cursor:default;background:none}
+.key{height:22px;flex:1 1 76px;width:110px;max-width:110px;min-width:72px;padding:0 8px;border-radius:6px;border:0;background:var(--canvas);box-shadow:inset 0 0 0 1px var(--ctl-edge);outline:0}
+.app{width:18px;height:18px;flex:none}
+.spin{width:11px;height:11px;border-radius:50%;border:1.5px solid var(--ink3);border-top-color:var(--ink);display:inline-block;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+.st{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.st svg{flex:none}
+.link{border:0;background:none;padding:0;color:var(--acc-t);cursor:pointer;font-weight:600;font-size:inherit}
+.link:hover{text-decoration:underline;text-underline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:2s!important}}
+/* r1 · Inset groups: System Settings wells, headings above each well, save chip in the title bar of the page */
+#head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 24px 8px;min-height:52px;flex:none}
+.scroll{padding:0 14px 24px 24px}
+section{margin-top:20px}
+section:first-child{margin-top:6px}
+.intro{margin:4px 2px 0}
+h2{font-size:13px;font-weight:600;margin:0 0 7px 2px}
+.well{background:var(--well);border-radius:10px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 16px;padding:9px 12px;position:relative;min-height:40px}
+.row+.row::before{content:"";position:absolute;top:0;left:12px;right:12px;height:1px;background:var(--rule)}
+.row.wide{grid-template-columns:minmax(0,1fr)}
+.row.wide .ct,.row.wide .pop,.row.wide select{width:100%}
+.row.child .tx{padding-left:13px;border-left:1px solid var(--rule)}
+.row.dis .t{color:var(--ink2)}
+.t{display:flex;align-items:center;gap:8px}
+.tx .n{margin-top:2px}
+.row.warn .t{font-weight:600}
+.row.warn svg{color:var(--acc-t)}
+.row.dup .tx .n{margin:0}
+.row.wide.dup .ct{order:-1}
+.foot{grid-column:1/-1}
+.row.vocab{grid-template-columns:auto minmax(0,1fr) auto}
+.vr2{width:22px;height:22px;color:var(--ink);opacity:.8}
+.row.add{grid-template-columns:minmax(0,1fr) auto}
+.chip{opacity:0;transform:translateY(-3px);transition:opacity .2s,transform .2s cubic-bezier(.16,1,.3,1);display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:99px;background:var(--track);color:var(--ink2);font-size:12px;white-space:nowrap;pointer-events:none}
+.chip.show{opacity:1;transform:none;pointer-events:auto}
+.chip.error{background:color-mix(in oklab,var(--flame) 13%,var(--canvas));color:var(--ink);padding-right:4px}
+.chip.error>svg{color:var(--acc-t)}
+.chip .icon{padding:3px}
+
+</style>
+</head>
+<body>
+<div class="stage">
+<div class="harness" aria-label="Mockup controls">
+<span class="grp">Appearance <span class="hseg"><button data-mode-btn="light">Light</button><button data-mode-btn="dark">Dark</button></span></span>
+<span class="grp">Window width <span class="hseg"><button data-w="660">660</button><button data-w="560">560</button></span></span>
+<label><input type="checkbox" id="fail"> Next save fails</label>
+</div>
+<div class="win">
+<div class="tb"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><div class="tabs" aria-label="Window tabs"><span>Stats</span><span>History</span><span>Vocabulary</span><span class="on">Settings</span></div><span></span></div>
+<div class="body">
+<nav class="side" aria-label="Settings pages"><div id="sb" style="display:flex;flex-direction:column;gap:2px"></div><div class="sbfoot" id="sbfoot"></div></nav>
+<div class="vr"></div>
+<main class="main"><div id="head"></div><div class="scroll" id="scroll"></div><div id="overlay"></div></main>
+</div>
+</div>
+</div>
+<script>
+{
+let chipT;
+const V={
+  head(t){if(!$('#h1'))$('#head').innerHTML='<h1 id="h1"></h1><div class="chip" id="chip" role="status" aria-live="polite"></div>';$('#h1').textContent=t},
+  page(m){return (m.intro?`<p class="intro">${esc(m.intro)}</p>`:'')+m.secs.map(s=>`<section><h2>${esc(s.t)}</h2><div class="well">${s.rows.filter(Boolean).map(row).join('')}${s.rules?`<div class="row add">${S.rules.length?'<span></span>':`<div class="n">${noRules}</div>`}${addApp()}</div>`:''}</div></section>`).join('')},
+  status(k){const c=$('#chip');clearTimeout(chipT);
+    if(k==='hide'||(k==='hide-error'&&c.classList.contains('error'))){c.className='chip';return}if(k==='hide-error')return;
+    c.className='chip show '+k;
+    c.innerHTML=k==='saving'?'<span class="st"><i class="spin"></i>Saving…</span>':k==='saved'?`<span class="st">${ICO.check}Saved</span>`:`${ICO.warn}<span>Couldn’t save.</span><button class="link" data-act="retry">Try again</button><button class="icon" data-act="dismiss" aria-label="Dismiss">${ICO.x}</button>`;
+    if(k==='saved')chipT=setTimeout(()=>c.classList.remove('show'),2200)}
+};
+function row(r){
+  if(r.c==='vocab')return `<div class="row vocab">${ring('vocab','vr2')}<div class="tx"><div class="t">${esc(r.t)}</div><div class="n">${esc(r.n)}</div></div><div class="ct">${ctl(r)}</div></div>`;
+  return `<div class="row${r.dup?' dup':''}${r.wide?' wide':''}${r.child?' child':''}${r.dis?' dis':''}${r.warn?' warn':''}"><div class="tx">${r.dup?'':`<div class="t">${r.warn?ICO.warn:''}${r.c==='rule'?ICO.app:''}<span>${esc(r.t)}</span></div>`}${r.n?`<div class="n">${esc(r.n)}</div>`:''}</div><div class="ct">${ctl(r)}</div>${r.foot?`<div class="foot n">${esc(r.foot)}</div>`:''}</div>`}
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S={page:'recording',hotkey:'⌃⌥Space',hold:'',doubleTap:false,pasteLast:'',cancel:'',mic:'default',ducking:'off',silence:false,awake:true,hud:true,hudPos:'bottom',hudStyle:'bars',hudTimer:true,provider:'parakeet',live:false,lang:'auto',labelSounds:true,keySource:null,autosend:true,pasteOnly:'shift',restore:true,rules:[{name:'Messages',send:true},{name:'Draftpad',send:false}],clean:true,rSent:true,rWords:'words',spoken:false,hints:false,login:true,icons:'cursed',figures:'all',week:true,hist:30,audio:0,sounds:true,ev:{start:'default',process:'default',stop:'default',cancel:'default',error:'default'},logging:false,micReady:false,failNext:false};
+const PAGES=[['general','General'],['recording','Recording'],['sounds','Sounds'],['transcription','Transcription'],['text','Text'],['cloud','Cloud'],['advanced','Advanced'],['labs','Labs']];
+const GLYPH={
+general:'<circle cx="5" cy="5" r="2.6"/><circle cx="5" cy="5" r=".9"/><path d="M5 1v1.2M5 7.8V9M1 5h1.2M7.8 5H9M2.2 2.2l.8.8M7 7l.8.8M7.8 2.2 7 3M3 7l-.8.8"/>',
+recording:'<rect x="3.6" y="1" width="2.8" height="5" rx="1.4"/><path d="M2 4.8a3 3 0 0 0 6 0M5 7.8V9.2"/>',
+sounds:'<path d="M1.2 3.8h1.6L5 2v6L2.8 6.2H1.2z"/><path d="M6.6 3.4c.8.8.8 2.4 0 3.2M7.8 2.3c1.5 1.5 1.5 3.9 0 5.4"/>',
+transcription:'<path d="M1.5 4v2M3.25 2.5v5M5 1v8M6.75 2.5v5M8.5 4v2"/>',
+text:'<path d="M1.5 2.2h7M1.5 4.1h7M1.5 6h7M1.5 7.9h4.4"/>',
+cloud:'<path d="M2.7 7.6h4.9a1.7 1.7 0 0 0 .2-3.4A2.5 2.5 0 0 0 3 3.6a2 2 0 0 0-.3 4z"/>',
+advanced:'<path d="M2 8l3.6-3.6M6.4 1.4a2 2 0 0 0-.6 2.4l-.4.4M8.6 3.6a2 2 0 0 1-2.4.6M2 2l3.6 3.6M1.6 1.6h1v1M8 8l-1-1"/>',
+labs:'<path d="M3.8 1.2h2.4M4.2 1.2v2.6L1.8 8a.8.8 0 0 0 .7 1.1h5a.8.8 0 0 0 .7-1.1L5.8 3.8V1.2M2.8 6.2h4.4"/>',
+vocab:'<path d="M2 1.5h5.2a.8.8 0 0 1 .8.8v6.2H2.8A.8.8 0 0 1 2 7.7zM2 7.7a.8.8 0 0 1 .8-.8H8M4 3.6h2.4"/>'};
+const ring=(g,cls='ring')=>`<svg class="${cls}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9.1" fill="none" stroke="currentColor" stroke-width="1.6"/><g transform="translate(5 5)" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">${GLYPH[g]}</g></svg>`;
+const ICO={
+check:'<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.4" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3.6 6.2 5.3 7.8 8.4 4.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+warn:'<svg width="13" height="12" viewBox="0 0 13 12" aria-hidden="true"><path d="M6.5 1 12 10.8H1z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M6.5 4.6v3M6.5 9.1v.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+minus:'<svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6.4" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M4.6 7.5h5.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+play:'<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>',
+arrow:'<svg width="13" height="12" viewBox="0 0 13 12" aria-hidden="true"><path d="M1.5 6h9.5M7 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+x:'<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2 2 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+app:'<svg class="app" viewBox="0 0 18 18" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="3 2.2"/></svg>'};
+const LANG={auto:'Auto-detect',en:'English',es:'Spanish',fr:'French',de:'German',it:'Italian',pt:'Portuguese',nl:'Dutch',zu:'Zulu',af:'Afrikaans',ar:'Arabic',hi:'Hindi',ja:'Japanese',zh:'Chinese',pl:'Polish',el:'Greek',ko:'Korean',vi:'Vietnamese'};
+const MOD={shift:'⇧',option:'⌥',control:'⌃',command:'⌘'};
+const get=k=>k.split('.').reduce((o,p)=>o==null?o:o[p],S);
+function put(k,v){const ps=k.split('.');let o=S;while(ps.length>1)o=o[ps.shift()];o[ps[0]]=v}
+const o=(v,l,x)=>({v,l,...x});
+let cap=null;
+
+/* Every page, with the app's own labels, notes and dependencies. */
+function model(){
+  const hudOff=!S.hud, clean=S.clean;
+  const pasteNote=()=>{const m=MOD[S.pasteOnly];if(!m)return null;if(S.hotkey.includes(m))return 'Your shortcut already uses this key, or the combination is reserved. Choose another key.';const mods=['⌃','⌥','⇧','⌘'];const have=S.hotkey.match(/^[⌃⌥⇧⌘]*/)[0]+m;const key=S.hotkey.replace(/^[⌃⌥⇧⌘]*/,'');return `Finish with ${mods.filter(x=>have.includes(x)).join('')}${key} to paste without sending.`};
+  const wordsNote={keep:'Repeated words are left as you said them.',words:'“I I think” becomes “I think”. Doubles such as “had had” are joined too.',phrases:'“a branded a branded entry” becomes “a branded entry”. Doubles such as “had had” are joined too.'}[S.rWords];
+  const ev=[['start','Recording starts','The cue to start speaking.'],['process','Recording stops','Plays when you finish, while the text is prepared.'],['stop','Text delivered','Plays when the text has been pasted.'],['cancel','Cancelled','Plays when a recording is discarded.'],['error','Problem','Plays when something goes wrong.']];
+  const duckSuffix={mute:' Other audio is muted once it has played.',duck:' Other audio is turned down once it has played.'}[S.ducking]||'';
+  const langs=S.provider==='cohere'?['auto','en','fr','de','es','it','pt','nl','pl','el','ar','zh','ja','ko','vi']:['auto','en','es','fr','de','it','pt','nl','zu','af','ar','hi','ja','zh'];
+  const keyStatus=S.keySource==='keychain'?'In Keychain':'Missing';
+  return {
+  general:{secs:[
+    {t:'Startup',rows:[{k:'login',t:'Start at login',c:'sw'}]},
+    {t:'Menu bar',rows:[
+      {k:'icons',t:'Menu bar icons',n:'Both use the same Ready emblem. Full emblem keeps the symbol visible while recording and processing.',c:'pop',seg:1,opts:[o('cursed','Cursed speech'),o('full','Full emblem')]},
+      {k:'figures',t:'Menu figures',n:'Words, time saved and words per minute cover all time or today.',c:'pop',seg:1,opts:[o('all','All time'),o('today','Today')]},
+      {k:'week',t:'Show last 7 days in menu',c:'sw'}]},
+    {t:'History',rows:[
+      {k:'hist',t:'Keep history for',c:'pop',opts:[o(1,'1 day'),o(7,'7 days'),o(30,'30 days'),o(90,'90 days'),o(0,'Forever')]},
+      {k:'audio',t:'Keep audio for',n:'Recordings for Transcribe again, kept while Diagnostic logging is on. Never longer than history.',c:'pop',opts:[o(0,'Off'),o(1,'1 day'),o(2,'2 days',{dis:S.hist>0&&S.hist<2}),o(7,'7 days',{dis:S.hist>0&&S.hist<7})]}]}]},
+  recording:{secs:[
+    {t:'Shortcuts',rows:[
+      {k:'hotkey',t:'Shortcut',n:'Press once to start, again to finish. Control–Escape cancels.',c:'short'},
+      {k:'hold',t:'Hold to talk',n:'Hold to record, release to finish. Off until you set a shortcut.',c:'short',clear:1},
+      {k:'doubleTap',t:'Double-tap to lock',n:'Tap twice quickly to keep recording hands-free; press again to finish.',c:'sw',child:1,gate:!!S.hold,dis:!S.hold},
+      {k:'pasteLast',t:'Paste last dictation',n:'Pastes your most recent dictation again, without sending.',c:'short',clear:1},
+      {k:'cancel',t:'Cancel recording',n:'Discards the recording in progress, like Control–Escape. Off until you set a shortcut.',c:'short',clear:1}]},
+    {t:'Microphone',rows:[
+      {k:'mic',t:'Microphone',n:'A change applies from the next take.',c:'pop',wide:1,opts:[o('default','System Default (MacBook Pro Microphone)'),o('sep','',{sep:1}),o('mbp','MacBook Pro Microphone')]}]},
+    {t:'While recording',rows:[
+      {k:'ducking',t:'Other audio while recording',n:'Turns this Mac’s sound output down or off while you dictate, after the start sound.',c:'pop',seg:1,opts:[o('off','Off'),o('duck','Duck to 20%'),o('mute','Mute')]},
+      {k:'silence',t:'Skip silent takes',n:'Discards takes with no speech before transcription.',c:'sw'},
+      {k:'awake',t:'Keep Mac awake',n:'Stops the Mac sleeping during long dictation.',c:'sw'}]},
+    {t:'On-screen indicator',rows:[
+      {k:'hud',t:'Show on-screen indicator',n:'A small recording and transcribing marker on the screen.',c:'sw'},
+      {k:'hudPos',t:'Indicator position',n:'Which edge of the screen it sits on.',c:'pop',seg:1,child:1,gate:S.hud,dis:hudOff,opts:[o('bottom','Bottom'),o('top','Top'),o('left','Left'),o('right','Right')]},
+      {k:'hudStyle',t:'Indicator style',n:'Bars, or a dot-matrix scene that follows your voice.',c:'pop',seg:1,child:1,gate:S.hud,dis:hudOff,opts:[o('bars','Bars'),o('oscilloscope','Oscilloscope'),o('yarn','Yarn Cat')]},
+      {k:'hudTimer',t:'Show elapsed time',n:'Show the recording timer alongside the waveform.',c:'sw',child:1,gate:S.hud,dis:hudOff}]}]},
+  sounds:{secs:[
+    {t:'Sounds',rows:[{k:'sounds',t:'Play sounds',c:'sw'}]},
+    {t:'Events',rows:ev.map(([e,t,n])=>({k:'ev.'+e,t,n:n+(e==='start'?duckSuffix:''),c:'sound',dis:!S.sounds,opts:[o('default','Default'),o('none','None'),o('sep','',{sep:1}),o('choose','Choose File…')]}))},
+    {t:'Files',rows:[{t:'Sounds folder',n:'Add your own sound files here, then choose them above.',c:'btn',label:'Show in Finder'}]}]},
+  transcription:{secs:[
+    {t:'Model',rows:[
+      {k:'provider',t:'Dictation model',n:'Scribe uploads new and recovered dictation to ElevenLabs and uses your credits.',c:'pop',wide:1,choice:1,opts:[o('parakeet','Parakeet v3 · On this Mac',{name:'Parakeet v3',d:'On this Mac'}),o('cohere','Cohere Transcribe 2.0 Nano · On this Mac',{name:'Cohere Transcribe 2.0 Nano',d:'On this Mac'}),o('elevenlabs','ElevenLabs Scribe v2',{name:'ElevenLabs Scribe v2',d:'Uploads new and recovered dictation to ElevenLabs and uses your credits.'})]},
+      S.provider==='elevenlabs'&&!S.keySource&&{t:'Scribe needs an ElevenLabs key.',warn:1,c:'btn',label:'Open Cloud',act:'cloud'},
+      S.provider==='elevenlabs'&&{k:'labelSounds',t:'Label sounds',n:'Include labels like (laughter) in Scribe dictation.',c:'sw'}]},
+    {t:'Language',rows:[
+      S.provider==='parakeet'
+        ?{t:'Language',n:'Parakeet recognises the language on its own.',c:'pop',k:'_auto',dis:1,opts:[o('auto','Automatic')]}
+        :{k:'lang',t:'Language',n:S.provider==='cohere'?'Auto-detect, or one of the 14 languages Cohere Transcribe 2.0 Nano recognises.':'Auto-detect lets Scribe recognise the language of each recording.',c:'pop',opts:langs.map(l=>o(l,LANG[l]))}]},
+    {t:'Live dictation',rows:[
+      {k:'live',t:'Transcribe while recording',n:'Finishes long dictation faster and saves the recording to disk as you speak. Parakeet only.',c:'sw',dis:S.provider!=='parakeet'}]}]},
+  text:{secs:[
+    {t:'Delivery',rows:[
+      {k:'autosend',t:'Auto-send',n:'Paste the transcript, then send it with your send key.'+(S.rules.length?' Apps listed under App rules follow their own rule.':''),c:'sw'},
+      {k:'pasteOnly',t:'Paste without sending',n:S.autosend?pasteNote():null,c:'pop',child:1,gate:S.autosend,dis:!S.autosend,opts:[o('shift','Shift ⇧'),o('option','Option ⌥'),o('control','Control ⌃'),o('command','Command ⌘'),o('off','Off')]},
+      {k:'restore',t:'Restore clipboard after pasting',n:'Puts back what you had copied before the dictation. The dictation stays in History.',c:'sw'}]},
+    {t:'App rules',rules:1,rows:S.rules.map((r,i)=>({t:r.name,c:'rule',i}))},
+    {t:'Cleanup',rows:[
+      {k:'clean',t:'Clean up dictation',n:'Removes the fillers in your vocabulary. The two options below need this on.',c:'sw'},
+      {k:'rSent',t:'Repeated sentences',n:'A sentence of five or more words said twice in a row is kept once.',c:'sw',child:1,gate:clean,dis:!clean},
+      {k:'rWords',t:'Repeated words',n:wordsNote,c:'pop',child:1,gate:clean,dis:!clean,opts:[o('keep','Keep'),o('words','Single words'),o('phrases','Words and short phrases')]},
+      {k:'spoken',t:'Spoken formatting',n:'Say “new line” or “new paragraph” to break lines.',c:'sw'}]},
+    {t:'Vocabulary',rows:[
+      {t:'Manage Vocabulary',n:'One vocabulary for fillers, brands, other words and examples, in the Vocabulary tab.',c:'vocab'},
+      {k:'hints',t:'Use on-screen names as spelling hints',n:'Reads the focused window’s visible text on this Mac when Accessibility is allowed. Nothing is stored or sent.',c:'sw'}]}]},
+  cloud:{intro:'Audio only leaves this Mac when you choose Scribe or Transcribe with Cloud.',secs:[
+    {t:'ElevenLabs',rows:[{t:'ElevenLabs key',n:keyStatus,c:'key',foot:'Used for Scribe dictation and Finder’s Transcribe with Cloud. Saved keys go in Keychain.'}]}]},
+  advanced:{secs:[
+    {t:'Diagnostics',rows:[{k:'logging',t:'Diagnostic logging',n:'Keeps recording audio and debug files. Audio follows your history retention settings.',c:'sw'}]},
+    {t:'Files',rows:[
+      {t:'Log',n:'Usage stats contain counts and durations, never dictated text.',c:'btn',label:'Open Log'},
+      {t:'Configuration',n:'The configuration file, for advanced settings.',c:'btn',label:'Open Config'},
+      {t:'Reload',n:'Read changes to your configuration and shell environment.',c:'btn',label:'Reload Settings'}]}]},
+  labs:{intro:'Experiments. They may change or go away.',secs:[
+    {t:'Microphone',rows:[{k:'micReady',t:'Keep microphone ready',n:'Starts recording instantly and keeps the first word. The microphone indicator stays on while Khuluma runs.',c:'sw'}]}]}
+  };
+}
+
+/* Controls shared by every direction. */
+const C={
+  sw:r=>`<button class="sw" role="switch" aria-checked="${!!get(r.k)}" data-act="toggle" data-k="${r.k}" ${r.dis?'disabled':''} aria-label="${esc(r.t)}"><i></i></button>`,
+  pop:r=>`<span class="pop"><select data-k="${r.k||''}" ${r.dis?'disabled':''} aria-label="${esc(r.t)}">${r.opts.map(x=>x.sep?'<option disabled>──────────</option>':`<option value="${esc(x.v)}" ${String(get(r.k||'_'))===String(x.v)?'selected':''} ${x.dis?'disabled':''}>${esc(x.l)}</option>`).join('')}</select></span>`,
+  short:r=>{const v=get(r.k);return `<span class="hstack">${r.clear&&v?`<button class="btn" data-act="clear" data-k="${r.k}">Clear</button>`:''}<button class="rec ${cap===r.k?'on':v?'':'empty'}" data-act="capture" data-k="${r.k}" aria-label="${esc(r.t)} shortcut">${cap===r.k?'Type shortcut…':v?esc(v):'Record shortcut…'}</button></span>`},
+  btn:r=>`<button class="btn" data-act="${r.act||'noop'}">${esc(r.label)}</button>`,
+  sound:r=>{const v=get(r.k);return `<span class="hstack">${C.pop(r)}<button class="icon play" data-act="noop" ${r.dis||v==='none'?'disabled':''} aria-label="Play ${esc(r.t)} sound">${ICO.play}</button></span>`},
+  key:r=>`<span class="hstack"><input class="key" id="key" type="password" placeholder="API key" aria-label="ElevenLabs API key" autocomplete="off"><button class="btn" data-act="savekey">Save</button>${S.keySource?'<button class="btn" data-act="removekey">Remove</button>':''}</span>`,
+  rule:r=>{const x=S.rules[r.i];return `<span class="hstack">${C.pop({k:'rules.'+r.i+'.send',t:x.name,opts:[o('true','Send'),o('false','Don’t send')]})}<button class="icon" data-act="unrule" data-i="${r.i}" aria-label="Remove rule for ${esc(x.name)}">${ICO.minus}</button></span>`},
+  vocab:r=>`<button class="icon" data-act="noop" aria-label="Manage Vocabulary" style="color:var(--flame)">${ICO.arrow}</button>`
+};
+const ctl=r=>C[r.c](r);
+const addApp=()=>`<span class="pop"><select data-act="addapp" aria-label="Add App"><option value="">Add App…</option>${['Notes','Safari','Terminal'].filter(n=>!S.rules.some(r=>r.name===n)).map(n=>`<option>${n}</option>`).join('')}<option disabled>──────────</option><option value="Choose">Choose…</option></select></span>`;
+const noRules='No app rules. Add an app to make it paste without sending, or always send.';
+
+/* Save: every change writes at once; the variant decides how it answers. */
+let saveT;
+function save(){V.status('saving');clearTimeout(saveT);saveT=setTimeout(()=>{if(S.failNext){S.failNext=false;$('#fail').checked=false;V.status('error')}else V.status('saved')},450)}
+function set(k,v){const cur=get(k);put(k,typeof cur==='number'?Number(v):typeof cur==='boolean'?(v===true||v==='true'):v);render();save()}
+
+let lastPage=null;
+function render(){
+  const a=document.activeElement,fk=a&&(a.dataset.k||a.dataset.act),fi=a&&a.dataset.i,fv=a&&a.dataset.v,sb=a&&a.classList.contains('sb');
+  $('#sb').innerHTML=PAGES.map(([id,t])=>`<button class="sb ${S.page===id?'sel':''}" data-act="nav" data-p="${id}" ${S.page===id?'aria-current="page"':''} tabindex="${S.page===id?0:-1}">${ring(id)}<span>${t}</span></button>`).join('');
+  const m=model()[S.page],sc=$('#scroll'),top=sc.scrollTop;m.secs.forEach(s=>s.rows.forEach(r=>{if(r&&r.t===s.t)r.dup=1}));
+  V.head(PAGES.find(p=>p[0]===S.page)[1]);
+  sc.innerHTML=V.page(m,S.page);
+  if(lastPage===S.page)sc.scrollTop=top;else sc.scrollTop=0;
+  lastPage=S.page;
+  if(sb)$('.sb.sel').focus();
+  else if(fk){const el=[...document.querySelectorAll(`[data-k="${fk}"],[data-act="${fk}"]`)].find(e=>(fi==null||e.dataset.i===fi)&&(fv==null||e.dataset.v===fv));el&&el.focus({preventScroll:true})}
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b||b.tagName==='SELECT'||b.disabled)return;
+  const k=b.dataset.k;
+  switch(b.dataset.act){
+    case 'nav':S.page=b.dataset.p;cap=null;render();break;
+    case 'toggle':set(k,!get(k));break;
+    case 'pick':set(k,b.dataset.v);break;
+    case 'capture':cap=cap===k?null:k;render();break;
+    case 'clear':set(k,'');break;
+    case 'cloud':S.page='cloud';render();break;
+    case 'savekey':if(($('#key').value||'').trim()){S.keySource='keychain';render();save()}else $('#key').focus();break;
+    case 'removekey':S.keySource=null;render();save();break;
+    case 'unrule':S.rules.splice(+b.dataset.i,1);render();save();break;
+    case 'retry':save();break;
+    case 'dismiss':V.status('hide');break;
+  }
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.act==='addapp'){if(t.value){S.rules.push({name:t.value==='Choose'?'TextEdit':t.value,send:false});render();save()}return}
+  if(t.tagName==='SELECT'&&t.dataset.k){if(t.value==='choose'){render();return}set(t.dataset.k,t.value)}
+});
+document.addEventListener('keydown',e=>{
+  if(cap){e.preventDefault();if(e.key==='Escape'){cap=null;render();return}
+    if(['Shift','Control','Alt','Meta','CapsLock'].includes(e.key))return;
+    const key=e.code==='Space'?'Space':/^Key/.test(e.code)?e.code.slice(3):/^Digit/.test(e.code)?e.code.slice(5):e.key.length===1?e.key.toUpperCase():e.key;
+    const k=cap;cap=null;set(k,(e.ctrlKey?'⌃':'')+(e.altKey?'⌥':'')+(e.shiftKey?'⇧':'')+(e.metaKey?'⌘':'')+key);return}
+  if(e.target.classList.contains('sb')&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const i=PAGES.findIndex(p=>p[0]===S.page)+(e.key==='ArrowDown'?1:-1);if(PAGES[i]){S.page=PAGES[i][0];render()}}
+  if(e.key==='Escape'&&V.status)V.status('hide-error');
+});
+function setMode(m){document.documentElement.dataset.mode=m;document.querySelectorAll('[data-mode-btn]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.modeBtn===m))}
+function setWidth(w){document.documentElement.style.setProperty('--w',w+'px');document.querySelectorAll('[data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===String(w)))}
+document.querySelectorAll('[data-mode-btn]').forEach(b=>b.onclick=()=>setMode(b.dataset.modeBtn));
+document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>setWidth(+b.dataset.w));
+$('#fail').onchange=e=>S.failNext=e.target.checked;
+const q=new URLSearchParams(location.search);
+setMode(q.get('mode')||document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+setWidth(+(q.get('w')||660));
+if(q.get('page'))S.page=q.get('page');
+V.init&&V.init();
+$('#scroll').addEventListener('scroll',e=>$('#head').classList.toggle('scrolled',e.target.scrollTop>2),{passive:true});
+render();
+if(q.get('scroll'))$('#scroll').scrollTop=+q.get('scroll');
+if(q.get('demo')){if(q.get('demo')==='scribe'){S.provider='elevenlabs';render()}if(q.get('demo')==='hudoff'){S.hud=false;render()}if(q.get('demo')==='keyerror'){S.keySource='keychain';S.failNext=true;render();save()}if(q.get('demo')==='error'){S.failNext=true;save()}if(q.get('demo')==='saved')save()}
+
+}
+</script>
+</body>
+</html>

@@ -35,8 +35,14 @@ final class SettingsModel: ObservableObject {
   @Published private(set) var unusableMicrophoneUID: String?
   @Published var saving = false
   @Published var recording = false
-  @Published var message: String?
-  @Published var failed = false
+  /// The footer's line: a confirmation clears itself after a moment, an
+  /// error stays until a newer status replaces it.
+  @Published private(set) var message: String?
+  @Published private(set) var failed = false
+  /// `message` and `failed`, as state that knows which is a confirmation.
+  private var status = TransientStatus()
+  /// The pending auto-clear for a confirmation.
+  private var statusClear: DispatchWorkItem?
   @Published var loginStatus = LoginItem.status
   /// The Settings tab's page. Kept here so it survives tab switches; not saved.
   @Published var page: SettingsPage = .recording {
@@ -99,8 +105,7 @@ final class SettingsModel: ObservableObject {
   func saveAppRules(_ rules: [AppSettings.AppRule]) {
     guard editable else { return }
     saving = true
-    message = nil
-    failed = false
+    clearStatusMessage()
     onSaveAppRules(rules)
   }
   /// Where the user's own sound files live (`<support>/sounds`).
@@ -112,8 +117,7 @@ final class SettingsModel: ObservableObject {
   func saveSound(event: String, path: String, enabled: Bool) {
     guard editable else { return }
     saving = true
-    message = nil
-    failed = false
+    clearStatusMessage()
     onSaveSound(event, path, enabled)
   }
   var onValidateVocabulary: (Data) throws -> VocabularySheet = { try VocabularySheet.decode($0) }
@@ -226,20 +230,17 @@ final class SettingsModel: ObservableObject {
     if let toggle = try? HotkeySpec.parse(config?.hotkey ?? ""),
        let combo = modifier.stopShortcut(for: toggle),
        let last = try? HotkeySpec.parse(pasteLastHotkey), combo == last {
-      message = "\(combo.display) is your paste-last-dictation shortcut; clear it or choose another modifier"
-      failed = true
+      showError("\(combo.display) is your paste-last-dictation shortcut; clear it or choose another modifier")
       return
     }
     if let toggle = try? HotkeySpec.parse(config?.hotkey ?? ""),
        let combo = modifier.stopShortcut(for: toggle),
        let cancel = try? HotkeySpec.parse(cancelHotkey), combo == cancel {
-      message = "\(combo.display) is your cancel-recording shortcut; clear it or choose another modifier"
-      failed = true
+      showError("\(combo.display) is your cancel-recording shortcut; clear it or choose another modifier")
       return
     }
     pasteOnlyModifier = modifier
-    failed = false
-    message = nil
+    clearStatusMessage()
     if !preview || isolated { defaults.set(modifier.rawValue, forKey: Self.pasteOnlyModifierKey) }
   }
 
@@ -319,19 +320,16 @@ final class SettingsModel: ObservableObject {
   func setHoldHotkey(_ text: String) {
     if !text.isEmpty, let new = try? HotkeySpec.parse(text),
        let last = try? HotkeySpec.parse(pasteLastHotkey), new == last {
-      message = "\(last.display) is your paste-last-dictation shortcut; clear it or choose another"
-      failed = true
+      showError("\(last.display) is your paste-last-dictation shortcut; clear it or choose another")
       return
     }
     switch HoldPolicy.hotkey(text, toggle: try? HotkeySpec.parse(config?.hotkey ?? ""), pasteOnly: pasteOnlyShortcut,
                              cancel: try? HotkeySpec.parse(cancelHotkey)) {
     case .refused(let reason):
-      message = reason
-      failed = true
+      showError(reason)
     case .ok:
       holdHotkey = text
-      failed = false
-      message = nil
+      clearStatusMessage()
       if !preview || isolated { defaults.set(text, forKey: Self.holdHotkeyKey) }
       onHoldHotkeyChange()
     }
@@ -349,14 +347,12 @@ final class SettingsModel: ObservableObject {
         (try? HotkeySpec.parse(cancelHotkey), "cancel-recording"),
       ]
       for (other, what) in clashes where other == new {
-        message = "\(new.display) is your \(what) shortcut; clear it or choose another"
-        failed = true
+        showError("\(new.display) is your \(what) shortcut; clear it or choose another")
         return
       }
     }
     pasteLastHotkey = text
-    failed = false
-    message = nil
+    clearStatusMessage()
     if !preview || isolated { defaults.set(text, forKey: Self.pasteLastHotkeyKey) }
     onPasteLastHotkeyChange()
   }
@@ -369,12 +365,10 @@ final class SettingsModel: ObservableObject {
                                    pasteLast: try? HotkeySpec.parse(pasteLastHotkey),
                                    pasteOnly: pasteOnlyShortcut) {
     case .refused(let reason):
-      message = reason
-      failed = true
+      showError(reason)
     case .ok:
       cancelHotkey = text
-      failed = false
-      message = nil
+      clearStatusMessage()
       if !preview || isolated { defaults.set(text, forKey: Self.cancelHotkeyKey) }
     }
   }
@@ -430,14 +424,68 @@ final class SettingsModel: ObservableObject {
   func save(_ key: String, _ value: String) {
     guard editable else { return }
     saving = true
-    message = nil
-    failed = false
+    clearStatusMessage()
     onSave(key, value)
   }
 
-  func finished(error: String? = nil) {
+  /// Ends a save: `error` stays in the footer, otherwise `confirmation` shows
+  /// for `TransientStatus.confirmationDuration`.
+  func finished(error: String? = nil, confirmation: String = "Settings saved") {
     saving = false
-    failed = error != nil
-    message = error ?? "Settings saved"
+    if let error {
+      showError(error)
+    } else {
+      showConfirmation(confirmation)
+    }
+  }
+
+  /// Shows a confirmation that clears itself after a moment.
+  func showConfirmation(_ text: String) {
+    cancelStatusClear()
+    status.confirm(text)
+    publishStatus()
+    scheduleStatusClear()
+  }
+
+  /// Shows an error, which stays until a newer status replaces it.
+  func showError(_ text: String) {
+    cancelStatusClear()
+    status.fail(text)
+    publishStatus()
+  }
+
+  /// Drops the footer's line at once: a save started, or the setting it
+  /// complained about now reads right.
+  func clearStatusMessage() {
+    cancelStatusClear()
+    status.clear()
+    publishStatus()
+  }
+
+  /// Clears the confirmation after its moment, unless a newer status or an
+  /// error came first. Main thread only.
+  private func scheduleStatusClear() {
+    let generation = status.generation
+    let clear = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.statusClear = nil
+      guard self.status.clearIfCurrent(generation) else { return }
+      self.publishStatus()
+    }
+    statusClear = clear
+    DispatchQueue.main.asyncAfter(deadline: .now() + TransientStatus.confirmationDuration, execute: clear)
+  }
+
+  /// Stops any pending auto-clear, so a timer started for an older
+  /// confirmation can never clear a newer status or error.
+  private func cancelStatusClear() {
+    statusClear?.cancel()
+    statusClear = nil
+    status.invalidate()
+  }
+
+  private func publishStatus() {
+    if message != status.text { message = status.text }
+    if failed != status.isError { failed = status.isError }
   }
 }

@@ -715,8 +715,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     do {
       try LoginItem.toggle()
       Log.write("login: start at login \(LoginItem.text(LoginItem.status))")
-      settingsModel.failed = false
-      settingsModel.message = "Start at Login: \(LoginItem.text(LoginItem.status))"
+      settingsModel.showConfirmation("Start at Login: \(LoginItem.text(LoginItem.status))")
     } catch {
       Log.write("login: could not change start at login: \(error.localizedDescription)")
       fail("could not change Start at Login: \(error.localizedDescription)")
