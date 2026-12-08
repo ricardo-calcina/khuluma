@@ -49,13 +49,26 @@ public enum LiveTranscript {
     public static let minWindowMs = 15_000
     /// And always reaches at least this far back, to anchor the merge.
     public static let minContextMs = 4_000
+    /// Cohere's encoder takes chunks of at most 35 s, and the window is fed
+    /// with a tail pad; keep its audio under the cap.
+    public static let cohereMaxWindowMs = 34_500
+
+    /// The longest window a provider's model can take, or nil for no limit.
+    public static func maxWindowMs(provider: String) -> Int? {
+      provider == "cohere" ? cohereMaxWindowMs : nil
+    }
 
     /// Where the final pass starts: at most `coveredSamples` (the last cut),
-    /// never before 0.
+    /// never before 0, and no more context than `maxWindowMs` leaves before
+    /// the take's end.
     public static func windowStart(coveredSamples: Int, totalSamples: Int,
-                                   sampleRate: Int = AudioPrep.sampleRate) -> Int {
+                                   sampleRate: Int = AudioPrep.sampleRate,
+                                   maxWindowMs: Int? = nil) -> Int {
       let tail = max(0, totalSamples - coveredSamples)
-      let context = max(minContextMs * sampleRate / 1000, minWindowMs * sampleRate / 1000 - tail)
+      var context = max(minContextMs * sampleRate / 1000, minWindowMs * sampleRate / 1000 - tail)
+      if let maxWindowMs {
+        context = min(context, max(0, maxWindowMs * sampleRate / 1000 - tail))
+      }
       return max(0, coveredSamples - context)
     }
 

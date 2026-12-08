@@ -3,9 +3,9 @@ import KhulumaProtocol
 
 /// One file, as `khuluma transcribe` does it: decode to a private 16 kHz WAV,
 /// transcribe it (flow "file"), re-transcribe the last 8 s of files of 12 s or
-/// more (flow "file-tail") and merge, then remove placeholder artefacts. The
-/// raw transcript: no vocabulary, spelling, filler or LLM cleanup, and nothing
-/// recorded in history or usage.
+/// more (flow "file-tail", Parakeet only) and merge, then remove placeholder
+/// artefacts. The raw transcript: no vocabulary, spelling, filler or LLM
+/// cleanup, and nothing recorded in history or usage.
 public struct FileTranscriber {
   /// Who transcribes a WAV: the app's daemon or the model loaded in-process.
   public struct Engine: Sendable {
@@ -95,7 +95,9 @@ public struct FileTranscriber {
       throw Failure("transcription failed: \(label) (\(error.localizedDescription))")
     }
     var text = full
-    if let window = tailWindow(durationMs: durationMs) {
+    // Cohere's file pass covers the whole file on its own: a second request
+    // over the last 8 s would only re-hear audio the first one transcribed.
+    if engine.name != DaemonInfo.cohereEngineName, let window = tailWindow(durationMs: durationMs) {
       // The CLI keeps the full transcript when the tail pass fails.
       if (try? AudioFileDecoder.writeTail(of: decoded, windowMs: window, to: tailWAV)) != nil,
          let tail = try? request(engine, tailWAV, "file-tail", timeout) {

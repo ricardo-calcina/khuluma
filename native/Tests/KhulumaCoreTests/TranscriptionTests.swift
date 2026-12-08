@@ -43,6 +43,17 @@ struct AudioPrepTests {
     #expect(AudioPrep.tail([1, 2, 3, 4], windowMs: 0).isEmpty)
     #expect(AudioPrep.tail(Array(repeating: 1, count: 40_000), windowMs: 1_000).count == 16_000)
   }
+
+  @Test func cohereNeverRescuesTheTail() {
+    // The settings the app builds for Cohere already turn rescue off; a
+    // directly built Cohere setting doesn't get a second pass either.
+    var settings = TranscriptionSettings(socketPath: "/s", modelPath: "/m", provider: "cohere")
+    settings.tailRescue = true
+    #expect(AudioPrep.tailRescueWindowMs(paddedSampleCount: 16 * 30_000, settings: settings) == nil)
+    #expect(AudioPrep.tailRescueWindowMs(paddedSampleCount: 16 * 12_000, settings: settings) == nil)
+    settings.provider = "parakeet"
+    #expect(AudioPrep.tailRescueWindowMs(paddedSampleCount: 16 * 30_000, settings: settings) == 8_000)
+  }
 }
 
 struct TranscriptionSettingsTests {
@@ -170,6 +181,23 @@ struct NativeTranscriberTests {
     // Anchored merge: "ship it" is only a 2-word run, so the diverging tail
     // is dropped rather than appended over the overlap.
     #expect(result.transcript == "so the plan is to ship it")
+  }
+
+  /// Cohere takes get one pass: the 8 s tail re-pass is Parakeet's, and a
+  /// second Cohere request over the same audio only costs time.
+  @Test func cohereTakesASinglePass() throws {
+    let cohere = TranscriptionSettings(socketPath: "/s", modelPath: "/m", tailRescue: true, provider: "cohere")
+    let log = CallLog()
+    let result = try NativeTranscriber(settings: cohere)
+      .transcribe(samples: [Float](repeating: 0.1, count: 16_000 * 15)) { wav, flow in
+        log.add(flow: flow, samples: try readPCM(wav))
+        return flow == "inline" ? "one pass over fifteen seconds" : "tail"
+      }
+    #expect(log.all.map(\.flow) == ["inline"])
+    #expect(result.tailRescueMs == nil)
+    #expect(!result.tailRescueFailed)
+    #expect(result.timings.passes.map(\.flow) == ["inline"])
+    #expect(result.transcript == "one pass over fifteen seconds")
   }
 
   @Test func failedOrBlankTailKeepsTheFullTranscript() throws {

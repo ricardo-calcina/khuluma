@@ -21,6 +21,16 @@ struct TakeLogTests {
     #expect(TakeLog.quoted("tab\there") == #""tab here""#)
     #expect(TakeLog.quoted("Claude") == "Claude")
   }
+
+  @Test func formatsModelLabelsUnquoted() {
+    for label in ["cohere-transcribe-2.0-nano", "parakeet-tdt-0.6b-v3", "scribe_v2"] {
+      var line = TakeLog()
+      line.add("path", "native")
+      line.add("model", label)
+      line.add("record", 3200)
+      #expect(line.line == "take: path=native model=\(label) record=3200")
+    }
+  }
 }
 
 struct TakeDaemonStateTests {

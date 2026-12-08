@@ -172,6 +172,9 @@ final class SettingsModel: ObservableObject {
 
   var editable: Bool { config != nil && !saving && !recording }
   var provider: String { config?.transcription.provider ?? "parakeet" }
+  /// Whether takes run on this Mac (Parakeet or Cohere), so the live
+  /// transcription opt-in applies.
+  var isLocalProvider: Bool { TranscriptionSettings.isLocalProvider(provider) }
   func adopt(_ config: AppConfig) {
     if self.config?.transcription.provider != config.transcription.provider { keyDraft = "" }
     self.config = config

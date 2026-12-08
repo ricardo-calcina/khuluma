@@ -29,6 +29,13 @@ struct LiveSessionTests {
     sine(seconds: 13) + silence(seconds: 0.5) + sine(seconds: 13) + silence(seconds: 0.5) + sine(seconds: 1)
   }
 
+  /// Cohere's segments are longer and slower, and a cold warmup lands in
+  /// the first one: the stop-time wait has to allow for it.
+  @Test func finishTimeoutFollowsTheProvider() {
+    #expect(LiveSession.finishTimeout(provider: "cohere") == 60)
+    #expect(LiveSession.finishTimeout(provider: "parakeet") == 15)
+  }
+
   @Test func twoCutsGiveTwoPartsInOrder() throws {
     let session = session()
     session.feed(twoPauseAudio)

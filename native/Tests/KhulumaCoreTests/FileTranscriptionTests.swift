@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import Testing
 @testable import KhulumaCore
+import KhulumaProtocol
 
 private func scratch() throws -> URL {
   let url = FileManager.default.temporaryDirectory.appendingPathComponent("khuluma-ft-\(UUID().uuidString)")
@@ -241,6 +242,24 @@ struct FileTranscriberTests {
     // Anchored merge: a 2-word shared run is no anchor, so the tail is
     // dropped rather than appended as a repeat.
     #expect(result.text == "one two three four five")
+  }
+
+  /// Cohere's file pass is its own tail: a second "file-tail" request over
+  /// the last 8 s would only re-hear the first pass's audio.
+  @Test func cohereFilesTakeOnePass() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let flows = Flows()
+    let engine = FileTranscriber.Engine(name: DaemonInfo.cohereEngineName,
+                                      model: DaemonInfo.cohereModelName) { _, flow, _ in
+      flows.add(flow)
+      return "one two three four five"
+    }
+    let result = try FileTranscriber().transcribe(try wav(dir, seconds: 15), label: "x",
+                                                 workDirectory: dir, engine: engine)
+    #expect(flows.all == ["file"])
+    #expect(result.text == "one two three four five")
+    #expect(result.engine == DaemonInfo.cohereEngineName)
   }
 
   @Test func failuresUseTheCLIsWords() throws {

@@ -94,7 +94,12 @@ public struct TranscriptionSettings: Codable, Equatable, Sendable {
   }
 
   /// Whether takes run on this Mac through khulumad: Parakeet or Cohere.
-  public var isLocalProvider: Bool { provider == "parakeet" || provider == "cohere" }
+  public static func isLocalProvider(_ provider: String) -> Bool {
+    provider == "parakeet" || provider == "cohere"
+  }
+
+  /// This take's provider, see `isLocalProvider(_:)`.
+  public var isLocalProvider: Bool { Self.isLocalProvider(provider) }
 
   /// The model version the daemon loads for this provider. Cohere has one
   /// model, whatever `model_version` says; Parakeet keeps its configured one.

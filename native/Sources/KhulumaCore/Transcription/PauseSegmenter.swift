@@ -15,6 +15,19 @@ public struct PauseSegmenter: Sendable {
     public var maxThresholdDb: Float = -38
     public var forcedSearchMs = 5_000    // a forced cut looks this far back for the quietest spot
     public init() {}
+
+    /// The cuts for "transcribe while recording" on a provider. Cohere
+    /// transcribes at most 35 s of audio per encoder chunk, and a live segment
+    /// is fed with the final pass's 4 s of context and a 500 ms tail pad on
+    /// top, so its segments stay at 24 s (28.5 s at the worst) where Parakeet,
+    /// with no such cap, cuts later and less often.
+    public static func live(provider: String) -> Config {
+      var config = Config()
+      config.pauseMs = 500
+      config.minSegmentMs = provider == "cohere" ? 18_000 : 12_000
+      config.maxSegmentMs = provider == "cohere" ? 24_000 : 30_000
+      return config
+    }
   }
 
   public struct Cut: Equatable, Sendable {

@@ -359,6 +359,27 @@ import Testing
             == .keep(KeptTake(reason: TranscriptionSettings.modelMissing, category: "model_missing")))
   }
 
+  /// Which providers run on this Mac: the live transcription opt-in and the
+  /// take route both key off this.
+  @Test func localProvidersAreParakeetAndCohere() {
+    #expect(TranscriptionSettings.isLocalProvider("parakeet"))
+    #expect(TranscriptionSettings.isLocalProvider("cohere"))
+    #expect(!TranscriptionSettings.isLocalProvider("elevenlabs"))
+    #expect(!TranscriptionSettings.isLocalProvider("unknown"))
+  }
+
+  /// Cohere takes get one model pass: the 8 s tail rescue is Parakeet's.
+  @Test func cohereSkipsTheTailRescuePass() throws {
+    let root = try Root(); defer { root.cleanup() }
+    var settings = AppSettings()
+    settings.transcription.provider = "parakeet"
+    #expect(AppConfig(settings: settings, environment: root.environment()).transcription.tailRescue)
+    settings.transcription.provider = "cohere"
+    let cohere = AppConfig(settings: settings, environment: root.environment())
+    #expect(cohere.transcription.provider == "cohere")
+    #expect(!cohere.transcription.tailRescue)
+  }
+
   /// Scribe keeps its key requirement and its own route now that a second
   /// local provider exists.
   @Test func elevenLabsStaysTheCloudProvider() throws {

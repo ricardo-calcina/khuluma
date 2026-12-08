@@ -16,6 +16,7 @@ extension TakePipeline {
     func logTake(_ outcome: String, endedAt: Double? = nil, _ extra: (inout TakeLog) -> Void = { _ in }) {
       var line = TakeLog()
       line.add("path", "scribe")
+      line.add("model", transcription.modelLabel)
       line.add("outcome", outcome)
       line.add("record", recordMs)
       line.add("total", ms: (endedAt ?? monotonicMs()) - stopAt)

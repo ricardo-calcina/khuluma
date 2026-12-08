@@ -613,12 +613,12 @@ struct SettingsView: View {
     }
     SettingsCard("Dictation") {
       SettingsRow("Transcribe while recording",
-                  note: "Finishes long dictation faster and saves the recording to disk as you speak. Parakeet only.",
+                  note: "Finishes long dictation faster and saves the recording to disk as you speak. Local models only.",
                   first: true) {
         Toggle("Transcribe while recording", isOn: Binding(get: { model.liveTranscription },
                                                            set: model.setLiveTranscription))
           .labelsHidden()
-          .disabled(model.provider != "parakeet")
+          .disabled(!model.isLocalProvider)
       }
       if showsLanguage {
         SettingsRow("Language", note: languageNote) {

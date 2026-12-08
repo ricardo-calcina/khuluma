@@ -32,9 +32,12 @@ public enum AudioPrep {
 
   /// The tail-rescue window, in ms, or nil when the CLI would not rescue:
   /// rescue off, audio shorter than the minimum, or not longer than the
-  /// window plus one second.
+  /// window plus one second. Cohere never rescues either: a second pass would
+  /// transcribe the same tail twice for one model, and its 35 s encoder chunk
+  /// is already covered by the first pass.
   public static func tailRescueWindowMs(paddedSampleCount: Int, settings: TranscriptionSettings) -> Int? {
-    guard settings.tailRescue, var window = settings.rescueMs, let minimum = settings.rescueMinMs else { return nil }
+    guard settings.tailRescue, settings.provider != "cohere",
+          var window = settings.rescueMs, let minimum = settings.rescueMinMs else { return nil }
     let duration = ffprobeDurationMs(sampleCount: paddedSampleCount)
     guard duration >= minimum else { return nil }
     window = max(window, 1000)

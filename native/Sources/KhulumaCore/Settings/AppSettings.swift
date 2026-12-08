@@ -502,7 +502,8 @@ extension AppConfig {
     let transcription = TranscriptionSettings(
       socketPath: env.defaultSocketPath, modelPath: modelPath,
       modelVersion: model?.version,
-      modelLabel: label, language: s.transcription.language, tailPadMs: "500", tailRescue: true,
+      modelLabel: label, language: s.transcription.language, tailPadMs: "500",
+      tailRescue: s.transcription.provider != "cohere",
       tailRescueMs: "", tailRescueMinMs: "", keepLogs: s.debug.keepLogs,
       timeoutSeconds: "600", provider: s.transcription.provider,
       keyAvailable: env.keyCheck?() ?? env.keyAvailable, scribeTagAudioEvents: s.transcription.scribeTagAudioEvents)

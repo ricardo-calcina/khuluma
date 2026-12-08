@@ -471,8 +471,9 @@ final class AppController: NSObject, NSApplicationDelegate {
       }
       environment.begin(takeID: takeID, keepAwake: settingsModel.keepAwakeWhileRecording)
       // "Transcribe while recording": spool to disk and feed the segmenter
-      // on a 250 ms timer while the take runs. Parakeet only, opt-in.
-      if settingsModel.liveTranscription, config?.transcription.provider == "parakeet",
+      // on a 250 ms timer while the take runs. Local models (Parakeet and
+      // Cohere) only, opt-in.
+      if settingsModel.liveTranscription, config?.transcription.isLocalProvider == true,
          let native = config?.native {
         take?.live = LiveTake.start(takeId: takeID.uuidString.lowercased(), transcription: native.transcription,
                                     modelPath: native.modelPath, recorder: recorder)

@@ -130,6 +130,13 @@ public final class LiveSession: @unchecked Sendable {
     }
   }
 
+  /// How long `finish` waits for the queued segments at stop. Cohere's
+  /// segments are longer and slower (a cold warmup lands in the first one),
+  /// so timing out there would throw the prefix away for nothing.
+  public static func finishTimeout(provider: String) -> TimeInterval {
+    provider == "cohere" ? 60 : 15
+  }
+
   /// Waits up to `timeout` for the queued segments. `.success` only when at
   /// least one cut exists and every segment transcribed; otherwise the
   /// reason. Afterwards the session accepts nothing more.

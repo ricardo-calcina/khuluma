@@ -58,6 +58,7 @@ final class TakePipeline {
                  _ extra: (inout TakeLog) -> Void = { _ in }) {
       var line = TakeLog()
       line.add("path", "native")
+      line.add("model", transcription.modelLabel)
       line.add("outcome", outcome)
       line.add("state", probeState().rawValue)
       line.add("record", recordMs)
@@ -116,7 +117,7 @@ final class TakePipeline {
         liveReason = "settings_changed"
         live.session.cancel()
       } else {
-        switch live.session.finish(timeout: 15) {
+        switch live.session.finish(timeout: LiveSession.finishTimeout(provider: transcription.provider)) {
         case .success(let prefix):
           if prefix.coveredSamples <= samples.count {
             livePrefix = prefix
@@ -154,7 +155,9 @@ final class TakePipeline {
           }
         }
         if covered < samples.count {
-          let windowStart = LiveTranscript.FinalPass.windowStart(coveredSamples: covered, totalSamples: samples.count)
+          let windowStart = LiveTranscript.FinalPass.windowStart(
+            coveredSamples: covered, totalSamples: samples.count,
+            maxWindowMs: LiveTranscript.FinalPass.maxWindowMs(provider: transcription.provider))
           let windowStartMs = windowStart * 1000 / AudioPrep.sampleRate
           let windowSpans = SpansBox()
           var result = try pass(from: windowStart, spans: windowSpans, settings: windowSettings)

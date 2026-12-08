@@ -120,10 +120,7 @@ extension LiveTake {
     // for no mergeable benefit. The take's final open segment keeps tail
     // rescue in processNatively.
     segmentSettings.tailRescue = false
-    var segmenterConfig = PauseSegmenter.Config()
-    segmenterConfig.minSegmentMs = 12_000
-    segmenterConfig.maxSegmentMs = 30_000
-    segmenterConfig.pauseMs = 500
+    let segmenterConfig = PauseSegmenter.Config.live(provider: transcription.provider)
     let settings = segmentSettings
     let client = DaemonClient(socketPath: settings.socketPath)
     let session = LiveSession(config: segmenterConfig) { samples in

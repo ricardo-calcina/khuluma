@@ -11,7 +11,8 @@ import KhulumaDaemonKit
 //
 //   native/.build/debug/khuluma-live-sim transcribe <file>...
 //
-// Tuning knobs (milliseconds, parsed as ints when present):
+// Tuning knobs (milliseconds, parsed as ints when present; the defaults are
+// the selected provider's live cuts, `PauseSegmenter.Config.live`):
 // KHULUMA_LIVE_MIN_MS, KHULUMA_LIVE_MAX_MS, KHULUMA_LIVE_PAUSE_MS;
 // KHULUMA_LIVE_NO_SEGMENT_TAIL=1 and KHULUMA_LIVE_TAIL_ONLY=1 as below.
 // stderr gains a `live:` line of per-file figures after each `Done in`.
@@ -27,11 +28,27 @@ final class LiveSim: @unchecked Sendable {
   /// KHULUMA_LIVE_TAIL_ONLY=1: the last open segment transcribed alone (pre-FinalPass).
   var tailOnly = false
   var finalFallback = false
+  /// The provider the run resolved (settings.json): its cuts and its final
+  /// pass window decide what the simulation measures.
+  var provider = "parakeet"
   var config = PauseSegmenter.Config()
+  // KHULUMA_LIVE_*_MS overrides, applied after the provider's cuts.
+  var minMs: Int?
+  var maxMs: Int?
+  var pauseMs: Int?
   var engine: ASREngine?
   var modelURL: URL?
   var modelVersion = ""
   var warmed = false
+
+  /// The provider's live cuts, then the experiment's env overrides.
+  func configure(provider name: String) {
+    provider = name
+    config = PauseSegmenter.Config.live(provider: name)
+    if let minMs { config.minSegmentMs = minMs }
+    if let maxMs { config.maxSegmentMs = maxMs }
+    if let pauseMs { config.pauseMs = pauseMs }
+  }
 
   // Per-file figures for the `live:` stderr line.
   var input = ""
@@ -105,11 +122,13 @@ final class LiveSim: @unchecked Sendable {
       warmed = true
       _ = try FileCommandRunner.runBlocking { try await engine.warmup(modelURL: modelURL, modelVersion: self.modelVersion) }
     }
-    let transcriber = NativeTranscriber(settings: TranscriptionSettings(socketPath: "", modelPath: nil))
+    let transcriber = NativeTranscriber(
+      settings: TranscriptionSettings(socketPath: "", modelPath: nil,
+                                      tailRescue: provider != "cohere", provider: provider))
     // KHULUMA_LIVE_NO_SEGMENT_TAIL: finished segments skip the tail pass;
     // the last open one and WHOLE keep it.
-    var noTailSettings = TranscriptionSettings(socketPath: "", modelPath: nil)
-    noTailSettings.tailRescue = false
+    let noTailSettings = TranscriptionSettings(socketPath: "", modelPath: nil, tailRescue: false,
+                                               provider: provider)
     let noTailTranscriber = NativeTranscriber(settings: noTailSettings)
     let pass: NativeTranscriber.TranscribePass = { url, flow in
       let result = try FileCommandRunner.runBlocking {
@@ -152,7 +171,9 @@ final class LiveSim: @unchecked Sendable {
       // The app's final pass: the open tail with covered audio before it,
       // merged on shared words (KHULUMA_LIVE_TAIL_ONLY=1: the old tail alone).
       if last, !tailOnly, !parts.isEmpty, from < to {
-        let windowStart = LiveTranscript.FinalPass.windowStart(coveredSamples: from, totalSamples: to)
+        let windowStart = LiveTranscript.FinalPass.windowStart(
+          coveredSamples: from, totalSamples: to,
+          maxWindowMs: LiveTranscript.FinalPass.maxWindowMs(provider: provider))
         let result = try noTailTranscriber.transcribeTimed(samples: Array(samples[windowStart..<to]), passes: pass)
         let prefix = LiveTranscript.join(parts).text
         if let merged = LiveTranscript.FinalPass.merge(prefix: prefix, window: result.transcript) {
@@ -180,22 +201,25 @@ func liveEngine(path: String, version: String) -> FileTranscriber.Engine {
   live.engine = engine
   live.modelURL = URL(fileURLWithPath: path, isDirectory: true)
   live.modelVersion = version
-  return FileTranscriber.Engine(name: DaemonInfo.engineName, model: live.modelURL!.lastPathComponent) { wav, _, _ in
+  return FileTranscriber.Engine(name: DaemonInfo.engineName(forModelVersion: version),
+                                model: live.modelURL!.lastPathComponent) { wav, _, _ in
     try live.transcribeSimulated(wav: wav)
   }
 }
 
 let liveEnvironment = ProcessInfo.processInfo.environment
 let live = LiveSim.shared
-if let ms = liveEnvironment["KHULUMA_LIVE_MIN_MS"].flatMap(Int.init) { live.config.minSegmentMs = ms }
-if let ms = liveEnvironment["KHULUMA_LIVE_MAX_MS"].flatMap(Int.init) { live.config.maxSegmentMs = ms }
-if let ms = liveEnvironment["KHULUMA_LIVE_PAUSE_MS"].flatMap(Int.init) { live.config.pauseMs = ms }
+live.minMs = liveEnvironment["KHULUMA_LIVE_MIN_MS"].flatMap(Int.init)
+live.maxMs = liveEnvironment["KHULUMA_LIVE_MAX_MS"].flatMap(Int.init)
+live.pauseMs = liveEnvironment["KHULUMA_LIVE_PAUSE_MS"].flatMap(Int.init)
 if liveEnvironment["KHULUMA_LIVE_NO_SEGMENT_TAIL"] == "1" { live.noSegmentTail = true }
 if liveEnvironment["KHULUMA_LIVE_TAIL_ONLY"] == "1" { live.tailOnly = true }
 
 FileCommandRunner.run(
   makeEngine: {
-    let model = try FileCommandRunner.resolveModel().model
+    let (settings, model) = try FileCommandRunner.resolveModel()
+    // The simulation's cuts and windows follow the provider the app resolved.
+    live.configure(provider: settings.transcription.provider)
     return liveEngine(path: model.path, version: model.version)
   },
   stderrLine: { line, write in
