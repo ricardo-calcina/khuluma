@@ -38,12 +38,37 @@ public enum FileCommandRunner {
   }
 
   /// The model loaded in this process.
-  public static func inProcessEngine(path: String, version: String) -> FileTranscriber.Engine {
+  public static func inProcessEngine(
+    path: String, version: String, language: String? = nil
+  ) -> FileTranscriber.Engine {
     let engine = ASREngine()
     let modelURL = URL(fileURLWithPath: path, isDirectory: true)
-    return FileTranscriber.Engine(name: DaemonInfo.engineName, model: modelURL.lastPathComponent) { wav, _, _ in
-      try runBlocking { try await engine.transcribe(audioURL: wav, modelURL: modelURL, modelVersion: version).text }
+    return FileTranscriber.Engine(
+      name: DaemonInfo.engineName(forModelVersion: version),
+      model: DaemonInfo.modelName(forModelVersion: version, path: path)
+    ) { wav, _, _ in
+      try runBlocking {
+        try await engine.transcribe(
+          audioURL: wav, modelURL: modelURL, modelVersion: version, language: language).text
+      }
     }
+  }
+
+  /// FluidAudio's shared cache folder for a model version (Parakeet's, or
+  /// Cohere's `q8/`), or an isolated run's own folder.
+  public static func defaultModelPath(version: String) -> String {
+    let environment = ProcessInfo.processInfo.environment
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    guard version == DaemonInfo.cohereModelVersion else {
+      return AppRuntimePaths.defaultModelDirectory(
+        environment: environment, home: home,
+        sharedCache: AsrModels.defaultCacheDirectory(for: version == "v2" ? .v2 : .v3)).path
+    }
+    // Cohere's cache is two folders deep, so the isolated folder keeps both.
+    return AppRuntimePaths.defaultModelDirectory(
+      environment: environment, home: home,
+      sharedCache: MLModelConfigurationUtils.defaultModelsDirectory(for: .cohereTranscribe2NanoCoreml),
+      cacheRoot: MLModelConfigurationUtils.defaultModelsDirectory()).path
   }
 
   /// The app's settings and the model they resolve to, read-only (the
@@ -51,11 +76,10 @@ public enum FileCommandRunner {
   public static func resolveModel() throws -> (settings: AppSettings, model: (path: String, version: String)) {
     let support = AppRuntimePaths.support
     var environment = SettingsEnvironment.current(appFolder: support)
-    // The same default model folder as the app: FluidAudio's shared cache,
-    // or a private one in isolated runs.
-    environment.defaultModelPath = AppRuntimePaths.defaultModelDirectory(
-      environment: ProcessInfo.processInfo.environment, home: FileManager.default.homeDirectoryForCurrentUser,
-      sharedCache: AsrModels.defaultCacheDirectory(for: .v3)).path
+    // The same default model folders as the app: FluidAudio's shared caches,
+    // or private ones in isolated runs.
+    environment.defaultModelPath = defaultModelPath(version: "v3")
+    environment.defaultCohereModelPath = defaultModelPath(version: DaemonInfo.cohereModelVersion)
     environment.modelAvailable = { ModelBundleCheck.isComplete($0, required: requiredFiles($1)) }
     var store = SettingsStore(folder: support)
     store.readOnly = true
@@ -67,7 +91,10 @@ public enum FileCommandRunner {
   }
 
   static func requiredFiles(_ version: String) -> Set<String> {
-    (version == "v2" ? ModelNames.ASR.requiredModels : ModelNames.ASR.requiredModelsV3(precision: .int8))
+    guard version != DaemonInfo.cohereModelVersion else {
+      return ModelNames.CohereTranscribe.requiredModels
+    }
+    return (version == "v2" ? ModelNames.ASR.requiredModels : ModelNames.ASR.requiredModelsV3(precision: .int8))
       .union([ModelNames.ASR.vocabularyFile])
   }
 

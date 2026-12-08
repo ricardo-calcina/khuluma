@@ -11,7 +11,8 @@ func makeEngine() throws -> FileTranscriber.Engine {
   let (settings, model) = try FileCommandRunner.resolveModel()
   let socket = DaemonSocketPath.prepared(support: AppRuntimePaths.support)
   let status = socket.issue == nil ? DaemonClient(socketPath: socket.resolved.path).status(timeout: 1) : nil
-  let local = FileCommandRunner.inProcessEngine(path: model.path, version: model.version)
+  let local = FileCommandRunner.inProcessEngine(
+    path: model.path, version: model.version, language: settings.transcription.language)
   switch FileEngineChoice.choose(model: model, daemon: status) {
   case .noModel: throw FileTranscribeOptions.UsageError(FileEngineChoice.noModelMessage)
   case .inProcess: return local

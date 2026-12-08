@@ -1,5 +1,29 @@
 import Foundation
 
+/// How the on-screen recording indicator draws the live voice (Settings ›
+/// Recording › Indicator style), stored as `hud.style` in settings.json.
+///
+/// `bars` is the original ember waveform; the dot-matrix styles share one
+/// pill and one canvas (see `HUDDotMatrix`), so another character is a theme
+/// there rather than another case in the worker's layout.
+public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
+  case bars
+  case oscilloscope
+  case yarnCat = "yarn_cat"
+
+  public var title: String {
+    switch self {
+    case .bars: return "Bars"
+    case .oscilloscope: return "Oscilloscope"
+    case .yarnCat: return "Yarn Cat"
+    }
+  }
+
+  /// The dot-matrix styles animate themselves; only `bars` reads the 9-bar
+  /// level history.
+  public var isDotMatrix: Bool { self != .bars }
+}
+
 /// Where the on-screen recording indicator sits (Settings › Recording ›
 /// Indicator position), stored as `hud.position` in settings.json.
 public enum HUDPosition: String, Codable, CaseIterable, Hashable, Sendable {

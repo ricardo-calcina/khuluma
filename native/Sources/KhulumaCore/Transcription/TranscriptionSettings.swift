@@ -1,4 +1,5 @@
 import Foundation
+import KhulumaProtocol
 
 /// The transcription settings takes use (built from settings.json). Numeric
 /// values stay raw strings, parsed with the rules the CLI used, so behaviour
@@ -87,13 +88,27 @@ public struct TranscriptionSettings: Codable, Equatable, Sendable {
   public var blocker: String? {
     // Scribe runs natively (`AppConfig.scribe`); it needs no local model.
     if provider == "elevenlabs" { return nil }
-    if provider != "parakeet" { return "unsupported transcription provider" }
+    if !isLocalProvider { return "unsupported transcription provider" }
     if modelPath?.isEmpty ?? true { return Self.modelMissing }
     return nil
   }
 
+  /// Whether takes run on this Mac through khulumad: Parakeet or Cohere.
+  public var isLocalProvider: Bool { provider == "parakeet" || provider == "cohere" }
+
+  /// The model version the daemon loads for this provider. Cohere has one
+  /// model, whatever `model_version` says; Parakeet keeps its configured one.
+  public var localModelVersion: String {
+    provider == "cohere" ? DaemonInfo.cohereModelVersion : (modelVersion ?? "v3")
+  }
+
   /// No usable model yet: the app downloads it on first run.
   public static let modelMissing = "speech model still downloading"
+
+  /// The languages Cohere Transcribe 2.0 Nano recognises, as its prompt
+  /// takes them (`CohereAsrConfig.Language` in FluidAudio); "auto" is not
+  /// one of them: it means detect.
+  public static let cohereLanguages = ["en", "fr", "de", "es", "it", "pt", "nl", "pl", "el", "ar", "zh", "ja", "ko", "vi"]
 
   /// Silence appended before ASR, in ms (0 = none).
   public var tailPad: Int? { Self.bashInt(tailPadMs.isEmpty ? "500" : tailPadMs, default: 500).map { max(0, $0) } }

@@ -14,7 +14,8 @@ final class QuickActionService: NSObject {
   /// recording or in flight.
   var dictationBusy: () -> Bool = { false }
   var localDaemon: () -> DaemonProcess? = { nil }
-  var prepareLocalModel: () -> Void = {}
+  /// Starts the local model download for a version ("v3", "cohere-2-nano").
+  var prepareLocalModel: (String) -> Void = { _ in }
   /// The current settings (any queue).
   var loadConfig: () -> AppConfig?
   private let queue = DispatchQueue(label: "khuluma.quick-action", qos: .utility)
@@ -81,10 +82,10 @@ final class QuickActionService: NSObject {
     guard let config = loadConfig() else { throw FileTranscriber.Failure("Khuluma is still starting") }
     let t = config.transcription
     guard let model = t.modelPath, !model.isEmpty else {
-      DispatchQueue.main.sync { prepareLocalModel() }
+      DispatchQueue.main.sync { prepareLocalModel(t.localModelVersion) }
       throw FileTranscriber.Failure("The local model isn't ready. Try again after it downloads.")
     }
-    let version = t.modelVersion ?? "v3"
+    let version = t.localModelVersion
     guard !t.socketPath.isEmpty, let daemon = DispatchQueue.main.sync(execute: localDaemon) else {
       throw FileTranscriber.Failure("Khuluma's speech engine is unavailable")
     }

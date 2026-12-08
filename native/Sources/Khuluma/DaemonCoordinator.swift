@@ -9,8 +9,13 @@ final class DaemonCoordinator {
   private(set) var daemon: DaemonProcess?
   /// Keeps the daemon warm; nil until `start`.
   private var supervisor: DaemonSupervisor?
-  /// First-run model download.
+  /// One provisioner per model version: switching provider must not abandon
+  /// a download in flight (its cross-process lock would never be released).
+  private var provisioners: [String: ModelProvisioner] = [:]
+  /// First-run model download, for whichever local model is in use.
   private var models: ModelProvisioner?
+  /// The model version `models` provisions (nil until the first request).
+  private var provisioningVersion: String?
   /// Why supervision is off, as last logged ("" = on).
   private var supervisionNote: String?
   private var supervisedTarget: DaemonSupervisor.Target?
@@ -36,9 +41,22 @@ final class DaemonCoordinator {
     supervisor?.trigger(trigger)
   }
 
-  /// Downloads the default model if it isn't there (FluidAudio's cache), without blocking takes.
-  func prepareLocalModel() {
-    models?.ensure(configured: nil, fallback: SpeechModel.defaultPath)
+  /// Downloads the local model for `version` if it isn't there (FluidAudio's
+  /// cache), without blocking takes. Switching model (Parakeet ↔ Cohere)
+  /// points the menu at that model's provisioner; the other one carries on if
+  /// it was mid-download.
+  func prepareLocalModel(version: String) {
+    let provisioner = provisioners[version] ?? {
+      let created = ModelProvisioner(environment: SpeechModel.environment(version: version)) { [weak self] state in
+        // The run loop, not main.async: the menu may be open, showing progress.
+        onMainRunLoop { self?.showModelState(state, version: version) }
+      }
+      provisioners[version] = created
+      return created
+    }()
+    models = provisioner
+    provisioningVersion = version
+    provisioner.ensure(configured: nil, fallback: SpeechModel.defaultPath(version: version))
   }
 
   /// Sets up the daemon, the model download and supervision (no daemon
@@ -62,10 +80,6 @@ final class DaemonCoordinator {
     daemon.onRestart = { [weak self] in
       DispatchQueue.main.async { self?.supervisor?.trigger(.restarted) }
     }
-    models = ModelProvisioner(environment: SpeechModel.environment) { [weak self] state in
-      // The run loop, not main.async: the menu may be open, showing progress.
-      onMainRunLoop { self?.showModelState(state) }
-    }
     var supervision = DaemonSupervisor.Environment(
       probe: { path, timeout in DaemonClient(socketPath: path).status(timeout: timeout) },
       warmup: DaemonSupervisor.ownedWarmup(process: daemon),
@@ -88,9 +102,22 @@ final class DaemonCoordinator {
       Log.write("supervisor: " + (note.isEmpty ? "keeping the daemon warm" : "off (\(note))"))
       supervisionNote = note
     }
-    // No model yet: get it (FluidAudio's cache), without blocking takes.
-    if config.transcription.provider == "parakeet", config.transcription.modelPath == nil {
-      prepareLocalModel()
+    if config.transcription.isLocalProvider {
+      // No model yet: get it (FluidAudio's cache), without blocking takes.
+      // With one resolved there is nothing to download, so nothing may keep
+      // showing (or later finish) as this provider's progress.
+      if config.transcription.modelPath == nil {
+        prepareLocalModel(version: config.transcription.localModelVersion)
+      } else {
+        provisioningVersion = nil
+        models = nil
+      }
+    } else {
+      // Cloud dictation: any local model's progress must leave the menu now,
+      // not when a download nobody is waiting for happens to finish.
+      provisioningVersion = nil
+      models = nil
+      menu.showDaemon(nil)
     }
     guard target != supervisedTarget else { return }
     supervisedTarget = target
@@ -104,14 +131,18 @@ final class DaemonCoordinator {
 
   /// Download progress in the menu; once the model is in, settings are
   /// re-resolved so supervision starts, and saved takes are retried.
-  private func showModelState(_ state: ModelProvisioner.State) {
+  private func showModelState(_ state: ModelProvisioner.State, version: String) {
+    // A download for a model we have since switched away from still finishes;
+    // its progress must not drive the menu or a retry of the wrong takes.
+    guard provisioningVersion == version else { return }
     switch state {
     case .present(let path):
       Log.write("model: ready at \(path)")
       menu.showDaemon(nil)
-      // A Local Finder request can provision Parakeet while dictation uses
-      // Scribe. That request must not trigger cloud recovery of old dictation.
-      guard provider() == "parakeet" else { return }
+      // A Local Finder request can provision the local model while dictation
+      // uses Scribe. That request must not trigger cloud recovery of old
+      // dictation.
+      guard provider() != "elevenlabs" else { return }
       onModelReady()
     case .downloading:
       if supervisedTarget == nil { menu.showDaemon(state.menuTitle) }
@@ -123,6 +154,9 @@ final class DaemonCoordinator {
     }
   }
 
+  /// The model the menu names ("Parakeet" or "Cohere").
+  private var localModelName: String { provider() == "cohere" ? "Cohere" : "Parakeet" }
+
   private func showDaemonState(_ state: DaemonSupervisor.State) {
     guard provider() != "elevenlabs" else { menu.showDaemon(nil); return }
     switch state {
@@ -132,9 +166,9 @@ final class DaemonCoordinator {
       menu.showDaemon(nil)
       onReady()
     case .warming(let reason):
-      menu.showDaemon("Parakeet: warming up (\(reason))")
+      menu.showDaemon("\(localModelName): warming up (\(reason))")
     case .unavailable(let reason):
-      menu.showDaemon("Parakeet: unavailable (\(reason))")
+      menu.showDaemon("\(localModelName): unavailable (\(reason))")
     }
   }
 }

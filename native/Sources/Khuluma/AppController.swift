@@ -142,7 +142,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       return self.pipeline == nil || self.take != nil || self.quit.inFlight.count > 0
     }
     service.localDaemon = { [weak self] in self?.engine.daemon }
-    service.prepareLocalModel = { [weak self] in self?.engine.prepareLocalModel() }
+    service.prepareLocalModel = { [weak self] version in self?.engine.prepareLocalModel(version: version) }
     quickAction = service
     NSApp.servicesProvider = service
     NSUpdateDynamicServices()
@@ -614,7 +614,8 @@ final class AppController: NSObject, NSApplicationDelegate {
   private func refreshStatus() {
     hud.update(phase: status.phase, recordingStartedAt: take?.startedAt,
                enabled: settingsModel.showRecordingHUD,
-               position: settingsModel.hud.position, showTimer: settingsModel.hud.showTimer)
+               position: settingsModel.hud.position, showTimer: settingsModel.hud.showTimer,
+               style: settingsModel.hud.style)
     menu.show(status, recording: take != nil)
     settingsModel.recording = take != nil || starter.isStarting || status.processing > 0
   }
@@ -661,7 +662,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     // A new edge or timer applies to the capsule already on screen; a hidden
     // or already dismissed one stays down.
     if hudChanged {
-      hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer)
+      hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
+                    style: settings.hud.style)
     }
   }
 
@@ -687,7 +689,8 @@ final class AppController: NSObject, NSApplicationDelegate {
       Log.write("settings: pipeline " + (fresh.nativePipelineBlocker.map { "takes kept (\($0))" } ?? "ready"))
     }
     if hudChanged {
-      hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer)
+      hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
+                    style: settings.hud.style)
     }
   }
 

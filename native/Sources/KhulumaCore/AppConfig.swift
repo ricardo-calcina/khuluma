@@ -145,9 +145,10 @@ public struct AppConfig: Decodable, Equatable, Sendable {
 
   /// Why Khuluma must not keep its daemon warm, or nil if it may. The app
   /// owns its daemon and takes need it, so only the provider and the model
-  /// decide (the CLI-era `supervise_daemon` switch is retired).
+  /// decide (the CLI-era `supervise_daemon` switch is retired). Both local
+  /// providers (Parakeet and Cohere) run through that daemon.
   public var supervisionBlocker: String? {
-    guard transcription.provider == "parakeet" else { return "cloud transcription selected" }
+    guard transcription.isLocalProvider else { return "cloud transcription selected" }
     guard transcription.modelPath?.isEmpty == false else { return TranscriptionSettings.modelMissing }
     return nil
   }
@@ -169,9 +170,15 @@ public struct AppConfig: Decodable, Equatable, Sendable {
   /// What the native path needs, or nil when it can't run (see
   /// `nativePipelineBlocker`, and a missing model path).
   public var native: (transcription: TranscriptionSettings, cleanup: CleanupSettings, modelPath: String)? {
-    guard transcription.provider == "parakeet", nativePipelineBlocker == nil,
+    guard transcription.isLocalProvider, nativePipelineBlocker == nil,
           let modelPath = transcription.modelPath else { return nil }
     return (transcription, cleanup, modelPath)
+  }
+
+  /// What the take log and history call the model that transcribed a take.
+  static func modelLabel(provider: String, modelPath: String?) -> String {
+    guard provider != "cohere" else { return "cohere-transcribe-2.0-nano" }
+    return modelPath.map { ($0 as NSString).lastPathComponent } ?? "parakeet-unresolved"
   }
 
   /// What the native ElevenLabs Scribe route needs, or nil when Scribe isn't chosen.

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import KhulumaCore
+import KhulumaProtocol
 
 /// settings.json for the app: where it lives, how it resolves (the model
 /// folder through FluidAudio, the app's own daemon socket), reloads, and every
@@ -12,11 +13,12 @@ final class SettingsCoordinator {
   static let daemonSocket = DaemonSocketPath.prepared(support: AppRuntimePaths.support)
 
   let store = SettingsStore()
-  /// The model folder resolves through FluidAudio (its shared cache, and
-  /// whether a folder holds a complete model).
+  /// The model folders resolve through FluidAudio (its shared caches, and
+  /// whether a folder holds a complete model) for both local models.
   let environment: SettingsEnvironment = {
     var environment = SettingsEnvironment.current()
-    environment.defaultModelPath = SpeechModel.defaultPath
+    environment.defaultModelPath = SpeechModel.defaultPath(version: "v3")
+    environment.defaultCohereModelPath = SpeechModel.defaultPath(version: DaemonInfo.cohereModelVersion)
     environment.modelAvailable = { SpeechModel.isComplete($0, version: $1) }
     // An unsafe socket folder: no socket at all (takes find the daemon
     // unreachable and are kept in recovered; the supervisor says why).

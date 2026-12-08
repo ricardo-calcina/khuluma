@@ -27,6 +27,26 @@ struct IsolationPathsTests {
             == "/fixture/support/models/parakeet-tdt-0.6b-v3")
   }
 
+  /// Cohere's cache is a repo folder with its precision folder inside, so an
+  /// isolated run keeps both under its own models root.
+  @Test func cohereCacheKeepsItsRepoAndPrecisionFolders() {
+    let models = URL(fileURLWithPath: "/Users/x/Library/Application Support/FluidAudio/Models")
+    let cohere = models.appendingPathComponent("cohere-transcribe-2.0-nano/q8")
+    #expect(AppRuntimePaths.defaultModelDirectory(environment: [:], home: home, sharedCache: cohere) == cohere)
+    #expect(AppRuntimePaths.defaultModelDirectory(
+      environment: isolated, home: home, sharedCache: cohere, cacheRoot: models).path
+            == "/fixture/support/models/cohere-transcribe-2.0-nano/q8")
+    var overridden = isolated
+    overridden["KHULUMA_DEFAULT_MODEL_DIR"] = "/fixture/models"
+    #expect(AppRuntimePaths.defaultModelDirectory(
+      environment: overridden, home: home, sharedCache: cohere, cacheRoot: models).path
+            == "/fixture/models/cohere-transcribe-2.0-nano/q8")
+    // Without the root, only the last folder name is known, under the parent.
+    #expect(AppRuntimePaths.defaultModelDirectory(
+      environment: isolated, home: home, sharedCache: cohere).path
+            == "/fixture/support/models/q8")
+  }
+
   @Test func isolatedDataOverridesCantPointAtRealData() {
     for (key, value) in [("KHULUMA_DEFAULT_MODEL_DIR", "/Users/x/Library/Application Support/FluidAudio/Models"),
                          ("KHULUMA_DEFAULT_MODEL_DIR", "/Users/x/Library/Application Support/Khuluma/models"),

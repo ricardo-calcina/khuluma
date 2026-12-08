@@ -74,6 +74,20 @@ struct SpeechPaceTranscriptionTests {
     #expect(result.speechMs == nil)
   }
 
+  /// Cohere Transcribe 2.0 Nano returns no word spans at all: a take (here
+  /// long enough for a tail-rescue pass too) keeps its transcript and reports
+  /// speaking time as unknown rather than guessing.
+  @Test func cohereTakesKeepTheirTranscriptWithoutSpans() throws {
+    let samples = [Float](repeating: 0, count: 16_000 * 13)
+    let result = try NativeTranscriber(settings: settings).transcribeTimed(samples: samples, passes: { _, flow in
+      NativeTranscriber.Pass(text: flow == "inline" ? "hello there" : "there friend", wordSpansMs: nil)
+    })
+    #expect(result.timings.passes.count == 2)
+    #expect(!result.transcript.isEmpty)
+    #expect(result.speechMs == nil)
+    #expect(result.captureSamples == samples.count)
+  }
+
   @Test func scribeWordsGiveSpeechTime() {
     let words: [[String: Any]] = [
       ["text": "hello", "start": 0.1, "end": 0.5, "type": "word"],

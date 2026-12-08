@@ -39,10 +39,15 @@ let package = Package(
     ),
   ],
   dependencies: [
-    // Pinned exactly: minor releases change the transcription API and model
-    // files. 0.15.6 reads the same Parakeet v3 folder (JointDecisionv3) as
-    // FluidAudio's own cache, so one model copy can serve other apps too.
-    .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.15.6"),
+    // Pinned to a commit, not a release: Cohere Transcribe 2.0 Nano
+    // (CoherePipeline, cohere-transcribe-2.0-nano-coreml q8/) landed on main
+    // after 0.15.6 and has no tag yet. It reads the same Parakeet v3 folder
+    // (JointDecisionv3) as FluidAudio's own cache, so one model copy can serve
+    // other apps too.
+    .package(
+      url: "https://github.com/FluidInference/FluidAudio.git",
+      revision: "5ce731476a5e815c42635ea79e58bf37642fcb5c"
+    ),
   ],
   targets: [
     // khulumad's wire types (requests, responses, version), shared by the

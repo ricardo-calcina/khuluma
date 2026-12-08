@@ -20,10 +20,10 @@ public struct DaemonClient: Sendable {
 
     public var errorDescription: String? {
       switch self {
-      case .unreachable(let detail): return "Parakeet daemon unreachable: \(detail)"
-      case .timedOut(let seconds): return "Parakeet daemon did not answer within \(Int(seconds))s"
-      case .protocolError(let detail): return "Parakeet daemon protocol error: \(detail)"
-      case .daemon(let code, let message): return "Parakeet daemon error \(code): \(message)"
+      case .unreachable(let detail): return "Speech daemon unreachable: \(detail)"
+      case .timedOut(let seconds): return "Speech daemon did not answer within \(Int(seconds))s"
+      case .protocolError(let detail): return "Speech daemon protocol error: \(detail)"
+      case .daemon(let code, let message): return "Speech daemon error \(code): \(message)"
       }
     }
   }

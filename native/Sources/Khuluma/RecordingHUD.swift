@@ -25,7 +25,23 @@ final class RecordingHUD {
     @Published var position: HUDPosition = .bottom
     /// The elapsed time on the capsule; off leaves just the waveform.
     @Published var showTimer = true
+    /// How the capsule draws the live voice: ember bars, or one of the
+    /// dot-matrix themes (Settings › Recording › Indicator style).
+    @Published var style: HUDStyle = .bars
+    /// The freshest level, read by the dot-matrix canvas. Deliberately not
+    /// `@Published`: 15 Hz metering must not invalidate the view tree that the
+    /// canvas animates itself at 30 fps.
+    let liveLevel = LiveLevel()
+    /// The dot-matrix simulations, held beside `liveLevel` for the same
+    /// reason: the canvas animates itself, so this is never view state (the
+    /// Command Line Tools build has no `@State` macro plugin either).
+    let dotMatrixScene = DotMatrixSceneBox()
     init(state: State = .hidden) { self.state = state }
+
+    /// A plain box the canvas reads instead of an observable property.
+    final class LiveLevel {
+      var value: Float = 0
+    }
   }
 
   private let model = Model()
@@ -48,9 +64,10 @@ final class RecordingHUD {
 
   /// Driven from `refreshStatus()`. `startedAt` is monotonic ms.
   func update(phase: ActivityStatus.Phase, recordingStartedAt: Double?, enabled: Bool,
-              position: HUDPosition = .bottom, showTimer: Bool = true) {
+              position: HUDPosition = .bottom, showTimer: Bool = true,
+              style: HUDStyle = .bars) {
     startedAt = recordingStartedAt
-    configure(position: position, showTimer: showTimer)
+    configure(position: position, showTimer: showTimer, style: style)
     guard enabled else { hide(); return }
     switch phase {
     case .recording:
@@ -60,6 +77,12 @@ final class RecordingHUD {
       // capsule; `tick` only re-anchors when the digits (and so the width) do.
       let entering: Bool
       if case .recording = model.state { entering = false } else { entering = true }
+      if entering {
+        // A new take starts its own simulation, never the last take's frame
+        // time or a half-played yarn cat; reset before `show` lays the panel
+        // out, so its first frame is not the last take's.
+        model.dotMatrixScene.reset()
+      }
       tick()
       // 15 Hz while metering (common modes, so an open menu can't stall it);
       // 0.5 s for the elapsed time alone; none at all when neither the bars
@@ -93,15 +116,28 @@ final class RecordingHUD {
   /// resizes and re-anchors it at once; a hidden one, or one already faded
   /// out, is left for `update` to place, so a dismissed error can't come back
   /// on a settings reload.
-  func configure(position: HUDPosition, showTimer: Bool) {
-    guard model.position != position || model.showTimer != showTimer else { return }
+  func configure(position: HUDPosition, showTimer: Bool, style: HUDStyle = .bars) {
+    guard model.position != position || model.showTimer != showTimer || model.style != style else {
+      return
+    }
+    let wasDotMatrix = model.style.isDotMatrix
+    let changedFrame = model.style != style || model.position != position
     model.position = position
     model.showTimer = showTimer
+    model.style = style
+    // A different style or edge draws a different grid: start its simulation
+    // afresh rather than carrying the other one's dots across.
+    if changedFrame { model.dotMatrixScene.reset() }
     // Reduce Motion with the timer off needs no ticker, and the timer alone
     // needs the slow one.
     if case .recording = model.state,
        ticker == nil || ticker?.timeInterval != recordingInterval {
       startTicker(interval: recordingInterval)
+    }
+    // A dot-matrix take only publishes its state on entry or a timer change,
+    // so the bars need a frame at once when the style comes back to them.
+    if wasDotMatrix, !style.isDotMatrix, case .recording = model.state {
+      tick()
     }
     guard model.state != .hidden, !hiding, panel?.isVisible == true else { return }
     scheduleReflow()
@@ -117,15 +153,29 @@ final class RecordingHUD {
     guard let startedAt else { return }
     let seconds = max(0, Int((monotonicMs() - startedAt) / 1000))
     let elapsed = String(format: "%d:%02d", seconds / 60, seconds % 60)
+    let entering: Bool
+    if case .recording = model.state { entering = false } else { entering = true }
+    let elapsedChanged = shownElapsed != elapsed
     // A tick moves the bars but not the capsule's edge; only a longer timer
     // (9:59 → 10:00, and only while it is shown) changes the width.
     let wider = model.showTimer && shownElapsed.count != elapsed.count
     shownElapsed = elapsed
     if metering {
-      levels.push(level())
-      model.state = .recording(elapsed: elapsed, levels: levels.levels)
+      let current = level()
+      // The dot-matrix canvas reads this itself; the bars read the history
+      // (still pushed here, so switching back to Bars has live bars at once).
+      model.liveLevel.value = current
+      levels.push(current)
     } else {
-      model.state = .recording(elapsed: elapsed, levels: [])
+      model.liveLevel.value = 0
+    }
+    // A dot-matrix style animates itself and reads `liveLevel`, so metering
+    // must not publish a new state 15 times a second: only entry, a changed
+    // timer or the bars (which do need every level) republish the model.
+    if !model.style.isDotMatrix || entering || elapsedChanged {
+      // The dot-matrix styles don't read the history, so they don't carry it.
+      model.state = .recording(elapsed: elapsed,
+                               levels: metering && !model.style.isDotMatrix ? levels.levels : [])
     }
     if wider { scheduleReflow() }
   }
@@ -184,6 +234,7 @@ final class RecordingHUD {
     stopTicker()
     hideAfter?.invalidate(); hideAfter = nil
     model.state = .hidden
+    model.dotMatrixScene.reset()
     guard let panel, panel.isVisible else {
       hiding = false
       return
@@ -279,7 +330,10 @@ struct RecordingHUDView: View {
   @ViewBuilder
   private func recording(elapsed: String, levels: [Float]) -> some View {
     let label = model.showTimer ? "Recording, \(elapsed)" : "Recording"
-    if vertical {
+    if model.style.isDotMatrix {
+      dotMatrix(elapsed: elapsed)
+        .accessibilityLabel(label)
+    } else if vertical {
       // A slim upright pill: the bars stacked top to bottom, the compact
       // timer beneath them.
       pill {
@@ -303,6 +357,37 @@ struct RecordingHUDView: View {
       }
       .accessibilityLabel(label)
     }
+  }
+
+  /// The dot-matrix styles: a matte-black pill with the grid, and the same
+  /// timer beside (horizontal) or beneath (upright) it.
+  @ViewBuilder
+  private func dotMatrix(elapsed: String) -> some View {
+    let dots = RecordingHUDDotMatrixView(style: model.style, position: model.position,
+                                         level: model.liveLevel, scene: model.dotMatrixScene)
+    if vertical {
+      dotMatrixPill {
+        VStack(spacing: 6) {
+          dots
+          if model.showTimer { elapsedText(elapsed, size: 10) }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 12)
+      }
+    } else {
+      dotMatrixPill {
+        HStack(spacing: 8) {
+          dots
+          if model.showTimer { elapsedText(elapsed, size: 12.5) }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+      }
+    }
+  }
+
+  private func dotMatrixPill<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    content().modifier(DotMatrixPill())
   }
 
   private func elapsedText(_ elapsed: String, size: CGFloat) -> some View {
@@ -404,10 +489,10 @@ struct RecordingHUDView: View {
 
 /// The live waveform in the indicator, or a still dot under Reduce Motion.
 ///
-/// One visual style for now: ember bars whose fill runs along the bar, base to
-/// tip. `Orientation` owns only the geometry and the fill, and the pills above
-/// own only the space around it, so a second style (dots, mirrored bars) adds
-/// a case here without touching the layouts.
+/// The `bars` style: ember bars whose fill runs along the bar, base to tip.
+/// `Orientation` owns only the geometry and the fill, and the pills above own
+/// only the space around it. The dot-matrix styles share one canvas instead
+/// (`RecordingHUDDotMatrixView`), so a new character never touches this view.
 struct RecordingWaveformView: View {
   enum Orientation {
     case horizontal, vertical

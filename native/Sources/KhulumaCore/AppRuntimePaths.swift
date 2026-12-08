@@ -51,8 +51,9 @@ public enum AppRuntimePaths {
     let realData = realDataRoots(home: home)
     for key in ["KHULUMA_DEFAULT_MODEL_DIR"] {
       guard let value = environment[key], !value.isEmpty else { continue }
-      // The folder and the subfolder the app appends to it.
-      let subpaths = ["", "parakeet-tdt-0.6b-v3"]
+      // The folder and the subfolders the app appends to it: Parakeet's cache
+      // folder and Cohere's (a repo folder with its precision folder inside).
+      let subpaths = ["", "parakeet-tdt-0.6b-v3", "cohere-transcribe-2.0-nano", "cohere-transcribe-2.0-nano/q8"]
       let candidates = subpaths.map { URL(fileURLWithPath: value, isDirectory: true).appendingPathComponent($0, isDirectory: true) }
       if candidates.contains(where: { url in
         realData.contains { contains($0, physicalDirectory(url)) || contains($0, url.standardizedFileURL) }
@@ -134,18 +135,31 @@ public enum AppRuntimePaths {
     return home.appendingPathComponent("Library/Logs/Khuluma", isDirectory: true)
   }
 
-  /// Where the default Parakeet v3 model lives. Ordinary runs: FluidAudio's
+  /// Where the default local model lives. Ordinary runs: FluidAudio's
   /// shared cache (`sharedCache`, which other apps use too). Isolated runs
-  /// never touch it: `<models>/<the cache's folder name>`, where `<models>`
-  /// is KHULUMA_DEFAULT_MODEL_DIR (a parent models folder) when set, else
-  /// `<support>/models`. FluidAudio downloads into `<parent>/<fixed repo
-  /// folder name>`, so the target always matches what it writes. The app (reading,
+  /// never touch it: `<models>/<the cache's path below FluidAudio's models
+  /// folder>`, where `<models>` is KHULUMA_DEFAULT_MODEL_DIR (a parent
+  /// models folder) when set, else `<support>/models`. FluidAudio downloads
+  /// into `<parent>/<fixed repo folder>`, so the target always matches what
+  /// it writes. Parakeet's cache is one folder deep
+  /// (`.../parakeet-tdt-0.6b-v3`); Cohere's is two (`.../cohere-transcribe-
+  /// 2.0-nano/q8`), which is why `cacheRoot` exists. The app (reading,
   /// downloading, repairing, locking) and the `khuluma` helper both use this.
-  public static func defaultModelDirectory(environment: [String: String], home: URL, sharedCache: URL) -> URL {
+  public static func defaultModelDirectory(
+    environment: [String: String], home: URL, sharedCache: URL, cacheRoot: URL? = nil
+  ) -> URL {
     guard isIsolated(environment: environment) else { return sharedCache }
     let parent = environment["KHULUMA_DEFAULT_MODEL_DIR"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
       ?? supportDirectory(environment: environment, home: home).appendingPathComponent("models", isDirectory: true)
-    return parent.appendingPathComponent(sharedCache.lastPathComponent, isDirectory: true)
+    // The cache folder as FluidAudio names it, relative to its models root.
+    let root = (cacheRoot ?? sharedCache.deletingLastPathComponent()).standardizedFileURL
+    let cache = sharedCache.standardizedFileURL
+    let rootComponents = root.pathComponents
+    let cacheComponents = cache.pathComponents
+    let relative = cacheComponents.starts(with: rootComponents)
+      ? cacheComponents.dropFirst(rootComponents.count)
+      : [cache.lastPathComponent]
+    return relative.reduce(parent) { $0.appendingPathComponent($1, isDirectory: true) }
   }
 
   /// Folders an isolated run must never read or write: FluidAudio's shared

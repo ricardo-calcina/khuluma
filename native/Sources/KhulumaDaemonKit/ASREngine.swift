@@ -23,6 +23,12 @@ final class LoadedModelSnapshot: @unchecked Sendable {
     value = (path, version)
     lock.unlock()
   }
+
+  func clear() {
+    lock.lock()
+    value = nil
+    lock.unlock()
+  }
 }
 
 public struct TranscriptionResult: Sendable {
@@ -71,14 +77,32 @@ actor SerialGate {
   }
 }
 
-/// Parakeet (FluidAudio) speech recognition with a warm, reusable model.
+/// Speech recognition with a warm, reusable model: Parakeet (v2/v3, via
+/// FluidAudio's `AsrManager`) or Cohere Transcribe 2.0 Nano (`q8/`, via
+/// `CoherePipeline`).
 ///
-/// FluidAudio's `AsrManager` is an actor, but actors are reentrant at `await`
-/// points and it keeps per-source decoder state, so two transcriptions must not
-/// interleave. Model loading and transcription run one at a time through a gate.
+/// FluidAudio's managers are actors, but actors are reentrant at `await`
+/// points and keep per-source decoder state, so two transcriptions must not
+/// interleave. Model loading and transcription run one at a time through a
+/// gate. Exactly one engine is resident at a time: switching model or
+/// version drops the previous one *before* the next loads, because both
+/// together do not fit on an 8 GB Mac.
 public actor ASREngine {
+  /// What a request asked for.
+  public enum ModelKind: Equatable, Sendable {
+    case parakeet(AsrModelVersion)
+    /// Cohere Transcribe 2.0 Nano (`cohere-2-nano`, FluidAudio `q8/`).
+    case cohereNano
+  }
+
+  /// The one engine that is loaded, with its model.
+  private enum Loaded {
+    case parakeet(AsrManager)
+    case cohere(pipeline: CoherePipeline, models: CoherePipeline.LoadedModels)
+  }
+
   private var currentKey: LoadedModelKey?
-  private var manager: AsrManager?
+  private var loaded: Loaded?
   private let gate = SerialGate()
   private let snapshot = LoadedModelSnapshot()
 
@@ -94,54 +118,80 @@ public actor ASREngine {
   public func warmup(
     modelURL: URL, modelVersion: String, requestedPath: String? = nil
   ) async throws -> (model: String, durationMs: Int) {
-    let version = try Self.parseModelVersion(modelVersion)
+    let kind = try Self.parseModelVersion(modelVersion)
     return try await gate.withExclusiveAccess {
       let started = ContinuousClock.now
       let wasLoaded = await self.isLoaded(path: modelURL.path, version: modelVersion)
-      try await self.ensureInitialized(
-        modelURL: modelURL, version: version, versionLabel: modelVersion, requestedPath: requestedPath)
+      try await self.ensureLoaded(
+        modelURL: modelURL, kind: kind, versionLabel: modelVersion, requestedPath: requestedPath)
       // Loading the model isn't enough: Core ML specialises it on the first
       // prediction (tens of seconds cold). Run one second of silence now so
       // "ready" means the next real take is fast.
-      if !wasLoaded { await self.primeFirstPrediction(version: version) }
-      return (modelURL.lastPathComponent, Self.elapsedMs(since: started))
+      if !wasLoaded { await self.primeFirstPrediction(kind: kind) }
+      return (DaemonInfo.modelName(forModelVersion: modelVersion, path: modelURL.path),
+              Self.elapsedMs(since: started))
     }
   }
 
+  /// `language` is the client's ISO code or "auto"; Parakeet ignores it (its
+  /// model is multilingual by itself) and Cohere uses it as the prompt's
+  /// language, with "auto"/nil/missing letting the model detect it.
   public func transcribe(
-    audioURL: URL, modelURL: URL, modelVersion: String, requestedPath: String? = nil
+    audioURL: URL, modelURL: URL, modelVersion: String, language: String? = nil,
+    requestedPath: String? = nil
   ) async throws -> TranscriptionResult {
-    let version = try Self.parseModelVersion(modelVersion)
+    let kind = try Self.parseModelVersion(modelVersion)
     return try await gate.withExclusiveAccess {
       try await self.runTranscription(
-        audioURL: audioURL, modelURL: modelURL, version: version, versionLabel: modelVersion,
-        requestedPath: requestedPath)
+        audioURL: audioURL, modelURL: modelURL, kind: kind, versionLabel: modelVersion,
+        language: language, requestedPath: requestedPath)
     }
   }
 
   private func runTranscription(
     audioURL: URL,
     modelURL: URL,
-    version: AsrModelVersion,
+    kind: ModelKind,
     versionLabel: String,
+    language: String?,
     requestedPath: String?
   ) async throws -> TranscriptionResult {
-    try await ensureInitialized(
-      modelURL: modelURL, version: version, versionLabel: versionLabel, requestedPath: requestedPath)
-    guard let manager else {
-      throw DaemonServiceError.invalidRequest("ASR manager was not initialized")
-    }
+    try await ensureLoaded(
+      modelURL: modelURL, kind: kind, versionLabel: versionLabel, requestedPath: requestedPath)
 
-    let started = ContinuousClock.now
-    // A fresh decoder state per take, as the per-source state was before.
-    var decoderState = TdtDecoderState.make(decoderLayers: version.decoderLayers)
-    let result = try await manager.transcribe(audioURL, decoderState: &decoderState)
-    return TranscriptionResult(
-      text: result.text,
-      model: modelURL.lastPathComponent,
-      durationMs: Self.elapsedMs(since: started),
-      wordSpansMs: result.tokenTimings.map(Self.wordSpansMs)
-    )
+    switch (kind, loaded) {
+    case (.parakeet(let version), .parakeet(let manager)):
+      let started = ContinuousClock.now
+      // A fresh decoder state per take, as the per-source state was before.
+      var decoderState = TdtDecoderState.make(decoderLayers: version.decoderLayers)
+      let result = try await manager.transcribe(audioURL, decoderState: &decoderState)
+      return TranscriptionResult(
+        text: result.text,
+        model: DaemonInfo.modelName(forModelVersion: versionLabel, path: modelURL.path),
+        durationMs: Self.elapsedMs(since: started),
+        wordSpansMs: result.tokenTimings.map(Self.wordSpansMs)
+      )
+
+    case (.cohereNano, .cohere(let pipeline, let models)):
+      let started = ContinuousClock.now
+      let samples = try AudioConverter().resampleAudioFile(audioURL)
+      // `clean` drops fillers and repetitions, which is what a dictation take
+      // wants; chunks longer than the model's 35 s window are stitched.
+      let result = try await pipeline.transcribeLong(
+        audio: samples, models: models,
+        language: Self.cohereLanguage(language), transcriptMode: .clean)
+      // Cohere Transcribe 2.0 does not export its alignment heads yet, so
+      // there are no word timings: callers treat nil as "unmeasured".
+      return TranscriptionResult(
+        text: result.text,
+        model: DaemonInfo.modelName(forModelVersion: versionLabel, path: modelURL.path),
+        durationMs: Self.elapsedMs(since: started),
+        wordSpansMs: nil
+      )
+
+    default:
+      throw DaemonServiceError.invalidRequest("ASR engine was not initialized")
+    }
   }
 
   /// Longest a single token is taken to last. Without TDT durations
@@ -181,64 +231,145 @@ public actor ASREngine {
     return spans
   }
 
-  private func ensureInitialized(
-    modelURL: URL, version: AsrModelVersion, versionLabel: String, requestedPath: String?
+  /// Loads the requested model, replacing whatever was resident.
+  ///
+  /// The previous engine is dropped before the new one loads, on purpose:
+  /// Parakeet v3 and Cohere 2.0 Nano together do not fit in an 8 GB Mac's
+  /// memory, so the two are never resident at once, whatever the switch. A
+  /// model folder that fails validation is refused *before* that drop, so a
+  /// bad path costs nothing but its own request.
+  private func ensureLoaded(
+    modelURL: URL, kind: ModelKind, versionLabel: String, requestedPath: String?
   ) async throws {
     let key = LoadedModelKey(path: modelURL.path, version: versionLabel)
-    if currentKey == key, manager != nil {
+    if currentKey == key, loaded != nil {
       snapshot.set(path: requestedPath ?? modelURL.path, version: versionLabel)
       return
     }
 
-    guard AsrModels.modelsExist(at: modelURL, version: version) else {
-      throw DaemonServiceError.modelPathInvalid(modelURL.path)
+    switch kind {
+    case .parakeet(let version):
+      guard AsrModels.modelsExist(at: modelURL, version: version) else {
+        throw DaemonServiceError.modelPathInvalid(modelURL.path)
+      }
+    case .cohereNano:
+      guard Self.cohereFilesExist(at: modelURL) else {
+        throw DaemonServiceError.modelPathInvalid(modelURL.path)
+      }
     }
 
-    let configuration = AsrModels.defaultConfiguration()
-    let models = try await AsrModels.load(
-      from: modelURL,
-      configuration: configuration,
-      version: version
-    )
+    await releaseLoaded()
 
-    let newManager = AsrManager()
-    try await newManager.loadModels(models)
-    manager = newManager
+    switch kind {
+    case .parakeet(let version):
+      let configuration = AsrModels.defaultConfiguration()
+      let models = try await AsrModels.load(
+        from: modelURL,
+        configuration: configuration,
+        version: version
+      )
+      let manager = AsrManager()
+      try await manager.loadModels(models)
+      loaded = .parakeet(manager)
+
+    case .cohereNano:
+      let models = try await CoherePipeline.loadModels(
+        encoderDir: modelURL, decoderDir: modelURL, vocabDir: modelURL,
+        model: .transcribe2Nano, decoderVariant: .v3)
+      loaded = .cohere(pipeline: CoherePipeline(), models: models)
+    }
+
     currentKey = key
     snapshot.set(path: requestedPath ?? modelURL.path, version: versionLabel)
   }
 
+  /// Frees the resident engine. Called before a load so the old model's
+  /// weights leave memory before the new model's arrive.
+  private func releaseLoaded() async {
+    guard loaded != nil || currentKey != nil else { return }
+    // Parakeet keeps prewarmed `MLMultiArray` buffers in FluidAudio's shared
+    // cache; cleanup() clears them, so they cannot sit in memory beside
+    // Cohere's weights.
+    if case .parakeet(let manager) = loaded { await manager.cleanup() }
+    loaded = nil
+    currentKey = nil
+    snapshot.clear()
+  }
+
   private func isLoaded(path: String, version: String) -> Bool {
-    currentKey == LoadedModelKey(path: path, version: version) && manager != nil
+    currentKey == LoadedModelKey(path: path, version: version) && loaded != nil
+  }
+
+  /// The files FluidAudio's `CoherePipeline.loadModels` opens. Missing ones
+  /// mean the folder isn't a Cohere 2.0 Nano `q8/` export.
+  static func cohereFilesExist(at modelURL: URL) -> Bool {
+    let fm = FileManager.default
+    return ModelNames.CohereTranscribe.requiredModels.allSatisfy { name in
+      fm.fileExists(atPath: modelURL.appendingPathComponent(name).path)
+    }
   }
 
   /// One second of silence through the freshly loaded model. Failures are
   /// ignored: a real take reports its own errors.
-  private func primeFirstPrediction(version: AsrModelVersion) async {
-    guard let manager else { return }
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("khulumad-prime-\(UUID().uuidString).wav")
-    defer { try? FileManager.default.removeItem(at: url) }
-    let samples = 16_000
+  private func primeFirstPrediction(kind: ModelKind) async {
+    switch (kind, loaded) {
+    case (.parakeet(let version), .parakeet(let manager)):
+      guard let url = Self.silenceWAV(seconds: 1) else { return }
+      defer { try? FileManager.default.removeItem(at: url) }
+      var decoderState = TdtDecoderState.make(decoderLayers: version.decoderLayers)
+      _ = try? await manager.transcribe(url, decoderState: &decoderState)
+
+    case (.cohereNano, .cohere(let pipeline, let models)):
+      // Silence only warms the Core ML graphs; the token budget is capped so
+      // the throwaway decode cannot run long.
+      _ = try? await pipeline.transcribeLong(
+        audio: [Float](repeating: 0, count: CohereAsrConfig.sampleRate), models: models,
+        language: nil, transcriptMode: .clean, maxNewTokens: 8)
+
+    default:
+      return
+    }
+  }
+
+  /// A 16 kHz mono 16-bit WAV of silence, or nil if it can't be written.
+  private static func silenceWAV(seconds: Int) -> URL? {
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent("khulumad-prime-\(UUID().uuidString).wav")
+    let samples = CohereAsrConfig.sampleRate * max(1, seconds)
     var header = Data()
     func le32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { header.append(contentsOf: $0) } }
     func le16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { header.append(contentsOf: $0) } }
     header.append(contentsOf: Array("RIFF".utf8)); le32(UInt32(36 + samples * 2))
-    header.append(contentsOf: Array("WAVEfmt ".utf8)); le32(16); le16(1); le16(1); le32(16_000); le32(32_000); le16(2); le16(16)
+    header.append(contentsOf: Array("WAVEfmt ".utf8)); le32(16); le16(1); le16(1)
+    le32(16_000); le32(32_000); le16(2); le16(16)
     header.append(contentsOf: Array("data".utf8)); le32(UInt32(samples * 2))
-    guard (try? (header + Data(count: samples * 2)).write(to: url)) != nil else { return }
-    var decoderState = TdtDecoderState.make(decoderLayers: version.decoderLayers)
-    _ = try? await manager.transcribe(url, decoderState: &decoderState)
+    guard (try? (header + Data(count: samples * 2)).write(to: url)) != nil else { return nil }
+    return url
   }
 
-  static func parseModelVersion(_ raw: String) throws -> AsrModelVersion {
-    switch raw.lowercased() {
+  /// The model a request names: a Parakeet version or Cohere 2.0 Nano.
+  /// Anything else is refused rather than guessed at.
+  static func parseModelVersion(_ raw: String) throws -> ModelKind {
+    let label = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    switch label {
     case "v2":
-      return .v2
+      return .parakeet(.v2)
     case "v3":
-      return .v3
+      return .parakeet(.v3)
+    case _ where label == DaemonInfo.cohereModelVersion:
+      return .cohereNano
     default:
       throw DaemonServiceError.unsupportedModelVersion(raw)
     }
+  }
+
+  /// Cohere's prompt language: a supported ISO code, or nil for
+  /// auto-detection (missing, "auto", or a code the model doesn't know).
+  /// Never throws: a language the model can't take is detected instead.
+  static func cohereLanguage(_ raw: String?) -> CohereAsrConfig.Language? {
+    guard let code = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+          !code.isEmpty, code != "auto" else { return nil }
+    return CohereAsrConfig.Language(rawValue: code)
   }
 
   private static func elapsedMs(since start: ContinuousClock.Instant) -> Int {

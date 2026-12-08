@@ -322,7 +322,7 @@ private struct UISettingsFixture {
       "usage": ["summary_path": "/private/tmp/khuluma-preview/usage.json"],
       // Not part of AppConfig: kept so the preview can edit the indicator's
       // settings in memory (see `hud`).
-      "hud": ["position": "bottom", "show_timer": true],
+      "hud": ["position": "bottom", "show_timer": true, "style": "bars"],
     ]
   }
 
@@ -330,7 +330,9 @@ private struct UISettingsFixture {
   var hud: AppSettings.HUD {
     let object = values["hud"] as? [String: Any] ?? [:]
     let position = (object["position"] as? String).flatMap(HUDPosition.init(rawValue:)) ?? .bottom
-    return AppSettings.HUD(position: position, showTimer: object["show_timer"] as? Bool ?? true)
+    let style = (object["style"] as? String).flatMap(HUDStyle.init(rawValue:)) ?? .bars
+    return AppSettings.HUD(position: position, showTimer: object["show_timer"] as? Bool ?? true,
+                           style: style)
   }
 
   func config() throws -> AppConfig {
@@ -358,7 +360,7 @@ private struct UISettingsFixture {
       _ = try HotkeySpec.parse(value)
       values["hotkey"] = value
     case "transcription.provider":
-      guard ["parakeet", "elevenlabs"].contains(value) else { return }
+      guard AppSettings.providers.contains(value) else { return }
       set("transcription", key: "provider", value: value)
     case "transcription.scribe_tag_audio_events":
       set("transcription", key: "scribe_tag_audio_events", value: value == "true")
@@ -367,6 +369,9 @@ private struct UISettingsFixture {
       guard HUDPosition(rawValue: value) != nil else { return }
       set("hud", key: "position", value: value)
     case "hud.show_timer": set("hud", key: "show_timer", value: value == "true")
+    case "hud.style":
+      guard HUDStyle(rawValue: value) != nil else { return }
+      set("hud", key: "style", value: value)
     case "debug.keep_logs": set("transcription", key: "keep_logs", value: value == "true")
     case "clean.enabled": set("cleanup", key: "clean", value: value == "true" ? "1" : "0")
     case "clean.repeats_level": set("cleanup", key: "repeats_level", value: value)

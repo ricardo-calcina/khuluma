@@ -9,6 +9,29 @@ import Foundation
 public enum DaemonInfo {
   public static let daemonVersion = "0.4.0"
   public static let engineName = "swift_parakeet"
+  /// Reported for Cohere Transcribe 2.0 Nano takes (`cohere-2-nano`), so a
+  /// log or a CLI `--format json` line names the model that actually ran.
+  public static let cohereEngineName = "swift_cohere"
+  /// The model version that selects Cohere Transcribe 2.0 Nano (`q8/`).
+  public static let cohereModelVersion = "cohere-2-nano"
+  /// What Cohere's model is called in output: its cache folder is only `q8`.
+  public static let cohereModelName = "cohere-transcribe-2.0-nano"
+
+  /// Whether a request's model version names Cohere Transcribe 2.0 Nano.
+  static func isCohere(_ version: String?) -> Bool {
+    version?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cohereModelVersion
+  }
+
+  /// The engine name a model version runs on (Parakeet unless it is Cohere's).
+  public static func engineName(forModelVersion version: String?) -> String {
+    isCohere(version) ? cohereEngineName : engineName
+  }
+
+  /// The model name output reports: Cohere's own name (its folder is `q8`),
+  /// else the model folder's name.
+  public static func modelName(forModelVersion version: String?, path: String) -> String {
+    isCohere(version) ? cohereModelName : (path as NSString).lastPathComponent
+  }
 }
 
 public enum DaemonOperation: String, Codable, Sendable {
@@ -184,9 +207,9 @@ public enum DaemonServiceError: Error, LocalizedError, Sendable {
     case .unsupportedOperation(let operation):
       return "unsupported operation: \(operation)"
     case .modelPathMissing:
-      return "swift_parakeet model path is missing"
+      return "model path is missing"
     case .modelPathInvalid(let path):
-      return "swift_parakeet model path is invalid: \(path)"
+      return "model path is invalid: \(path)"
     case .wavPathMissing:
       return "missing wav_path"
     case .wavPathInvalid(let path):

@@ -1,4 +1,5 @@
 import Foundation
+import KhulumaProtocol
 
 /// One file, as `khuluma transcribe` does it: decode to a private 16 kHz WAV,
 /// transcribe it (flow "file"), re-transcribe the last 8 s of files of 12 s or
@@ -8,9 +9,11 @@ import Foundation
 public struct FileTranscriber {
   /// Who transcribes a WAV: the app's daemon or the model loaded in-process.
   public struct Engine: Sendable {
-    /// The JSON `engine` field ("swift_parakeet", as the CLI reports it).
+    /// The JSON `engine` field: `swift_parakeet`, or `swift_cohere` for
+    /// Cohere Transcribe 2.0 Nano takes.
     public let name: String
-    /// The JSON `model` field (the model folder's name).
+    /// The JSON `model` field: the model folder's name, or Cohere's own name
+    /// (its folder is only `q8`).
     public let model: String
     public let transcribe: @Sendable (_ wav: URL, _ flow: String, _ timeout: TimeInterval) throws -> String
     /// Send long files in bounded chunks (the daemon: one long request would
@@ -206,7 +209,8 @@ extension FileTranscriber.Engine {
   /// The app's own daemon (never the CLI's socket).
   public static func daemon(socketPath: String, modelPath: String, modelVersion: String, language: String) -> Self {
     let client = DaemonClient(socketPath: socketPath)
-    return Self(name: "swift_parakeet", model: (modelPath as NSString).lastPathComponent,
+    return Self(name: DaemonInfo.engineName(forModelVersion: modelVersion),
+                model: DaemonInfo.modelName(forModelVersion: modelVersion, path: modelPath),
                 chunksLongFiles: true) { wav, flow, timeout in
       try client.transcribe(wav: wav, language: language, flow: flow, modelPath: modelPath,
                             modelVersion: modelVersion, timeout: timeout)

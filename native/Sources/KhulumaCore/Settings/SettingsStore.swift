@@ -256,7 +256,9 @@ public struct SettingsStore: Sendable {
     }
     switch key {
     case "transcription.provider":
-      guard value == "parakeet" || value == "elevenlabs" else { throw InvalidSetting("provider must be parakeet or elevenlabs") }
+      guard AppSettings.providers.contains(value) else {
+        throw InvalidSetting("provider must be parakeet, cohere or elevenlabs")
+      }
       return { $0.transcription.provider = value }
     case "transcription.language":
       guard value.range(of: "^(auto|[a-z]{2,3})$", options: .regularExpression) != nil else {
@@ -284,6 +286,11 @@ public struct SettingsStore: Sendable {
       return { $0.hud.position = position }
     case "hud.show_timer":
       let b = try bool(); return { $0.hud.showTimer = b }
+    case "hud.style":
+      guard let style = HUDStyle(rawValue: value) else {
+        throw InvalidSetting("indicator style must be bars, oscilloscope or yarn_cat")
+      }
+      return { $0.hud.style = style }
     case "history.retention_days":
       // 0 = forever. Lowering it below the audio days lowers those too.
       guard let n = Int(value), n >= 0 else { throw InvalidSetting("history retention must be 0 (forever) or more days") }

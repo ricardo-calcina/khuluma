@@ -47,6 +47,7 @@ public actor TranscriptionService: DaemonRequestHandling {
         return DaemonResponse(
           id: request.id,
           ok: true,
+          engine: DaemonInfo.engineName(forModelVersion: modelVersion),
           model: result.model,
           durationMs: result.durationMs,
           message: "warmed",
@@ -64,11 +65,13 @@ public actor TranscriptionService: DaemonRequestHandling {
 
         let (modelURL, modelVersion) = try resolveModelRequest(request)
         let result = try await engine.transcribe(
-          audioURL: wavURL, modelURL: modelURL, modelVersion: modelVersion, requestedPath: request.modelPath)
+          audioURL: wavURL, modelURL: modelURL, modelVersion: modelVersion,
+          language: request.language, requestedPath: request.modelPath)
         return DaemonResponse(
           id: request.id,
           ok: true,
           text: result.text,
+          engine: DaemonInfo.engineName(forModelVersion: modelVersion),
           model: result.model,
           durationMs: result.durationMs,
           wordSpansMs: result.wordSpansMs

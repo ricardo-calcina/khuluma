@@ -36,7 +36,7 @@ extension TakePipeline {
     case .failure(.notConfigured(let why)):
       return .failed("retry: can't transcribe yet (\(why)); recording kept")
     case .failure(.notWarm):
-      return .failed("retry: Parakeet isn't ready yet; recording kept, try again shortly")
+      return .failed("retry: the local model isn't ready yet; recording kept, try again shortly")
     case .failure(.unreadable):
       return .failed("retry: the kept recording is unreadable")
     case .failure(.failed(let error)):
@@ -127,8 +127,8 @@ extension TakePipeline {
     let config = loadConfig()
     switch transcribeKept(wav, config: config) {
     case .failure(.notConfigured):
-      return .failed(config.scribe != nil ? "Needs the Parakeet model" : "Can't transcribe yet")
-    case .failure(.notWarm): return .failed("Parakeet isn't ready; try again shortly")
+      return .failed(config.scribe != nil ? "Needs the local speech model" : "Can't transcribe yet")
+    case .failure(.notWarm): return .failed("The local model isn't ready; try again shortly")
     case .failure(.unreadable): return .failed("The recording is unreadable")
     case .failure(.failed): return .failed("Transcription failed")
     case .success(let kept):

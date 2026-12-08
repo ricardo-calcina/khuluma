@@ -189,42 +189,49 @@ import Testing
     // Every existing settings.json (no `hud` at all) still reads the defaults.
     let plain = try SettingsStore.decode(Data(#"{"schema_version":1,"hotkey":"cmd+k"}"#.utf8))
     #expect(plain.hud == AppSettings.HUD())
-    #expect(plain.hud.position == .bottom && plain.hud.showTimer)
+    #expect(plain.hud.position == .bottom && plain.hud.showTimer && plain.hud.style == .bars)
 
     // A partial section takes the default for the key it leaves out.
     let partial = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"position":"left"}}"#.utf8))
-    #expect(partial.hud.position == .left && partial.hud.showTimer)
+    #expect(partial.hud.position == .left && partial.hud.showTimer && partial.hud.style == .bars)
     let timerOff = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"show_timer":false}}"#.utf8))
     #expect(timerOff.hud.position == .bottom && timerOff.hud.showTimer == false)
+    let styleOnly = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"style":"oscilloscope"}}"#.utf8))
+    #expect(styleOnly.hud == AppSettings.HUD(style: .oscilloscope))
 
     // Unknown, wrongly typed and wrongly shaped values fall back cleanly.
-    for json in [#""hud":{"position":"sideways","show_timer":"no"}"#,
-                 #""hud":{"position":3,"show_timer":1}"#,
+    for json in [#""hud":{"position":"sideways","show_timer":"no","style":"dots"}"#,
+                 #""hud":{"position":3,"show_timer":1,"style":2}"#,
+                 #""hud":{"style":[]}"#,
                  #""hud":"left""#,
                  #""hud":null"#] {
       let decoded = try SettingsStore.decode(Data("{\"schema_version\":1,\(json)}".utf8))
       #expect(decoded.hud == AppSettings.HUD(), "\(json)")
     }
 
-    // Mixed validity: a bad position only costs the position, not the timer.
-    let mixed = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"position":"sideways","show_timer":false}}"#.utf8))
-    #expect(mixed.hud == AppSettings.HUD(position: .bottom, showTimer: false))
-    let mixedTyped = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"position":7,"show_timer":false}}"#.utf8))
+    // Mixed validity: a bad value only costs that key, not its neighbours.
+    let mixed = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"position":"sideways","show_timer":false,"style":"yarn_cat"}}"#.utf8))
+    #expect(mixed.hud == AppSettings.HUD(position: .bottom, showTimer: false, style: .yarnCat))
+    let mixedTyped = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"position":7,"show_timer":false,"style":7}}"#.utf8))
     #expect(mixedTyped.hud == AppSettings.HUD(position: .bottom, showTimer: false))
+    let mixedStyle = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"position":"right","show_timer":true,"style":"Sideways"}}"#.utf8))
+    #expect(mixedStyle.hud == AppSettings.HUD(position: .right, showTimer: true))
   }
 
   @Test func hudRoundTripsThroughSettingsJSON() throws {
     let root = try Root(); defer { root.cleanup() }
     let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
     var settings = AppSettings()
-    settings.hud = AppSettings.HUD(position: .right, showTimer: false)
+    settings.hud = AppSettings.HUD(position: .right, showTimer: false, style: .yarnCat)
     try store.save(settings)
-    #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false))
+    #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false,
+                                                         style: .yarnCat))
     // The file carries the documented keys.
     let object = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as! [String: Any]
     let hud = object["hud"] as! [String: Any]
     #expect(hud["position"] as? String == "right")
     #expect(hud["show_timer"] as? Bool == false)
+    #expect(hud["style"] as? String == "yarn_cat")
   }
 
   @Test func hudSettingValidation() throws {
@@ -238,9 +245,15 @@ import Testing
       #expect(throws: Never.self) { try store.set("hud.show_timer", value: value) }
       #expect(store.load().settings.hud.showTimer == (value == "true" || value == "1"))
     }
+    for style in HUDStyle.allCases {
+      #expect(throws: Never.self) { try store.set("hud.style", value: style.rawValue) }
+      #expect(store.load().settings.hud.style == style)
+    }
     let bad: [(String, String)] = [
       ("hud.position", "centre"), ("hud.position", "Bottom"), ("hud.position", ""),
       ("hud.position", "left "), ("hud.show_timer", "yes"), ("hud.show_timer", ""),
+      ("hud.style", "Bars"), ("hud.style", "yarn cat"), ("hud.style", "yarnCat"),
+      ("hud.style", "oscilloscope "), ("hud.style", ""),
     ]
     for (key, value) in bad {
       #expect(throws: SettingsStore.InvalidSetting.self, "\(key)=\(value)") {
@@ -248,6 +261,114 @@ import Testing
       }
     }
     // The refusals changed nothing.
-    #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false))
+    #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false,
+                                                         style: .yarnCat))
+  }
+
+  // MARK: Cohere Transcribe 2.0 Nano
+
+  /// The provider settings accept Cohere, and only the three known providers
+  /// (a typo must not silently become a cloud setting).
+  @Test func cohereIsAValidProvider() throws {
+    let root = try Root(); defer { root.cleanup() }
+    let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
+    #expect(throws: Never.self) { try store.set("transcription.provider", value: "cohere") }
+    #expect(store.load().settings.transcription.provider == "cohere")
+    #expect(throws: SettingsStore.InvalidSetting.self) { try store.set("transcription.provider", value: "whisper") }
+    #expect(AppSettings.providers == ["parakeet", "cohere", "elevenlabs"])
+    // A settings.json naming an unknown provider is still an error, not a
+    // quiet fall back to Parakeet.
+    #expect(throws: DecodingError.self) {
+      try SettingsStore.decode(Data(#"{"schema_version":1,"transcription":{"provider":"whisper"}}"#.utf8))
+    }
+    #expect(try SettingsStore.decode(Data(#"{"schema_version":1,"transcription":{"provider":"cohere"}}"#.utf8))
+      .transcription.provider == "cohere")
+  }
+
+  /// Cohere resolves FluidAudio's Cohere cache (or a configured `q8/`
+  /// folder), always as `cohere-2-nano`; Parakeet's resolution is untouched.
+  @Test func cohereResolvesItsOwnModelAndVersion() throws {
+    let root = try Root(); defer { root.cleanup() }
+    let cohere = root.url.appendingPathComponent("models/cohere-transcribe-2.0-nano/q8")
+    try FileManager.default.createDirectory(at: cohere, withIntermediateDirectories: true)
+    var env = root.environment()
+    env.defaultModelPath = root.path + "/models/parakeet-custom-v2"
+    env.defaultCohereModelPath = cohere.path
+    env.modelAvailable = { path, _ in SettingsEnvironment.isDirectory(path) }
+
+    var settings = AppSettings()
+    settings.transcription.provider = "cohere"
+    #expect(settings.resolvedModel(in: env)?.path == cohere.path)
+    #expect(settings.resolvedModel(in: env)?.version == "cohere-2-nano")
+
+    // An explicit folder wins when it holds the export, whatever
+    // model_version says (Cohere has one model).
+    let own = root.url.appendingPathComponent("models/own-cohere")
+    try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+    settings.transcription.modelPath = own.path
+    settings.transcription.modelVersion = "v2"
+    #expect(settings.resolvedModel(in: env)?.path == own.path)
+    #expect(settings.resolvedModel(in: env)?.version == "cohere-2-nano")
+
+    // No Cohere folder anywhere: unresolved, even with Parakeet's cache there.
+    env.defaultCohereModelPath = root.path + "/models/missing-cohere"
+    settings.transcription.modelPath = ""
+    #expect(settings.resolvedModel(in: env) == nil)
+
+    // And with Parakeet selected the Cohere cache is irrelevant; its default
+    // cache is the Parakeet one, always read as v3 (an explicit v2 meant for
+    // the missing folder doesn't carry over).
+    settings.transcription.provider = "parakeet"
+    #expect(settings.resolvedModel(in: env)?.path == root.path + "/models/parakeet-custom-v2")
+    #expect(settings.resolvedModel(in: env)?.version == "v3")
+  }
+
+  /// Cohere dictation runs on this Mac: same daemon, same take route as
+  /// Parakeet, no key, no upload.
+  @Test func cohereConfigRoutesToTheLocalDaemon() throws {
+    let root = try Root(); defer { root.cleanup() }
+    let cohere = root.url.appendingPathComponent("models/cohere-transcribe-2.0-nano/q8")
+    try FileManager.default.createDirectory(at: cohere, withIntermediateDirectories: true)
+    var env = root.environment()
+    env.defaultCohereModelPath = cohere.path
+    env.modelAvailable = { path, _ in SettingsEnvironment.isDirectory(path) }
+
+    var settings = AppSettings()
+    settings.transcription.provider = "cohere"
+    let config = AppConfig(settings: settings, environment: env)
+    #expect(config.supervisionBlocker == nil)
+    #expect(config.native?.modelPath == cohere.path)
+    #expect(config.nativePipelineBlocker == nil)
+    #expect(config.scribe == nil)
+    #expect(config.transcription.modelVersion == "cohere-2-nano")
+    #expect(config.transcription.provider == "cohere")
+    #expect(config.transcription.isLocalProvider)
+    #expect(config.transcription.modelLabel == "cohere-transcribe-2.0-nano")
+    #expect(TakeRoute.decide(config: config) == .native)
+    // The supervisor keeps that daemon warm with the Cohere folder and version.
+    let target = DaemonSupervisor.Target(config: config)
+    #expect(target?.modelPath == cohere.path)
+    #expect(target?.modelVersion == "cohere-2-nano")
+
+    // Without its model the take is kept on this Mac, not sent anywhere.
+    env.defaultCohereModelPath = root.path + "/models/missing"
+    let waiting = AppConfig(settings: settings, environment: env)
+    #expect(waiting.supervisionBlocker == TranscriptionSettings.modelMissing)
+    #expect(waiting.native == nil)
+    #expect(TakeRoute.decide(config: waiting)
+            == .keep(KeptTake(reason: TranscriptionSettings.modelMissing, category: "model_missing")))
+  }
+
+  /// Scribe keeps its key requirement and its own route now that a second
+  /// local provider exists.
+  @Test func elevenLabsStaysTheCloudProvider() throws {
+    let root = try Root(); defer { root.cleanup() }
+    var settings = AppSettings()
+    settings.transcription.provider = "elevenlabs"
+    let config = AppConfig(settings: settings, environment: root.environment())
+    #expect(!config.transcription.isLocalProvider)
+    #expect(config.supervisionBlocker == "cloud transcription selected")
+    #expect(config.native == nil && config.scribe != nil)
+    #expect(TakeRoute.decide(config: config) == .scribe)
   }
 }

@@ -263,6 +263,14 @@ struct SettingsView: View {
         .labelsHidden().fixedSize()
         .disabled(!model.editable || !model.showRecordingHUD)
       }
+      SettingsRow("Indicator style", note: "Bars, or a dot-matrix scene that follows your voice.") {
+        Picker("Indicator style", selection: Binding(get: { model.hud.style },
+                                                     set: { model.save("hud.style", $0.rawValue) })) {
+          ForEach(HUDStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .labelsHidden().fixedSize()
+        .disabled(!model.editable || !model.showRecordingHUD)
+      }
       SettingsRow("Show elapsed time", note: "Show the recording timer alongside the waveform.", last: true) {
         Toggle("Show elapsed time", isOn: setting("hud.show_timer", model.hud.showTimer))
           .labelsHidden()
@@ -526,6 +534,7 @@ struct SettingsView: View {
                   note: "Scribe uploads new and recovered dictation to ElevenLabs and uses your credits.") {
         Picker("Dictation model", selection: Binding(get: { model.provider }, set: { model.save("transcription.provider", $0) })) {
           Text(localModelTitle).tag("parakeet")
+          Text("Cohere Transcribe 2.0 Nano · On this Mac").tag("cohere")
           Text("ElevenLabs Scribe v2").tag("elevenlabs")
         }
         .labelsHidden().fixedSize()
@@ -539,22 +548,26 @@ struct SettingsView: View {
       }
       SettingsRow("Transcribe while recording",
                   note: "Finishes long dictation faster and saves the recording to disk as you speak. Parakeet only.",
-                  last: model.provider != "elevenlabs") {
+                  last: !showsLanguage) {
         Toggle("Transcribe while recording", isOn: Binding(get: { model.liveTranscription },
                                                            set: model.setLiveTranscription))
           .labelsHidden()
-          .disabled(model.provider == "elevenlabs")
+          .disabled(model.provider != "parakeet")
       }
-      if model.provider == "elevenlabs" {
-        SettingsRow("Language") {
+      if showsLanguage {
+        SettingsRow("Language", last: model.provider != "elevenlabs") {
           Picker("Language", selection: Binding(get: { model.config?.transcription.language ?? "en" },
                                                 set: { model.save("transcription.language", $0) })) {
-            ForEach(languageCodes, id: \.self) { Text(languageTitle($0)).tag($0) }
+            ForEach(showsCohereLanguage ? cohereLanguageCodes : languageCodes, id: \.self) { Text(languageTitle($0)).tag($0) }
           }
           .labelsHidden().fixedSize()
           .disabled(!model.editable)
-          .help("Auto-detect lets Scribe recognise the language of each recording.")
+          .help(showsCohereLanguage
+                ? "Auto-detect, or one of the 14 languages Cohere Transcribe 2.0 Nano recognises."
+                : "Auto-detect lets Scribe recognise the language of each recording.")
         }
+      }
+      if model.provider == "elevenlabs" {
         SettingsRow("Label sounds", note: "Include labels like (laughter) in Scribe dictation.", last: true) {
           Toggle("Label sounds", isOn: setting("transcription.scribe_tag_audio_events",
                                                model.config?.transcription.scribeTagAudioEvents ?? true))
@@ -564,6 +577,20 @@ struct SettingsView: View {
         }
       }
     }
+  }
+
+  /// Scribe and Cohere take a language; Parakeet is multilingual on its own.
+  private var showsLanguage: Bool { model.provider == "elevenlabs" || showsCohereLanguage }
+  private var showsCohereLanguage: Bool { model.provider == "cohere" }
+
+  /// The languages Cohere Transcribe 2.0 Nano recognises (its own prompt set).
+  static let cohereLanguages = TranscriptionSettings.cohereLanguages
+
+  /// Auto-detect, Cohere's 14 languages, and any other code set in config.
+  private var cohereLanguageCodes: [String] {
+    let common = ["auto"] + Self.cohereLanguages
+    let current = model.config?.transcription.language ?? "en"
+    return common.contains(current) ? common : common + [current]
   }
 
   @ViewBuilder private var cloud: some View {
@@ -793,8 +820,13 @@ struct SettingsView: View {
     }
   }
 
+  /// Parakeet's title, always naming a Parakeet version: the settings'
+  /// model_version reads `cohere-2-nano` while Cohere is selected, which has
+  /// no place in this picker entry.
   private var localModelTitle: String {
-    "Parakeet \(model.config?.transcription.modelVersion ?? "v3") · On this Mac"
+    let stored = model.config?.transcription.modelVersion
+    let version = (stored == "v2" || stored == "v3") ? stored! : "v3"
+    return "Parakeet \(version) · On this Mac"
   }
 
   /// Auto-detect, common Scribe languages, and any other code set in config.

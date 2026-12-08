@@ -1,4 +1,5 @@
 import Foundation
+import KhulumaProtocol
 
 /// The app's settings, stored as `settings.json` in the app folder
 /// (`AppRuntimePaths.support`). Every field has a default, so a missing key
@@ -7,6 +8,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
   public static let schemaVersion = 1
   public static let fileName = "settings.json"
   public static let soundEvents = ["start", "stop", "process", "error", "cancel"]
+  /// The transcription providers `transcription.provider` accepts: two that
+  /// run on this Mac (through khulumad) and the cloud one.
+  public static let providers = ["parakeet", "cohere", "elevenlabs"]
 
   public struct Sound: Codable, Equatable, Sendable {
     public var enabled = true
@@ -153,7 +157,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
   }
 
   public struct Transcription: Codable, Equatable, Sendable {
-    /// parakeet or elevenlabs.
+    /// parakeet or elevenlabs or cohere.
     public var provider = "parakeet"
     /// auto or an ISO 639 code.
     public var language = "en"
@@ -161,7 +165,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// "" = FluidAudio's shared cache (downloaded on first run). Used only
     /// when this folder exists.
     public var modelPath = ""
-    /// "", v2 or v3 ("" = from the model folder's name).
+    /// "", v2 or v3 ("" = from the model folder's name). Ignored when the
+    /// provider is Cohere, whose model is always `cohere-2-nano`.
     public var modelVersion = ""
     public init() {}
 
@@ -175,8 +180,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public init(from d: Decoder) throws {
       let c = try d.container(keyedBy: CodingKeys.self)
       provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "parakeet"
-      guard provider == "parakeet" || provider == "elevenlabs" else {
-        throw DecodingError.dataCorruptedError(forKey: .provider, in: c, debugDescription: "provider must be parakeet or elevenlabs")
+      guard AppSettings.providers.contains(provider) else {
+        throw DecodingError.dataCorruptedError(forKey: .provider, in: c, debugDescription: "provider must be parakeet, cohere or elevenlabs")
       }
       language = try c.decodeIfPresent(String.self, forKey: .language) ?? "en"
       scribeTagAudioEvents = try c.decodeIfPresent(Bool.self, forKey: .scribeTagAudioEvents) ?? true
@@ -219,21 +224,25 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
   }
 
-  /// The on-screen recording indicator: which edge it sits on and whether it
-  /// shows the elapsed time. Every key defaults, and an unreadable value falls
-  /// back to the default rather than failing the whole file, so a settings.json
-  /// written by a newer build still loads.
+  /// The on-screen recording indicator: which edge it sits on, whether it
+  /// shows the elapsed time, and how it draws the voice. Every key defaults,
+  /// and an unreadable value falls back to the default rather than failing the
+  /// whole file, so a settings.json written by a newer build still loads.
   public struct HUD: Codable, Equatable, Sendable {
     public var position: HUDPosition = .bottom
     public var showTimer = true
-    public init(position: HUDPosition = .bottom, showTimer: Bool = true) {
+    public var style: HUDStyle = .bars
+    public init(position: HUDPosition = .bottom, showTimer: Bool = true,
+                style: HUDStyle = .bars) {
       self.position = position
       self.showTimer = showTimer
+      self.style = style
     }
 
     enum CodingKeys: String, CodingKey {
       case position
       case showTimer = "show_timer"
+      case style
     }
 
     public init(from d: Decoder) throws {
@@ -242,6 +251,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
       let storedPosition = (try? c.decodeIfPresent(String.self, forKey: .position)) ?? nil
       position = storedPosition.flatMap(HUDPosition.init(rawValue:)) ?? .bottom
       showTimer = ((try? c.decodeIfPresent(Bool.self, forKey: .showTimer)) ?? nil) ?? true
+      let storedStyle = (try? c.decodeIfPresent(String.self, forKey: .style)) ?? nil
+      style = storedStyle.flatMap(HUDStyle.init(rawValue:)) ?? .bars
     }
   }
 
@@ -326,6 +337,9 @@ public struct SettingsEnvironment: Sendable {
   /// FluidAudio's default cache folder for Parakeet v3 (the app sets it from
   /// FluidAudio's own API; nil in tests unless set).
   public var defaultModelPath: String?
+  /// FluidAudio's default cache folder for Cohere Transcribe 2.0 Nano (the
+  /// `q8/` folder; nil in tests unless set).
+  public var defaultCohereModelPath: String?
   /// Isolated runs: a configured model folder here is real data (e.g.
   /// FluidAudio's shared cache) and is ignored in favour of the isolated default.
   public var isForbiddenModelPath: @Sendable (String) -> Bool = { _ in false }
@@ -416,7 +430,11 @@ extension AppSettings {
   /// `defaultModelPath` (FluidAudio's shared cache, or the isolated run's
   /// own folder, see `AppRuntimePaths.defaultModelDirectory`), always v3 (an
   /// explicit v2 meant for the missing folder doesn't carry over).
+  ///
+  /// With the Cohere provider both folders are the Cohere ones and the
+  /// version is always `cohere-2-nano`.
   public func resolvedModel(in env: SettingsEnvironment) -> (path: String, version: String)? {
+    if transcription.provider == "cohere" { return resolvedCohereModel(in: env) }
     if !transcription.modelPath.isEmpty, !env.isForbiddenModelPath(env.expand(transcription.modelPath)) {
       let configured = env.expand(transcription.modelPath)
       // Checked as the version it resolves to (an explicit v2 in a custom
@@ -425,6 +443,21 @@ extension AppSettings {
       if env.modelAvailable(configured, version) { return (configured, version) }
     }
     if let fallback = env.defaultModelPath, env.modelAvailable(fallback, "v3") { return (fallback, "v3") }
+    return nil
+  }
+
+  /// Cohere Transcribe 2.0 Nano: the settings' folder if it holds a `q8/`
+  /// export, else FluidAudio's Cohere cache. Its version label never depends
+  /// on the folder name (there is one Cohere model).
+  func resolvedCohereModel(in env: SettingsEnvironment) -> (path: String, version: String)? {
+    let version = DaemonInfo.cohereModelVersion
+    if !transcription.modelPath.isEmpty, !env.isForbiddenModelPath(env.expand(transcription.modelPath)) {
+      let configured = env.expand(transcription.modelPath)
+      if env.modelAvailable(configured, version) { return (configured, version) }
+    }
+    if let fallback = env.defaultCohereModelPath, env.modelAvailable(fallback, version) {
+      return (fallback, version)
+    }
     return nil
   }
 
@@ -465,7 +498,7 @@ extension AppConfig {
     let cloud = s.transcription.provider == "elevenlabs"
     let model = s.resolvedModel(in: env)
     let modelPath = model?.path
-    let label = cloud ? "scribe_v2" : modelPath.map { ($0 as NSString).lastPathComponent } ?? "parakeet-unresolved"
+    let label = cloud ? "scribe_v2" : AppConfig.modelLabel(provider: s.transcription.provider, modelPath: modelPath)
     let transcription = TranscriptionSettings(
       socketPath: env.defaultSocketPath, modelPath: modelPath,
       modelVersion: model?.version,
