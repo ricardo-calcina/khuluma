@@ -55,6 +55,16 @@ public struct ActivityStatus: Equatable, Sendable {
     return true
   }
 
+  /// Clears a shown error only when `shouldClear` says it resolves on its
+  /// own (a ready daemon, a recovered take), so an unrelated one stays.
+  /// Returns whether the error was cleared.
+  @discardableResult
+  public mutating func clearError(matching shouldClear: (String) -> Bool) -> Bool {
+    guard case .error(let message) = phase, shouldClear(message) else { return false }
+    phase = processing > 0 ? .processing : .ready
+    return true
+  }
+
   /// SF Symbol for the menu-bar icon.
   public var symbol: String {
     switch phase {
@@ -73,5 +83,40 @@ public struct ActivityStatus: Equatable, Sendable {
     case .processing: return processing > 1 ? "Processing (\(processing))…" : "Processing…"
     case .error(let message): return "Error: \(message)"
     }
+  }
+}
+
+/// Errors that resolve themselves. A take kept because the model or daemon
+/// wasn't ready is transcribed once they are, so its menu error must go too.
+/// Conditions the user fixes (microphone access, unreadable settings) never
+/// match: a ready daemon must not wipe them.
+public enum RecoverableStatusError {
+  /// What the app shows while the daemon or its model isn't ready yet: the
+  /// supervisor's ready notification (and the finished model download)
+  /// resolves each of these.
+  static let notReadyMarkers = [
+    TranscriptionSettings.modelMissing,
+    "speech model still loading",
+    "daemon not running yet",
+    "daemon not answering",
+    // Every `KeptTake.afterNativeFailure` reason: the take is retried when
+    // the supervisor next reports ready.
+    "transcription failed (daemon",
+    // A take finished before settings were loaded (it is transcribed then).
+    "was still starting",
+  ]
+
+  /// A kept take that really was written to recovered/ says so in its error.
+  public static let savedMarker = "(recording saved)"
+
+  /// The daemon or its model wasn't ready: a ready notification clears it.
+  public static func isNotReady(_ message: String) -> Bool {
+    let lowered = message.lowercased()
+    return notReadyMarkers.contains { lowered.contains($0.lowercased()) }
+  }
+
+  /// The error was about a take that has since been transcribed into history.
+  public static func isResolvedByRecovery(_ message: String) -> Bool {
+    isNotReady(message) || message.lowercased().contains(savedMarker)
   }
 }

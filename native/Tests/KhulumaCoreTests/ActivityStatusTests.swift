@@ -83,6 +83,77 @@ struct ActivityStatusTests {
     #expect(status.phase == .processing)
   }
 
+  @Test func aNotReadyErrorClearsOnceTheModelIsReady() {
+    var status = ActivityStatus()
+    status.processingStarted()
+    status.processingFinished(error: "Speech model still downloading (recording saved)", recording: false)
+    #expect(status.phase == .error("Speech model still downloading (recording saved)"))
+    let cleared = status.clearError(matching: RecoverableStatusError.isNotReady)
+    #expect(cleared && status.phase == .ready)
+    // A second ready notification has nothing left to clear.
+    let again = status.clearError(matching: RecoverableStatusError.isNotReady)
+    #expect(!again)
+  }
+
+  @Test func clearingANotReadyErrorKeepsTakesInProgressVisible() {
+    var status = ActivityStatus()
+    status.processingStarted()
+    status.failed("daemon not running yet (recording saved)")
+    let cleared = status.clearError(matching: RecoverableStatusError.isNotReady)
+    #expect(cleared)
+    #expect(status.phase == .processing && status.processing == 1)
+  }
+
+  @Test func aPermissionErrorSurvivesAReadyModel() {
+    var status = ActivityStatus()
+    status.failed("no audio captured (microphone permission?)")
+    #expect(!RecoverableStatusError.isNotReady("no audio captured (microphone permission?)"))
+    #expect(!RecoverableStatusError.isResolvedByRecovery("no audio captured (microphone permission?)"))
+    let cleared = status.clearError(matching: RecoverableStatusError.isNotReady)
+    #expect(!cleared)
+    #expect(status.phase == .error("no audio captured (microphone permission?)"))
+  }
+
+  @Test func everyNotReadyMessageIsRecognisedAndNothingElseIs() {
+    for message in ["speech model still downloading",
+                    "Speech model still downloading (recording saved)",
+                    "speech model still loading",
+                    "daemon not running yet",
+                    "daemon not answering",
+                    "transcription failed (daemon unreachable)",
+                    "transcription failed (daemon protocol error)",
+                    "transcription failed (daemon error 7)",
+                    "transcription failed (daemon timed out)",
+                    "Khuluma was still starting; recording saved"] {
+      #expect(RecoverableStatusError.isNotReady(message), "\(message)")
+      #expect(RecoverableStatusError.isResolvedByRecovery(message), "\(message)")
+    }
+    for message in ["no audio captured (microphone permission?)",
+                    "microphone access is off",
+                    "paste failed",
+                    "transcription timed out after 30s",
+                    "cannot read settings: timed out",
+                    "unsupported transcription provider",
+                    "transcription settings missing"] {
+      #expect(!RecoverableStatusError.isNotReady(message), "\(message)")
+    }
+  }
+
+  @Test func aSavedTakeResolvesAnErrorThatAReadyDaemonWouldNot() {
+    // Saved to recovered/ for a reason a ready daemon alone doesn't fix: the
+    // error goes when recovery has transcribed it into history.
+    let message = "Unsupported transcription provider (recording saved)"
+    #expect(!RecoverableStatusError.isNotReady(message))
+    #expect(RecoverableStatusError.isResolvedByRecovery(message))
+    // Held in memory instead of saved: nothing recovers it, so it stays.
+    #expect(!RecoverableStatusError.isResolvedByRecovery("Settings unavailable (recording kept until Quit)"))
+    var status = ActivityStatus()
+    status.failed(message)
+    let cleared = status.clearError(matching: RecoverableStatusError.isResolvedByRecovery)
+    #expect(cleared)
+    #expect(status.phase == .ready)
+  }
+
   @Test func finishingNeverCountsBelowZero() {
     var status = ActivityStatus()
     status.processingFinished(error: nil, recording: false)

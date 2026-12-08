@@ -45,6 +45,9 @@ final class QuitRecoveryCoordinator {
   /// Ends the take still recording, if any, and returns it with its audio.
   var stopActiveTake: () -> (take: Take, samples: [Float])? = { nil }
   var fail: (String) -> Void = { _ in }
+  /// Every saved take of this pass is in history: whatever the menu said about
+  /// them ("… (recording saved)") is no longer true.
+  var onRecoveredAll: () -> Void = {}
 
   init(work: DispatchQueue, menu: StatusMenu) {
     self.work = work
@@ -283,8 +286,11 @@ final class QuitRecoveryCoordinator {
         if remaining > 0 {
           self.menu.showRecovered("Saved dictations waiting (\(remaining)): Show in Finder", action: true)
         } else if done > 0 {
+          // History is its own tab, so the notice points there, and clears
+          // itself: it asks nothing of the user.
           self.menu.showRecovered(
-            "Recovered \(done) dictation\(done == 1 ? "" : "s") into history (see Stats)", action: false)
+            "Recovered \(done) dictation\(done == 1 ? "" : "s") into history (see History)", action: false)
+          self.onRecoveredAll()
         }
       }
     }

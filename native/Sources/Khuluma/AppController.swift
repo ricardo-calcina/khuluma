@@ -198,11 +198,16 @@ final class AppController: NSObject, NSApplicationDelegate {
     engine.provider = { [weak self] in self?.config?.transcription.provider }
     engine.onModelReady = { [weak self] in
       guard let self else { return }
+      // The download the last take was kept for is over: its menu error goes.
+      self.clearNotReadyError()
       self.settingsFile.reload()
       if let config = self.config { self.quit.recoverLeftovers(config: config) }
     }
     engine.onReady = { [weak self] in
-      guard let self, let config = self.config else { return }
+      guard let self else { return }
+      // Warm and holding the model: a not-ready error can't still be true.
+      self.clearNotReadyError()
+      guard let config = self.config else { return }
       self.quit.recoverLeftovers(config: config)
     }
     quit.config = { [weak self] in self?.config }
@@ -213,6 +218,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     quit.stopActiveTake = { [weak self] in self?.stopForQuit() }
     quit.fail = { [weak self] in self?.fail($0) }
+    quit.onRecoveredAll = { [weak self] in self?.clearRecoveredError() }
 
     processor.leftoverCount = { [weak self] in self?.quit.leftoverTakes().count ?? 0 }
     processor.adopt = { [weak self] config, settings in self?.adopt(config, settings: settings) }
@@ -567,6 +573,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     case .result(.delivered):
       sounds.play(.stop)
       menu.clearPermission(.keyboard)
+      // A dictation just landed, so a "Recovered N into history" notice has
+      // been superseded (and this take's own error clears below).
+      menu.clearRecoveredNotice()
       finishProcessing(error: nil)
     case .result(.noSpeech):
       finishProcessing(error: nil, note: "No speech detected")
@@ -609,6 +618,20 @@ final class AppController: NSObject, NSApplicationDelegate {
   private func fail(_ message: String) {
     Log.write("error: \(message)")
     status.failed(message)
+  }
+
+  /// A ready daemon (or the finished model download) resolves the error a
+  /// kept take left in the menu. Other errors (microphone access, paste) stay:
+  /// only `RecoverableStatusError` decides.
+  private func clearNotReadyError() {
+    guard status.clearError(matching: RecoverableStatusError.isNotReady) else { return }
+    Log.write("status: cleared the not-ready error now that dictation is ready")
+  }
+
+  /// Saved takes are in history now, so "… (recording saved)" is no longer true.
+  private func clearRecoveredError() {
+    guard status.clearError(matching: RecoverableStatusError.isResolvedByRecovery) else { return }
+    Log.write("status: cleared the saved-recording error now that recovery transcribed it")
   }
 
   private func refreshStatus() {
@@ -740,9 +763,13 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   private func showStats(settings: Bool = false) {
     MainActor.assumeIsolated {
+      // The window is open: a completion notice about History has been acted on.
+      menu.clearRecoveredNotice()
       let window = statsWindow ?? StatsWindowController(
         model: statsModel, settings: settingsModel)
       statsWindow = window
+      // History is on screen with the notice: the notice has done its job.
+      window.onShowHistory = { [weak self] in self?.menu.clearRecoveredNotice() }
       window.historyModel.retentionProvider = { [weak self] in
         self?.loadedSettings.history.retentionDays ?? 7
       }

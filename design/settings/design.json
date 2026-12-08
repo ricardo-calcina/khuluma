@@ -2,7 +2,7 @@
   "screen": "Settings",
   "artifact": "https://claude.ai/artifact/8zKqmotyavMjTrGqFjmRY8",
   "slug": "40b0fa04-7c09-4390-8429-19657fd36b2d",
-  "chosen": null,
+  "chosen": "r1-visible-choices.html",
   "rounds": [
     {
       "round": 1,

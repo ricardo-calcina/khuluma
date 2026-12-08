@@ -85,6 +85,14 @@ final class StatusMenu: NSObject {
   }
   private var visibleStatus = ActivityStatus()
   private var visiblePhase: ActivityStatus.Phase = .ready
+  /// How long a completion notice ("Recovered 1 dictation into history (see
+  /// History)") stays: it asks nothing of the user, so it must not sit in the
+  /// menu for days. Action notices ("…: Show in Finder") wait for the user.
+  static let recoveredNoticeDuration: TimeInterval = 45
+  private var recoveredDismissal: DispatchWorkItem?
+  /// Bumped on every notice change: a timer for an older notice never clears
+  /// a newer one.
+  private var recoveredGeneration: UInt64 = 0
   private var finishingTimer: Timer?
   private var finishingStartedAt: TimeInterval?
   private var finishingFrame = 0
@@ -119,6 +127,7 @@ final class StatusMenu: NSObject {
 
   deinit {
     finishingTimer?.invalidate()
+    recoveredDismissal?.cancel()
     #if DEBUG
     previewTimers.forEach { $0.invalidate() }
     #endif
@@ -495,10 +504,42 @@ final class StatusMenu: NSObject {
   }
 
   func showConfigWarning(_ title: String?) { model.configWarning = title }
-  func showRecovered(_ title: String, action: Bool) {
+  /// A menu notice about saved or recovered dictation. `action` notices
+  /// ("Saved dictations waiting (2): Show in Finder") stay until they are
+  /// done with or replaced; completion notices clear themselves after
+  /// `recoveredNoticeDuration`.
+  func showRecovered(_ title: String?, action: Bool) {
+    recoveredDismissal?.cancel()
+    recoveredDismissal = nil
+    recoveredGeneration &+= 1
     model.recovered = title
-    model.canShowRecovered = action
+    model.canShowRecovered = action && title != nil
+    guard title != nil, !action else { return }
+    let generation = recoveredGeneration
+    let dismissal = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated { self?.dismissRecoveredNotice(generation: generation) }
+    }
+    recoveredDismissal = dismissal
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.recoveredNoticeDuration, execute: dismissal)
   }
+
+  /// Drops a completion notice now (an action notice, which waits for the
+  /// user, stays): History is open, or a new dictation replaced it.
+  func clearRecoveredNotice() {
+    recoveredDismissal?.cancel()
+    recoveredDismissal = nil
+    recoveredGeneration &+= 1
+    guard !model.canShowRecovered else { return }
+    model.recovered = nil
+  }
+
+  private func dismissRecoveredNotice(generation: UInt64) {
+    // A newer notice owns the row now, and an action notice is not ours to take.
+    guard generation == recoveredGeneration, !model.canShowRecovered else { return }
+    recoveredDismissal = nil
+    model.recovered = nil
+  }
+
   func showDaemon(_ title: String?) { model.daemon = title }
   func showPermission(_ notice: PermissionPolicy.Notice?) {
     permissionPane = notice?.pane

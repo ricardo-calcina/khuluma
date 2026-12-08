@@ -13,6 +13,14 @@ struct Palette {
   var canvas: NSColor
   var track: NSColor
   var rule: NSColor
+  /// Grouped card headers and disclosed child rows (Settings).
+  var well: NSColor
+  /// A raised control: the dropdown pill.
+  var control: NSColor
+  /// The hairline around a control, crisper than a rule.
+  var controlBorder: NSColor
+  /// The floating save toast: opaque, so scrolled cards never bleed through.
+  var toast: NSColor
   /// The ember ramp, faint to hot.
   var amber, orange, flame, red: NSColor
   var accentText: NSColor
@@ -27,14 +35,17 @@ struct Palette {
   /// keeps contrast, and accent text reaches 4.5:1.
   static let light = Palette(
     canvas: hex(0xFFFFFF), track: hex(0xEFEDEB), rule: hex(0xE5E2E0),
+    well: hex(0xF7F6F4), control: hex(0xFFFFFF), controlBorder: ink(0.16), toast: hex(0xFFFFFF),
     amber: hex(0xF0A432), orange: hex(0xEC7F1F), flame: hex(0xE3581E), red: hex(0xCC3622),
     accentText: hex(0xB8401A), selectedText: hex(0xA8370F), selection: hex(0xE3581E, alpha: 0.14),
     barBase: hex(0xEC7F1F), barTop: hex(0xCC3622), barOpacity: 0.9)
 
   static let dark = Palette(
     canvas: .windowBackgroundColor, track: ink(0.07), rule: ink(0.1),
+    well: ink(0.045), control: ink(0.13), controlBorder: ink(0.10), toast: hex(0x3A3A3A),
     amber: hex(0xF6B44B), orange: hex(0xF28C38), flame: hex(0xEA5F2A), red: hex(0xD93A26),
-    accentText: hex(0xEA5F2A), selectedText: hex(0xFFB48E), selection: hex(0xEA5F2A, alpha: 0.22),
+    // #F59656: 4.5:1 on the dark canvas, its wells and error surfaces.
+    accentText: hex(0xF59656), selectedText: hex(0xFFB48E), selection: hex(0xEA5F2A, alpha: 0.22),
     barBase: hex(0xF6B44B), barTop: hex(0xEA5F2A), barOpacity: 0.8)
 
   static func current(_ appearance: NSAppearance) -> Palette {
@@ -67,6 +78,15 @@ private func ink(_ opacity: CGFloat) -> NSColor {
 enum Surface {
   static let canvasColor = token("canvas", \.canvas)
   static let canvas = Color(nsColor: canvasColor)
+  /// A card's header band, and the tint behind a disclosed child row.
+  static let well = Color(nsColor: token("well", \.well))
+  /// A raised pill: the Settings dropdown.
+  static let control = Color(nsColor: token("control", \.control))
+  /// The hairline around a control.
+  static let controlBorder = Color(nsColor: token("controlBorder", \.controlBorder))
+  /// The opaque floating toast. In dark it is a solid #3A3A3A: a translucent
+  /// pill let the page's cards and text show through while it scrolled.
+  static let toast = Color(nsColor: token("toast", \.toast))
 }
 
 /// One ink, in steps of opacity.
@@ -219,24 +239,48 @@ struct KhulumaSegments<Option: Hashable>: View {
   let options: [(value: Option, title: String)]
   @Binding var selection: Option
   var size: Size = .regular
+  /// Settings' cards: each label is measured on its own and the whole control
+  /// is scaled down to `maxWidth`, so three or four options still fit the
+  /// 560-point window's control column without pushing the row.
+  var compact = false
+  /// The most this control may draw. Nil keeps the intrinsic width.
+  var maxWidth: CGFloat?
 
   @Namespace private var pill
   @FocusState private var focused: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.isEnabled) private var isEnabled
 
-  /// Equal widths: the widest title plus 12 pt either side.
-  private var segmentWidth: CGFloat {
+  private func titleWidth(_ title: String) -> CGFloat {
     let font = NSFont.systemFont(ofSize: size == .small ? NSFont.preferredFont(forTextStyle: .callout).pointSize : 13,
                                  weight: .semibold)
-    let widest = options.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-    return (widest + 24).rounded(.up)
+    return ((title as NSString).size(withAttributes: [.font: font]).width).rounded(.up)
+  }
+
+  /// Equal widths by default (the sliding pill reads better). Compact measures
+  /// each label, then shrinks every segment together until the control fits.
+  private var segmentWidths: [CGFloat] {
+    let padding: CGFloat = compact ? 18 : 24
+    let measured = options.map { titleWidth($0.title) + padding }
+    var widths = compact ? measured : Array(repeating: measured.max() ?? 0, count: measured.count)
+    if let maxWidth {
+      let room = maxWidth - 4  // the track's own 2 pt either side
+      let total = widths.reduce(0, +)
+      if total > room, total > 0 {
+        widths = widths.map { max(22, ($0 * room / total).rounded(.down)) }
+      }
+    }
+    return widths
   }
 
   var body: some View {
-    HStack(spacing: 0) {
-      ForEach(options, id: \.value) { option in
+    let widths = segmentWidths
+    return HStack(spacing: 0) {
+      ForEach(Array(options.enumerated()), id: \.element.value) { index, option in
         Segment(title: option.title, selected: option.value == selection, size: size,
-                width: segmentWidth, pill: pill) { select(option.value) }
+                width: widths[min(index, widths.count - 1)], enabled: isEnabled, pill: pill) {
+          select(option.value)
+        }
       }
     }
     .padding(2)
@@ -245,6 +289,7 @@ struct KhulumaSegments<Option: Hashable>: View {
     .overlay(Capsule().strokeBorder(Ink.rule, lineWidth: 0.5))
     .overlay(Capsule().strokeBorder(Ember.accent, lineWidth: focused ? 2 : 0))
     .fixedSize()
+    .opacity(isEnabled ? 1 : 0.45)
     // One keyboard stop for the whole control; arrows move the selection.
     .focusable(interactions: .activate)
     .focusEffectDisabled()
@@ -267,6 +312,7 @@ struct KhulumaSegments<Option: Hashable>: View {
   }
 
   private func select(_ value: Option) {
+    guard isEnabled else { return }
     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { selection = value }
   }
 
@@ -275,6 +321,7 @@ struct KhulumaSegments<Option: Hashable>: View {
     let selected: Bool
     let size: Size
     let width: CGFloat
+    let enabled: Bool
     let pill: Namespace.ID
     let action: () -> Void
     @StateObject private var hover = HoverState()
@@ -284,13 +331,14 @@ struct KhulumaSegments<Option: Hashable>: View {
         Text(title)
           .font(size.font)
           .fontWeight(selected ? .semibold : .regular)
-          .foregroundStyle(selected ? Ember.selectedText : hover.active ? Color.primary : Color.secondary)
+          .foregroundStyle(selected ? Ember.selectedText : hover.active && enabled ? Color.primary : Color.secondary)
           .lineLimit(1)
+          .minimumScaleFactor(0.7)
           .frame(width: width)
           .frame(maxHeight: .infinity)
           .contentShape(Capsule())
       }
-      .buttonStyle(SegmentButtonStyle(selected: selected, hovering: hover.active, pill: pill))
+      .buttonStyle(SegmentButtonStyle(selected: selected, hovering: hover.active && enabled, pill: pill))
       .focusable(false)
       .onHover { hover.active = $0 }
       .accessibilityLabel(title)
@@ -314,6 +362,211 @@ struct KhulumaSegments<Option: Hashable>: View {
         }
     }
   }
+}
+
+/// One entry in a `KhulumaDropdown`: a choice carrying a tag, a plain action
+/// such as Choose File…, or a hairline between groups.
+struct DropdownItem: Equatable {
+  enum Kind: Equatable { case choice, action, separator }
+
+  let title: String
+  /// The choice's value, or the action's own tag.
+  var tag = ""
+  var kind = Kind.choice
+  var isEnabled = true
+
+  static func choice(_ title: String, _ tag: String, enabled: Bool = true) -> DropdownItem {
+    DropdownItem(title: title, tag: tag, kind: .choice, isEnabled: enabled)
+  }
+
+  static func action(_ title: String, tag: String) -> DropdownItem {
+    DropdownItem(title: title, tag: tag, kind: .action)
+  }
+
+  static let separator = DropdownItem(title: "", kind: .separator)
+}
+
+/// Khuluma's own dropdown: a crisp 22-point pill in the control surface that
+/// opens a native menu. The system pop-up bezel and its second chevron are
+/// never drawn, so a picker matches the rest of Settings (see
+/// `design/settings/r1-visible-choices.html`, `.pop`).
+struct KhulumaDropdown: View {
+  let title: String
+  let items: [DropdownItem]
+  /// The current tag: its menu entry carries a checkmark.
+  var selected: String?
+  /// Fills the row, for a wide picker such as Microphone.
+  var expands = false
+  /// Caps the pill: a long file or device name ends in an ellipsis instead
+  /// of widening the row.
+  var maxWidth: CGFloat?
+  var accessibilityLabel: String?
+  let onSelect: (String) -> Void
+  var onAction: (String) -> Void = { _ in }
+
+  // Not @State: the Command Line Tools have no SwiftUI macro plugin.
+  @StateObject private var hover = HoverState()
+  @StateObject private var presenter = DropdownPresenter()
+  @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.colorScheme) private var scheme
+
+  /// Padding, the gap and the chevron, which sit beside the title.
+  private static let chrome: CGFloat = 30
+
+  init(_ title: String, items: [DropdownItem], selected: String? = nil, expands: Bool = false,
+       maxWidth: CGFloat? = nil, accessibilityLabel: String? = nil,
+       onSelect: @escaping (String) -> Void, onAction: @escaping (String) -> Void = { _ in }) {
+    self.title = title
+    self.items = items
+    self.selected = selected
+    self.expands = expands
+    self.maxWidth = maxWidth
+    self.accessibilityLabel = accessibilityLabel
+    self.onSelect = onSelect
+    self.onAction = onAction
+  }
+
+  /// The title's own width, capped so the pill never outgrows its row.
+  private var titleWidth: CGFloat {
+    let measured = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width
+    let rounded = measured.rounded(.up) + 1
+    guard let maxWidth else { return rounded }
+    return min(rounded, max(40, maxWidth - Self.chrome))
+  }
+
+  var body: some View {
+    Button { present() } label: { pill }
+      .buttonStyle(.plain)
+      .fixedSize(horizontal: !expands, vertical: false)
+      .opacity(isEnabled ? 1 : 0.45)
+      // The tinted bar of an open menu is AppKit's; the pill is ours.
+      .background(MenuAnchor(presenter: presenter))
+      .accessibilityLabel(accessibilityLabel ?? title)
+      .accessibilityAddTraits(.isButton)
+      .accessibilityValue(title)
+  }
+
+  private func present() {
+    // The menu tracks modally: drop the hover tint so it can't stick.
+    hover.active = false
+    presenter.menu.onSelect = onSelect
+    presenter.menu.onAction = onAction
+    presenter.menu.rebuild(items, selected: selected)
+    presenter.present()
+  }
+
+  private var pill: some View {
+    let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+    return HStack(spacing: 5) {
+      titleText
+      if expands { Spacer(minLength: 0) }
+      Image(systemName: "chevron.up.chevron.down")
+        .font(.system(size: 9, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
+    }
+    .padding(.leading, 9)
+    .padding(.trailing, 7)
+    .frame(height: 22)
+    .frame(maxWidth: expands ? .infinity : nil, alignment: .leading)
+    .background(shape.fill(Surface.control))
+    .background(shape.fill(Ink.color.opacity(hover.active && isEnabled ? 0.05 : 0)))
+    .overlay(shape.strokeBorder(Surface.controlBorder, lineWidth: 0.75))
+    .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.10), radius: 1, y: 0.5)
+    .contentShape(shape)
+    .onHover { hover.active = $0 }
+  }
+
+  @ViewBuilder private var titleText: some View {
+    if expands {
+      Text(title)
+        .font(.system(size: 13))
+        .lineLimit(1)
+        .truncationMode(.tail)
+    } else {
+      Text(title)
+        .font(.system(size: 13))
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .frame(width: titleWidth, alignment: .leading)
+    }
+  }
+}
+
+/// Owns the pill's menu and the view it pops from.
+private final class DropdownPresenter: ObservableObject {
+  weak var anchor: MenuAnchor.AnchorView?
+  let menu = DropdownMenu()
+
+  func present() { anchor?.pop(menu.menu) }
+}
+
+/// Pops the pill's menu from an invisible, pill-sized anchor whose bottom-left
+/// corner is the pill's, so the menu's top-left sits just below the pill. `NSMenu` is the only AppKit part of a
+/// dropdown; the button, its chrome and its chevron are all Khuluma's.
+private struct MenuAnchor: NSViewRepresentable {
+  let presenter: DropdownPresenter
+
+  func makeNSView(context: Context) -> AnchorView {
+    let view = AnchorView()
+    presenter.anchor = view
+    return view
+  }
+
+  func updateNSView(_ nsView: AnchorView, context: Context) {
+    presenter.anchor = nsView
+  }
+
+  final class AnchorView: NSView {
+    /// Never takes the click: the pill's own button opens the menu.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func pop(_ menu: NSMenu) {
+      guard window != nil else { return }
+      menu.minimumWidth = max(bounds.width, 90)
+      menu.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: self)
+    }
+  }
+}
+
+/// The menu behind a pill: choices carry a checkmark, actions report their
+/// own tag, hairlines are separators and a disabled entry stays visible.
+private final class DropdownMenu: NSObject {
+  let menu = NSMenu()
+  var onSelect: (String) -> Void = { _ in }
+  var onAction: (String) -> Void = { _ in }
+
+  func rebuild(_ items: [DropdownItem], selected: String?) {
+    menu.removeAllItems()
+    menu.autoenablesItems = false
+    for item in items {
+      guard item.kind != .separator else {
+        menu.addItem(.separator())
+        continue
+      }
+      let entry = DropdownMenuEntry(title: item.title, action: #selector(fire(_:)), keyEquivalent: "")
+      entry.target = self
+      entry.kind = item.kind
+      entry.value = item.tag
+      entry.isEnabled = item.isEnabled
+      entry.state = item.kind == .choice && item.tag == selected ? .on : .off
+      menu.addItem(entry)
+    }
+  }
+
+  @objc private func fire(_ sender: NSMenuItem) {
+    guard let entry = sender as? DropdownMenuEntry else { return }
+    switch entry.kind {
+    case .action: onAction(entry.value)
+    case .choice: onSelect(entry.value)
+    case .separator: break
+    }
+  }
+}
+
+private final class DropdownMenuEntry: NSMenuItem {
+  var kind = DropdownItem.Kind.choice
+  var value = ""
 }
 
 /// A small icon button: ember glyph, and on hover a pale ember rounded fill,

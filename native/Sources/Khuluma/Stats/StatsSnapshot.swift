@@ -166,11 +166,16 @@ enum StatsSnapshot {
       missingMicrophone.page = .recording
       missingMicrophone.selectMicrophone(PreviewInputs.missing)
       save("settings-microphone-missing", view: AnyView(SettingsView(model: missingMicrophone)), width: 560, height: 634)
-      // The shortest window, with feedback showing in the footer.
+      // The shortest window, with the save toast floating over the page.
       let short = try UISettingsFixture().model()
       short.page = .recording
       short.showConfirmation("Preview setting saved in memory.")
       save("settings-recording-short", view: AnyView(SettingsView(model: short)), width: 560, height: 420)
+      // A failed save: the toast stays, with its Dismiss button.
+      let failed = try UISettingsFixture().model()
+      failed.page = .general
+      failed.showError("Couldn’t save the change. The configuration file is read-only.")
+      save("settings-error-toast", view: AnyView(SettingsView(model: failed)), width: 560, height: 420)
       save("vocabulary", view: AnyView(VocabularyView(model: VocabularyModel(settings: local), settings: local)),
            width: 560, height: 634)
       // Examples with the failing one selected, so the inspector offers its fix.

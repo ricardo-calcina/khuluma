@@ -8,6 +8,9 @@ import KhulumaCore
 final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate {
   private let model: StatsModel
   private let navigation = AppNavigation()
+  /// The History tab was opened: a menu notice about recovered dictation has
+  /// been seen.
+  var onShowHistory: () -> Void = {}
   /// The History tab's model (fixture-swappable).
   let historyModel = HistoryModel()
   private let vocabulary: VocabularyModel
@@ -65,7 +68,11 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
       return self.navigation.selection == .vocabulary && self.vocabulary.escape()
     }
     settings.onManageVocabulary = { [weak self] in self?.navigation.selection = .vocabulary }
-    navigation.onChange = { [weak self] in self?.updateChrome() }
+    navigation.onChange = { [weak self] in
+      guard let self else { return }
+      self.updateChrome()
+      if self.navigation.selection == .history { self.onShowHistory() }
+    }
     updateChrome()
   }
 

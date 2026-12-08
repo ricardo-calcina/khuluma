@@ -35,9 +35,17 @@ enum SettingsPage: String, CaseIterable, Identifiable {
   }
 }
 
+/// Settings, "visible choices": titled cards, short choices laid out as
+/// segments, the dictation model as radio cards, dependent rows disclosed and
+/// a save toast. See `design/settings/r1-visible-choices.html`.
 struct SettingsView: View {
   @ObservedObject var model: SettingsModel
   @FocusState private var focusedPage: SettingsPage?
+
+  /// The control column of a card row at the 560-point minimum window:
+  /// 560 − 165 sidebar − 1 rule − 40 page insets − 2 card border − 28 row
+  /// padding. Every segment and dropdown fits inside it.
+  private static let controlWidth: CGFloat = 324
 
   var body: some View {
     HStack(spacing: 0) {
@@ -47,18 +55,21 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
           Text(model.page.title)
             .font(.system(size: 20, weight: .semibold, design: .rounded))
-            .padding(.bottom, 14)
             .accessibilityAddTraits(.isHeader)
           page
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 60)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+      // A toast, not a footer: saves and errors float over the page and never
+      // change its height.
+      .overlay(alignment: .bottom) { toast }
     }
-    .animation(.easeInOut(duration: 0.2), value: showsFooter)
+    .animation(.easeOut(duration: 0.2), value: showsToast)
     .toggleStyle(.switch)
+    .controlSize(.small)
     .tint(Ember.accent)
     .background(Surface.canvas)
   }
@@ -115,8 +126,8 @@ struct SettingsView: View {
   // MARK: Pages
 
   @ViewBuilder private var general: some View {
-    SettingsGroup("Startup") {
-      SettingsRow("Start at login") {
+    SettingsCard("Startup") {
+      SettingsRow("Start at login", first: true) {
         Toggle("Start at login", isOn: Binding(
           get: { model.loginStatus == .enabled || model.loginStatus == .requiresApproval },
           set: { _ in model.onToggleLogin(); model.loginStatus = LoginItem.status }))
@@ -124,61 +135,67 @@ struct SettingsView: View {
           .disabled(AppRuntimePaths.isolated || model.preview)
       }
       if model.loginStatus == .requiresApproval {
-        SettingsRow("Needs approval", note: "macOS asks you to allow Khuluma as a login item.") {
+        SettingsRow("Needs approval",
+                    note: "macOS asks you to allow Khuluma as a login item.",
+                    child: true, stacked: true) {
           Button("Approve in System Settings") { model.onToggleLogin() }
         }
       }
     }
-    SettingsGroup("Menu bar") {
+    SettingsCard("Menu bar") {
       SettingsRow("Menu bar icons",
-                  note: "Both use the same Ready emblem. Full emblem keeps the symbol visible while recording and processing.") {
-        Picker("Menu bar icons", selection: Binding(get: { model.iconTheme }, set: model.selectIconTheme)) {
-          ForEach(StatusIconTheme.allCases, id: \.self) { theme in Text(theme.title).tag(theme) }
-        }
-        .labelsHidden().fixedSize()
-        .help("Changes immediately, including during dictation.")
+                  note: "Both use the same Ready emblem. Full emblem keeps the symbol visible while recording and processing.",
+                  first: true, stacked: true) {
+        KhulumaSegments(label: "Menu bar icons",
+                        options: StatusIconTheme.allCases.map { (value: $0, title: $0.title) },
+                        selection: Binding(get: { model.iconTheme }, set: model.selectIconTheme),
+                        compact: true, maxWidth: Self.controlWidth)
+          .help("Changes immediately, including during dictation.")
       }
-      SettingsRow("Menu figures", note: "Words, time saved and words per minute cover all time or today.") {
-        Picker("Menu figures", selection: Binding(get: { model.menuFigures }, set: model.selectMenuFigures)) {
-          ForEach(MenuFigures.allCases, id: \.self) { Text($0.title).tag($0) }
-        }
-        .labelsHidden().fixedSize()
-        .help("Words, time saved and words per minute in the menu cover all time or today.")
+      SettingsRow("Menu figures",
+                  note: "Words, time saved and words per minute cover all time or today.",
+                  stacked: true) {
+        KhulumaSegments(label: "Menu figures",
+                        options: MenuFigures.allCases.map { (value: $0, title: $0.title) },
+                        selection: Binding(get: { model.menuFigures }, set: model.selectMenuFigures),
+                        compact: true, maxWidth: Self.controlWidth)
+          .help("Words, time saved and words per minute in the menu cover all time or today.")
       }
-      SettingsRow("Show last 7 days in menu", last: true) {
+      SettingsRow("Show last 7 days in menu") {
         Toggle("Show last 7 days in menu", isOn: Binding(get: { model.menuShowsWeek }, set: model.setMenuShowsWeek))
           .labelsHidden()
       }
     }
-    SettingsGroup("History") {
-      SettingsRow("Keep history for") {
-        Picker("Keep history for", selection: Binding(get: { model.history.retentionDays },
-                                                      set: { model.save("history.retention_days", String($0)) })) {
-          ForEach(Self.options([1, 7, 30, 90, 0], current: model.history.retentionDays), id: \.self) {
-            Text($0 <= 0 ? "Forever" : $0 == 1 ? "1 day" : "\($0) days").tag($0)
-          }
-        }
-        .labelsHidden().fixedSize()
-        .disabled(!model.editable)
+    SettingsCard("History") {
+      SettingsRow("Keep history for", first: true) {
+        KhulumaDropdown(Self.daysTitle(model.history.retentionDays),
+                        items: Self.options([1, 7, 30, 90, 0], current: model.history.retentionDays)
+                          .map { .choice(Self.daysTitle($0), String($0)) },
+                        selected: String(model.history.retentionDays),
+                        maxWidth: 130,
+                        accessibilityLabel: "Keep history for",
+                        onSelect: { model.save("history.retention_days", $0) })
+          .disabled(!model.editable)
       }
-      SettingsRow("Keep audio for", note: "Recordings for Transcribe again, kept while Diagnostic logging is on. Never longer than history.",
-                  last: true) {
-        Picker("Keep audio for", selection: Binding(get: { model.history.audioRetentionDays },
-                                                    set: { model.save("history.audio_retention_days", String($0)) })) {
-          ForEach(Self.options([0, 1, 2, 7], current: model.history.audioRetentionDays), id: \.self) { days in
-            Text(days <= 0 ? "Off" : days == 1 ? "1 day" : "\(days) days").tag(days)
-              .disabled(HistoryRetention.clampedAudio(days, history: model.history.retentionDays) != days)
-          }
-        }
-        .labelsHidden().fixedSize()
-        .disabled(!model.editable)
+      SettingsRow("Keep audio for",
+                  note: "Recordings for Transcribe again, kept while Diagnostic logging is on. Never longer than history.") {
+        KhulumaDropdown(Self.audioDaysTitle(model.history.audioRetentionDays),
+                        items: Self.options([0, 1, 2, 7], current: model.history.audioRetentionDays).map { days in
+                          .choice(Self.audioDaysTitle(days), String(days),
+                                  enabled: HistoryRetention.clampedAudio(days, history: model.history.retentionDays) == days)
+                        },
+                        selected: String(model.history.audioRetentionDays),
+                        maxWidth: 130,
+                        accessibilityLabel: "Keep audio for",
+                        onSelect: { model.save("history.audio_retention_days", $0) })
+          .disabled(!model.editable)
       }
     }
   }
 
   @ViewBuilder private var recording: some View {
-    SettingsGroup("Shortcuts") {
-      SettingsRow("Shortcut", note: "Press once to start, again to finish. Control–Escape cancels.") {
+    SettingsCard("Shortcuts") {
+      SettingsRow("Shortcut", note: "Press once to start, again to finish. Control–Escape cancels.", first: true) {
         ShortcutRecorder(value: model.config?.hotkey ?? "", isEnabled: model.editable,
                          onCapture: { model.save("app.hotkey", $0) },
                          onRecordingChange: model.onShortcutRecordingChange)
@@ -198,10 +215,15 @@ struct SettingsView: View {
         }
       }
       .help("A second shortcut: hold it to record, release to finish. A quick tap discards the take.")
-      SettingsRow("Double-tap to lock", note: "Tap twice quickly to keep recording hands-free; press again to finish.") {
-        Toggle("Double-tap to lock", isOn: Binding(get: { model.holdDoubleTapLock }, set: model.setHoldDoubleTapLock))
-          .labelsHidden()
-          .disabled(model.holdHotkey.isEmpty)
+      // Disclosed: locking only means something once hold-to-talk is set.
+      if !model.holdHotkey.isEmpty {
+        SettingsRow("Double-tap to lock",
+                    note: "Tap twice quickly to keep recording hands-free; press again to finish.",
+                    child: true) {
+          Toggle("Double-tap to lock", isOn: Binding(get: { model.holdDoubleTapLock },
+                                                     set: model.setHoldDoubleTapLock))
+            .labelsHidden()
+        }
       }
       SettingsRow("Paste last dictation", note: "Pastes your most recent dictation again, without sending.") {
         HStack(spacing: 8) {
@@ -215,8 +237,8 @@ struct SettingsView: View {
           }
         }
       }
-      SettingsRow("Cancel recording", note: "Discards the recording in progress, like Control–Escape. Off until you set a shortcut.",
-                  last: true) {
+      SettingsRow("Cancel recording",
+                  note: "Discards the recording in progress, like Control–Escape. Off until you set a shortcut.") {
         HStack(spacing: 8) {
           ShortcutRecorder(value: model.cancelHotkey, isEnabled: model.editable,
                            onCapture: { model.setCancelHotkey($0) },
@@ -229,17 +251,17 @@ struct SettingsView: View {
         }
       }
     }
-    SettingsGroup("Microphone") {
+    SettingsCard("Microphone") {
       microphoneRow
     }
-    SettingsGroup("While recording") {
+    SettingsCard("While recording") {
       SettingsRow("Other audio while recording",
-                  note: "Turns this Mac's sound output down or off while you dictate, after the start sound.") {
-        Picker("Other audio while recording", selection: Binding(get: { model.audioDucking },
-                                                                 set: model.selectAudioDucking)) {
-          ForEach(AudioDucking.allCases, id: \.self) { Text($0.title).tag($0) }
-        }
-        .labelsHidden().fixedSize()
+                  note: "Turns this Mac's sound output down or off while you dictate, after the start sound.",
+                  first: true, stacked: true) {
+        KhulumaSegments(label: "Other audio while recording",
+                        options: AudioDucking.allCases.map { (value: $0, title: $0.title) },
+                        selection: Binding(get: { model.audioDucking }, set: model.selectAudioDucking),
+                        compact: true, maxWidth: Self.controlWidth)
       }
       SettingsRow("Skip silent takes", note: "Discards takes with no speech before transcription.") {
         Toggle("Skip silent takes", isOn: Binding(get: { model.silenceGate }, set: model.setSilenceGate))
@@ -250,37 +272,44 @@ struct SettingsView: View {
                                                set: model.setKeepAwakeWhileRecording))
           .labelsHidden()
       }
+    }
+    SettingsCard("On-screen indicator") {
       SettingsRow("Show on-screen indicator",
-                  note: "A small recording and transcribing marker on the screen.") {
+                  note: "A small recording and transcribing marker on the screen.", first: true) {
         Toggle("Show on-screen indicator", isOn: Binding(get: { model.showRecordingHUD },
                                                          set: model.setShowRecordingHUD))
           .labelsHidden()
       }
-      SettingsRow("Indicator position", note: "Which edge of the screen it sits on.") {
-        Picker("Indicator position", selection: Binding(get: { model.hud.position },
-                                                        set: { model.save("hud.position", $0.rawValue) })) {
-          ForEach(HUDPosition.allCases, id: \.self) { Text($0.title).tag($0) }
+      // Disclosed: position, style and timer only apply to a visible indicator.
+      if model.showRecordingHUD {
+        SettingsRow("Indicator position", note: "Which edge of the screen it sits on.",
+                    child: true, stacked: true) {
+          KhulumaSegments(label: "Indicator position",
+                          options: HUDPosition.allCases.map { (value: $0, title: $0.title) },
+                          selection: Binding(get: { model.hud.position },
+                                             set: { model.save("hud.position", $0.rawValue) }),
+                          compact: true, maxWidth: Self.controlWidth)
+            .disabled(!model.editable)
         }
-        .labelsHidden().fixedSize()
-        .disabled(!model.editable || !model.showRecordingHUD)
-      }
-      SettingsRow("Indicator style", note: "Bars, or a dot-matrix scene that follows your voice.") {
-        Picker("Indicator style", selection: Binding(get: { model.hud.style },
-                                                     set: { model.save("hud.style", $0.rawValue) })) {
-          ForEach(HUDStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+        SettingsRow("Indicator style", note: "Bars, or a dot-matrix scene that follows your voice.",
+                    child: true, stacked: true) {
+          KhulumaSegments(label: "Indicator style",
+                          options: HUDStyle.allCases.map { (value: $0, title: $0.title) },
+                          selection: Binding(get: { model.hud.style },
+                                             set: { model.save("hud.style", $0.rawValue) }),
+                          compact: true, maxWidth: Self.controlWidth)
+            .disabled(!model.editable)
         }
-        .labelsHidden().fixedSize()
-        .disabled(!model.editable || !model.showRecordingHUD)
-      }
-      SettingsRow("Show elapsed time", note: "Show the recording timer alongside the waveform.", last: true) {
-        Toggle("Show elapsed time", isOn: setting("hud.show_timer", model.hud.showTimer))
-          .labelsHidden()
-          .disabled(!model.editable || !model.showRecordingHUD)
+        SettingsRow("Show elapsed time", note: "Show the recording timer alongside the waveform.", child: true) {
+          Toggle("Show elapsed time", isOn: setting("hud.show_timer", model.hud.showTimer))
+            .labelsHidden()
+            .disabled(!model.editable)
+        }
       }
     }
   }
 
-  /// Event, pop-up title and row note, in page order.
+  /// Event, row note, in page order.
   private var soundEvents: [(event: String, title: String, note: String)] {
     [
       ("start", "Recording starts", "The cue to start speaking."),
@@ -291,7 +320,7 @@ struct SettingsView: View {
     ]
   }
 
-  /// The row's tag in the event pop-up: the configured choice, the files in
+  /// The row's tag in the event menu: the configured choice, the files in
   /// the sounds folder, a missing file and "Choose File…".
   private func soundTag(_ choice: SoundChoice) -> String {
     switch choice {
@@ -311,41 +340,48 @@ struct SettingsView: View {
   @ViewBuilder private var sounds: some View {
     let library = SoundLibrary(directory: model.soundsDirectory)
     let files = library.files()
-    SettingsGroup("Sounds") {
-      SettingsRow("Play sounds", last: true) {
+    SettingsCard("Sounds") {
+      SettingsRow("Play sounds", first: true) {
         Toggle("Play sounds", isOn: setting("audio.sounds.enabled", model.config?.soundsEnabled ?? true))
           .labelsHidden()
           .disabled(!model.editable)
           .help("Play sounds during dictation.")
       }
     }
-    SettingsGroup("Events") {
+    SettingsCard("Events") {
       ForEach(Array(soundEvents.enumerated()), id: \.offset) { index, item in
-        soundRow(item, last: index == soundEvents.count - 1, files: files)
+        soundRow(item, first: index == 0, files: files)
       }
     }
-    SettingsGroup("Files") {
+    SettingsCard("Files") {
       SettingsRow("Sounds folder",
-                  note: "Add your own sound files here, then choose them above.", last: true) {
+                  note: "Add your own sound files here, then choose them above.", first: true) {
         Button("Show in Finder") { showSoundsFolder(library) }
       }
     }
   }
 
   private func soundRow(_ item: (event: String, title: String, note: String),
-                        last: Bool, files: [URL]) -> some View {
+                        first: Bool, files: [URL]) -> some View {
     let choice = soundChoice(item.event)
-    // The pop-up's file section: every folder file, then the configured file
+    // The menu's file section: every folder file, then the configured file
     // when it lives elsewhere, then a missing configured file.
-    var items = files.map { (tag: "file:" + $0.path, label: $0.lastPathComponent) }
+    var items: [DropdownItem] = [.choice("Default", "default"), .choice("None", "none"), .separator]
     let folderPaths = Set(files.map(\.path))
+    for file in files {
+      items.append(.choice(file.lastPathComponent, "file:" + file.path))
+    }
     if case .file(let path) = choice, !folderPaths.contains(path) {
-      items.append((tag: "file:" + path, label: URL(fileURLWithPath: path).lastPathComponent))
+      items.append(.choice(URL(fileURLWithPath: path).lastPathComponent, "file:" + path))
     }
     if case .missing(let path) = choice {
-      items.append((tag: "missing:" + path,
-                    label: "\(URL(fileURLWithPath: path).lastPathComponent) (missing)"))
+      items.append(.choice("\(URL(fileURLWithPath: path).lastPathComponent) (missing)", "missing:" + path))
     }
+    if items.last?.kind != .separator { items.append(.separator) }
+    items.append(.action("Choose File…", tag: "choose"))
+
+    let tag = soundTag(choice)
+    let label = items.first { $0.kind == .choice && $0.tag == tag }?.title ?? "Default"
     var note = item.note
     switch model.audioDucking {
     case .mute where item.event == "start": note += " Other audio is muted once it has played."
@@ -355,28 +391,17 @@ struct SettingsView: View {
     if case .missing = choice {
       note = "This file is missing, so no sound plays."
     }
-    return SettingsRow(item.title, note: note, last: last) {
+    return SettingsRow(item.title, note: note, first: first) {
       HStack(spacing: 8) {
-        Picker(item.title, selection: Binding(
-          get: { soundTag(choice) },
-          set: { pick(item.event, tag: $0, configured: model.configuredSound(item.event)) })) {
-          Text("Default").tag("default")
-          Text("None").tag("none")
-          Divider()
-          ForEach(items, id: \.tag) { i in
-            Text(i.label).tag(i.tag)
-          }
-          Divider()
-          Text("Choose File…").tag("choose")
-        }
-        .labelsHidden()
-        .frame(maxWidth: 200, alignment: .trailing)
-        .disabled(!model.editable || !(model.config?.soundsEnabled ?? true))
+        KhulumaDropdown(label, items: items, selected: tag, maxWidth: 150,
+                        accessibilityLabel: item.title,
+                        onSelect: { pick(item.event, tag: $0, configured: model.configuredSound(item.event)) },
+                        onAction: { _ in chooseSoundFile(item.event) })
+          .disabled(!model.editable || !(model.config?.soundsEnabled ?? true))
         Button { preview(item.event, choice: choice) } label: {
           Image(systemName: "play.fill")
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Ember.accent)
+        .buttonStyle(KhulumaIconButtonStyle())
         .disabled({ if case .none = choice { return true }; if case .missing = choice { return true }; return false }())
         .accessibilityLabel("Play \(item.title) sound")
         .help("Play this sound")
@@ -384,7 +409,7 @@ struct SettingsView: View {
     }
   }
 
-  /// A pop-up pick: save path and enabled in one write; "Choose File…"
+  /// A menu pick: save path and enabled in one write; "Choose File…"
   /// copies into the sounds folder first and never saves a choice.
   private func pick(_ event: String, tag: String, configured: AppSettings.Sound) {
     switch tag {
@@ -392,8 +417,6 @@ struct SettingsView: View {
       model.saveSound(event: event, path: "", enabled: true)
     case "none":
       model.saveSound(event: event, path: configured.path, enabled: false)
-    case "choose":
-      chooseSoundFile(event)
     default:
       if tag.hasPrefix("file:") {
         model.saveSound(event: event, path: String(tag.dropFirst(5)), enabled: true)
@@ -429,45 +452,64 @@ struct SettingsView: View {
     }
   }
 
-  /// The rules list and the "Add App…" picker, inside the Delivery group.
-  @ViewBuilder private func appRulesSection(_ rules: [AppSettings.AppRule]) -> some View {
-    Ink.label("App rules")
-      .padding(.top, 14)
-      .padding(.bottom, 6)
-    if rules.isEmpty {
-      Text("No app rules. Add an app to make it paste without sending, or always send.")
-        .font(.callout).foregroundStyle(.secondary)
-        .padding(.bottom, 10)
-    }
-    ForEach(Array(rules.enumerated()), id: \.offset) { index, rule in
-      SettingsRow(rule.name, icon: appIcon(rule.bundleID), last: false) {
-        HStack(spacing: 8) {
-          Picker(rule.name, selection: Binding(
-            get: { rule.autosend },
-            set: { send in updateRule(rules, at: index) { $0.autosend = send } })) {
-            Text("Send").tag(true)
-            Text("Don't send").tag(false)
-          }
-          .labelsHidden().fixedSize()
-          Button { model.saveAppRules(rules.filter { $0.bundleID != rule.bundleID }) } label: {
-            Image(systemName: "minus.circle")
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel("Remove rule for \(rule.name)")
+  /// The rules list and the "Add App…" menu, under the Delivery card.
+  @ViewBuilder private func appRulesCard(_ rules: [AppSettings.AppRule]) -> some View {
+    SettingsCard("App rules") {
+      if rules.isEmpty {
+        SettingsRow("No app rules",
+                    note: "Add an app to make it paste without sending, or always send.",
+                    first: true, stacked: true) {
+          addAppDropdown(rules)
         }
+      } else {
+        ForEach(Array(rules.enumerated()), id: \.offset) { index, rule in
+          ruleRow(rules, index: index, rule: rule, first: index == 0)
+        }
+        Rule().padding(.horizontal, 14)
+        HStack(spacing: 12) {
+          Spacer(minLength: 0)
+          addAppDropdown(rules)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
       }
     }
-    Picker("Add App…", selection: Binding(get: { "" }, set: { pickApp(rules, tag: $0) })) {
-      Text("Add App…").tag("")
-      ForEach(addableApps(rules), id: \.bundleID) { app in
-        Text(app.name).tag(app.bundleID)
+  }
+
+  private func ruleRow(_ rules: [AppSettings.AppRule], index: Int, rule: AppSettings.AppRule,
+                       first: Bool) -> some View {
+    SettingsRow(rule.name, icon: appIcon(rule.bundleID), first: first) {
+      HStack(spacing: 8) {
+        KhulumaDropdown(rule.autosend ? "Send" : "Don’t send",
+                        items: [.choice("Send", "true"), .choice("Don’t send", "false")],
+                        selected: rule.autosend ? "true" : "false",
+                        maxWidth: 120,
+                        accessibilityLabel: rule.name,
+                        onSelect: { send in
+                          updateRule(rules, at: index) { $0.autosend = send == "true" }
+                        })
+          .disabled(!model.editable)
+        Button { model.saveAppRules(rules.filter { $0.bundleID != rule.bundleID }) } label: {
+          Image(systemName: "minus.circle")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .disabled(!model.editable)
+        .accessibilityLabel("Remove rule for \(rule.name)")
       }
-      Divider()
-      Text("Choose…").tag("__choose__")
     }
-    .labelsHidden().fixedSize()
-    .padding(.top, 10)
-    .disabled(!model.editable)
+  }
+
+  private func addAppDropdown(_ rules: [AppSettings.AppRule]) -> some View {
+    let apps = addableApps(rules)
+    var items = apps.map { DropdownItem.action($0.name, tag: $0.bundleID) }
+    if !items.isEmpty { items.append(.separator) }
+    items.append(.action("Choose…", tag: "__choose__"))
+    return KhulumaDropdown("Add App…", items: items, maxWidth: 170,
+                           accessibilityLabel: "Add App",
+                           onSelect: { _ in },
+                           onAction: { pickApp(rules, tag: $0) })
+      .disabled(!model.editable)
   }
 
   private func appIcon(_ bundleID: String) -> Image {
@@ -528,51 +570,70 @@ struct SettingsView: View {
     NSWorkspace.shared.open(library.directory)
   }
 
+  // MARK: Transcription
+
+  private struct Provider: Identifiable {
+    let id: String
+    let title: String
+    let detail: String
+  }
+
+  /// The three models, each saying what choosing it does. Scribe names the
+  /// upload before it is chosen.
+  private var providers: [Provider] {
+    [
+      Provider(id: "parakeet", title: localModelTitle,
+               detail: "Fast local dictation on this Mac. 25 European languages, works offline."),
+      Provider(id: "cohere", title: "Cohere 2.0 Nano · Local",
+               detail: "Local clean dictation on this Mac. 14 languages, strong proper-noun accuracy."),
+      Provider(id: "elevenlabs", title: "ElevenLabs Scribe v2 · Cloud",
+               detail: "Uploads new and recovered dictation to ElevenLabs and uses your credits."),
+    ]
+  }
+
   @ViewBuilder private var transcription: some View {
-    SettingsGroup("Model") {
-      // Shown before Scribe is chosen too: choosing it saves at once. The note
-      // sits under the row, so the pop-up's label never squeezes it.
-      SettingsRow("Dictation model",
-                  footnote: "Scribe uploads new and recovered dictation to ElevenLabs and uses your credits.") {
-        Picker("Dictation model", selection: Binding(get: { model.provider }, set: { model.save("transcription.provider", $0) })) {
-          Text(localModelTitle).tag("parakeet")
-          Text("Cohere 2.0 Nano · Local").tag("cohere")
-          Text("ElevenLabs Scribe v2 · Cloud").tag("elevenlabs")
+    SettingsCard("Dictation model") {
+      VStack(spacing: 6) {
+        ForEach(providers) { provider in
+          ModelTile(title: provider.title, detail: provider.detail,
+                    selected: model.provider == provider.id, enabled: model.editable) {
+            guard provider.id != model.provider else { return }
+            model.save("transcription.provider", provider.id)
+          }
         }
-        .labelsHidden()
-        .frame(maxWidth: 210, alignment: .trailing)
-        .disabled(!model.editable)
       }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 10)
       if model.provider == "elevenlabs", model.config?.transcription.keyAvailable != true {
-        SettingsRow("Scribe needs an ElevenLabs key.") {
+        SettingsRow("Scribe needs an ElevenLabs key.", warning: true) {
           Button("Open Cloud") { model.page = .cloud }
             .fixedSize()
         }
       }
+    }
+    SettingsCard("Dictation") {
       SettingsRow("Transcribe while recording",
                   note: "Finishes long dictation faster and saves the recording to disk as you speak. Parakeet only.",
-                  last: !showsLanguage) {
+                  first: true) {
         Toggle("Transcribe while recording", isOn: Binding(get: { model.liveTranscription },
                                                            set: model.setLiveTranscription))
           .labelsHidden()
           .disabled(model.provider != "parakeet")
       }
       if showsLanguage {
-        SettingsRow("Language", last: model.provider != "elevenlabs") {
-          Picker("Language", selection: Binding(get: { model.config?.transcription.language ?? "en" },
-                                                set: { model.save("transcription.language", $0) })) {
-            ForEach(showsCohereLanguage ? cohereLanguageCodes : languageCodes, id: \.self) { Text(languageTitle($0)).tag($0) }
-          }
-          .labelsHidden()
-          .frame(maxWidth: 200, alignment: .trailing)
-          .disabled(!model.editable)
-          .help(showsCohereLanguage
-                ? "Auto-detect, or one of the 14 languages Cohere Transcribe 2.0 Nano recognises."
-                : "Auto-detect lets Scribe recognise the language of each recording.")
+        SettingsRow("Language", note: languageNote) {
+          KhulumaDropdown(languageTitle(model.config?.transcription.language ?? "en"),
+                          items: (showsCohereLanguage ? cohereLanguageCodes : languageCodes)
+                            .map { .choice(languageTitle($0), $0) },
+                          selected: model.config?.transcription.language ?? "en",
+                          maxWidth: 150,
+                          accessibilityLabel: "Language",
+                          onSelect: { model.save("transcription.language", $0) })
+            .disabled(!model.editable)
         }
       }
       if model.provider == "elevenlabs" {
-        SettingsRow("Label sounds", note: "Include labels like (laughter) in Scribe dictation.", last: true) {
+        SettingsRow("Label sounds", note: "Include labels like (laughter) in Scribe dictation.") {
           Toggle("Label sounds", isOn: setting("transcription.scribe_tag_audio_events",
                                                model.config?.transcription.scribeTagAudioEvents ?? true))
             .labelsHidden()
@@ -587,6 +648,12 @@ struct SettingsView: View {
   private var showsLanguage: Bool { model.provider == "elevenlabs" || showsCohereLanguage }
   private var showsCohereLanguage: Bool { model.provider == "cohere" }
 
+  private var languageNote: String {
+    showsCohereLanguage
+      ? "Auto-detect, or one of the 14 languages Cohere 2.0 Nano recognises."
+      : "Auto-detect lets Scribe recognise the language of each recording."
+  }
+
   /// The languages Cohere Transcribe 2.0 Nano recognises (its own prompt set).
   static let cohereLanguages = TranscriptionSettings.cohereLanguages
 
@@ -597,20 +664,22 @@ struct SettingsView: View {
     return common.contains(current) ? common : common + [current]
   }
 
+  // MARK: Cloud
+
   @ViewBuilder private var cloud: some View {
-    SettingsGroup("ElevenLabs") {
-      Text("Audio only leaves this Mac when you choose Scribe or Transcribe with Cloud.")
-        .font(.callout).foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.bottom, 6)
+    Text("Audio only leaves this Mac when you choose Scribe or Transcribe with Cloud.")
+      .font(.caption).foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.top, 8)
+    SettingsCard("ElevenLabs") {
       let available = model.config?.transcription.keyAvailable == true
       SettingsRow("ElevenLabs key", note: Self.keyStatus(model.keySource, available: available),
                   footnote: "Used for Scribe dictation and Finder's Transcribe with Cloud. Saved keys go in Keychain.",
-                  last: true) {
+                  first: true, stacked: true) {
         HStack(spacing: 8) {
           // Flexible, so Save and Remove always fit beside it.
           SecureField("API key", text: $model.keyDraft)
-            .labelsHidden().frame(minWidth: 80, maxWidth: 110)
+            .labelsHidden().frame(minWidth: 72, maxWidth: 110)
             .accessibilityLabel("ElevenLabs API key")
             .onSubmit { model.saveKey() }
           Button("Save") { model.saveKey() }
@@ -620,6 +689,7 @@ struct SettingsView: View {
             Button("Remove") { model.removeKey() }
               .fixedSize()
           }
+          Spacer(minLength: 0)
         }
       }
     }
@@ -633,104 +703,97 @@ struct SettingsView: View {
     }
   }
 
+  // MARK: Text
+
   @ViewBuilder private var text: some View {
-    SettingsGroup("Delivery") {
-      let rules = model.config?.inline.appRules ?? []
+    let rules = model.config?.inline.appRules ?? []
+    let autosend = model.config?.inline.autosend ?? false
+    SettingsCard("Delivery") {
       SettingsRow("Auto-send",
                   note: "Paste the transcript, then send it with your send key."
-                    + (rules.isEmpty ? "" : " Apps listed below follow their own rule.")) {
-        Toggle("Auto-send", isOn: setting("inline.autosend", model.config?.inline.autosend ?? false))
+                    + (rules.isEmpty ? "" : " Apps listed below follow their own rule."),
+                  first: true) {
+        Toggle("Auto-send", isOn: setting("inline.autosend", autosend))
           .labelsHidden()
           .disabled(!model.editable)
           .help("Paste the transcript, then send it with your configured send key.")
       }
-      SettingsRow("Paste without sending",
-                  note: model.config?.inline.autosend == true && model.pasteOnlyModifier != .off ? pasteOnlyNote : nil) {
-        Picker("Paste without sending", selection: Binding(get: { model.pasteOnlyModifier },
-                                                           set: model.selectPasteOnlyModifier)) {
-          ForEach(PasteOnlyModifier.allCases, id: \.self) { Text($0.title).tag($0) }
+      // Disclosed: paste-only only changes what auto-send does.
+      if autosend {
+        SettingsRow("Paste without sending",
+                    note: model.pasteOnlyModifier != .off ? pasteOnlyNote : nil,
+                    child: true) {
+          KhulumaDropdown(model.pasteOnlyModifier.title,
+                          items: PasteOnlyModifier.allCases.map { .choice($0.title, $0.rawValue) },
+                          selected: model.pasteOnlyModifier.rawValue,
+                          maxWidth: 140,
+                          accessibilityLabel: "Paste without sending",
+                          onSelect: { tag in
+                            guard let modifier = PasteOnlyModifier(rawValue: tag) else { return }
+                            model.selectPasteOnlyModifier(modifier)
+                          })
+            .help("Hold this key with your shortcut when you finish a take to paste it without sending.")
         }
-        .labelsHidden().fixedSize()
-        .disabled(model.config?.inline.autosend != true)
-        .help("Hold this key with your shortcut when you finish a take to paste it without sending.")
       }
       SettingsRow("Restore clipboard after pasting",
-                  note: "Puts back what you had copied before the dictation. The dictation stays in History.",
-                  last: rules.isEmpty) {
+                  note: "Puts back what you had copied before the dictation. The dictation stays in History.") {
         Toggle("Restore clipboard after pasting",
                isOn: setting("inline.restore_clipboard", model.config?.inline.restoreClipboard ?? false))
           .labelsHidden()
           .disabled(!model.editable)
       }
-      appRulesSection(rules)
     }
-    SettingsGroup("Cleanup") {
+    appRulesCard(rules)
+    SettingsCard("Cleanup") {
+      let clean = model.config?.cleanup.clean == "1"
       SettingsRow("Clean up dictation",
-                  note: "Removes the fillers in your vocabulary. The two options below need this on.") {
-        Toggle("Clean up dictation", isOn: setting("clean.enabled", model.config?.cleanup.clean == "1"))
+                  note: "Removes the fillers in your vocabulary."
+                    + (clean ? "" : " Turn on to also remove repeated sentences and words."),
+                  first: true) {
+        Toggle("Clean up dictation", isOn: setting("clean.enabled", clean))
           .labelsHidden()
           .disabled(!model.editable)
       }
-      SettingsRow("Repeated sentences",
-                  note: "A sentence of five or more words said twice in a row is kept once.") {
-        Toggle("Repeated sentences", isOn: Binding(
-          get: { RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0").sentences },
-          set: { on in
-            var choice = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
-            choice.sentences = on
-            model.save("clean.repeats_level", choice.level)
-          }))
-          .labelsHidden()
-          .disabled(!model.editable || model.config?.cleanup.clean != "1")
-      }
-      SettingsRow("Repeated words",
-                  note: repeatedWordsNote) {
-        Picker("Repeated words", selection: Binding(
-          get: { RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0").words },
-          set: { words in
-            var choice = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
-            choice.words = words
-            model.save("clean.repeats_level", choice.level)
-          })) {
-          Text("Keep").tag(RepetitionChoice.Words.keep)
-          Text("Single words").tag(RepetitionChoice.Words.words)
-          Text("Words and short phrases").tag(RepetitionChoice.Words.phrases)
+      // Disclosed: both options only apply to a cleaned-up transcript.
+      if clean {
+        SettingsRow("Repeated sentences",
+                    note: "A sentence of five or more words said twice in a row is kept once.",
+                    child: true) {
+          Toggle("Repeated sentences", isOn: Binding(
+            get: { RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0").sentences },
+            set: { on in
+              var choice = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
+              choice.sentences = on
+              model.save("clean.repeats_level", choice.level)
+            }))
+            .labelsHidden()
+            .disabled(!model.editable)
         }
-        .labelsHidden()
-        .frame(maxWidth: 200, alignment: .trailing)
-        .disabled(!model.editable || model.config?.cleanup.clean != "1")
+        SettingsRow("Repeated words", note: repeatedWordsNote, child: true, stacked: true) {
+          KhulumaSegments(label: "Repeated words",
+                          options: RepetitionChoice.Words.allCases.map { (value: $0, title: Self.wordsTitle($0)) },
+                          selection: Binding(
+                            get: { RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0").words },
+                            set: { words in
+                              var choice = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
+                              choice.words = words
+                              model.save("clean.repeats_level", choice.level)
+                            }),
+                          compact: true, maxWidth: Self.controlWidth)
+            .disabled(!model.editable)
+        }
       }
-      SettingsRow("Spoken formatting",
-                  note: "Say “new line” or “new paragraph” to break lines.",
-                  last: true) {
+      SettingsRow("Spoken formatting", note: "Say “new line” or “new paragraph” to break lines.") {
         Toggle("Spoken formatting",
                isOn: setting("clean.spoken_formatting", model.config?.cleanup.spokenFormattingEnabled ?? false))
           .labelsHidden()
           .disabled(!model.editable)
       }
     }
-    SettingsGroup("Vocabulary") {
-      Button { model.onManageVocabulary() } label: {
-        HStack(spacing: 12) {
-          RingMark(symbol: "character.book.closed", size: 22)
-          VStack(alignment: .leading, spacing: 2) {
-            Text("Manage Vocabulary")
-            Text("One vocabulary for fillers, brands, other words and examples, in the Vocabulary tab.")
-              .font(.caption).foregroundStyle(.secondary)
-              .fixedSize(horizontal: false, vertical: true)
-          }
-          Spacer(minLength: 12)
-          Image(systemName: "arrow.right").foregroundStyle(Ember.accent).fontWeight(.semibold)
-        }
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Manage Vocabulary")
-      Divider()
+    SettingsCard("Vocabulary") {
+      manageVocabularyRow
       SettingsRow("Use on-screen names as spelling hints",
-                  note: "Reads the focused window's visible text on this Mac when Accessibility is allowed. Nothing is stored or sent.",
-                  last: true) {
+                  note: "Reads the focused window's visible text on this Mac when Accessibility is allowed. Nothing is stored or sent.") {
         Toggle("Use on-screen names as spelling hints",
                isOn: Binding(get: { model.screenContextHints }, set: model.setScreenContextHints))
           .labelsHidden()
@@ -738,33 +801,43 @@ struct SettingsView: View {
     }
   }
 
-  @ViewBuilder private var labs: some View {
-    Text("Experiments. They may change or go away.")
-      .font(.callout)
-      .foregroundStyle(.secondary)
-      .padding(.bottom, 14)
-    SettingsGroup("Microphone") {
-      SettingsRow("Keep microphone ready",
-                  note: "Starts recording instantly and keeps the first word. The microphone indicator stays on while Khuluma runs.",
-                  last: true) {
-        Toggle("Keep microphone ready", isOn: Binding(get: { model.keepMicReady }, set: model.setKeepMicReady))
-          .labelsHidden()
+  private var manageVocabularyRow: some View {
+    Button { model.onManageVocabulary() } label: {
+      HStack(spacing: 12) {
+        RingMark(symbol: "character.book.closed", size: 22)
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Manage Vocabulary")
+          Text("One vocabulary for fillers, brands, other words and examples, in the Vocabulary tab.")
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 10)
+        Image(systemName: "arrow.right")
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(Ember.accent)
       }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 9)
+      .contentShape(Rectangle())
     }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Manage Vocabulary")
   }
 
+  // MARK: Advanced and Labs
+
   @ViewBuilder private var advanced: some View {
-    SettingsGroup("Diagnostics") {
+    SettingsCard("Diagnostics") {
       SettingsRow("Diagnostic logging",
                   note: "Keeps recording audio and debug files. Audio follows your history retention settings.",
-                  last: true) {
+                  first: true) {
         Toggle("Diagnostic logging", isOn: setting("debug.keep_logs", model.config?.transcription.keepLogs ?? false))
           .labelsHidden()
           .disabled(!model.editable)
       }
     }
-    SettingsGroup("Files") {
-      SettingsRow("Log", note: "Usage stats contain counts and durations, never dictated text.") {
+    SettingsCard("Files") {
+      SettingsRow("Log", note: "Usage stats contain counts and durations, never dictated text.", first: true) {
         Button("Open Log") { model.onOpenLog() }
           .help("Open Khuluma’s diagnostic log. Usage stats contain counts and durations, never dictated text.")
       }
@@ -772,68 +845,127 @@ struct SettingsView: View {
         Button("Open Config") { model.onOpenConfig() }.disabled(model.config == nil)
           .help("Open the configuration file for advanced settings.")
       }
-      SettingsRow("Reload", note: "Read changes to your configuration and shell environment.", last: true) {
+      SettingsRow("Reload", note: "Read changes to your configuration and shell environment.") {
         Button("Reload Settings") { model.onReload() }.disabled(model.saving)
           .help("Read changes to your configuration and shell environment.")
       }
     }
   }
 
-  /// Recording, save and error feedback: a footer outside the scroll, so it
-  /// stays visible in short windows, shown only when there is something to
-  /// say. A confirmation clears itself, so the footer fades in and out rather
-  /// than snapping the page's height.
-  @ViewBuilder private var footer: some View {
-    if showsFooter {
-      VStack(alignment: .leading, spacing: 0) {
-        Rule()
-        status.padding(.horizontal, 20).padding(.vertical, 10)
+  @ViewBuilder private var labs: some View {
+    Text("Experiments. They may change or go away.")
+      .font(.caption)
+      .foregroundStyle(.secondary)
+      .padding(.top, 8)
+    SettingsCard("Microphone") {
+      SettingsRow("Keep microphone ready",
+                  note: "Starts recording instantly and keeps the first word. The microphone indicator stays on while Khuluma runs.",
+                  first: true) {
+        Toggle("Keep microphone ready", isOn: Binding(get: { model.keepMicReady }, set: model.setKeepMicReady))
+          .labelsHidden()
       }
-      .background(Surface.canvas)
-      .transition(.opacity)
     }
   }
 
-  private var showsFooter: Bool { model.recording || model.message != nil || model.saving }
+  // MARK: Toast
 
-  private var status: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      if model.recording {
-        Label("Dictation controls are available when dictation finishes.", systemImage: "mic.fill")
-          .font(.callout)
-      }
-      if let message = model.message {
-        Label(message, systemImage: model.failed ? "exclamationmark.triangle" : "checkmark.circle")
-          .font(.callout).foregroundStyle(model.failed ? Color.primary : Color.secondary)
-          .accessibilityLabel(message)
-      }
-      if model.saving { ProgressView("Saving settings…").controlSize(.small) }
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
+  private var showsToast: Bool { model.recording || model.message != nil || model.saving }
+
+  /// A save that failed is the only toast that takes clicks: it stays until
+  /// it is dismissed or the setting it complained about reads right.
+  private var showingError: Bool {
+    !model.recording && !model.saving && model.message != nil && model.failed
   }
 
-  /// The same choice as the menu's Microphone row, for when that is hidden.
-  private var microphoneRow: some View {
-    let choice = model.microphoneChoice
-    return SettingsRow("Microphone", footnote: choice.note, last: true) {
-      Picker("Microphone", selection: Binding(get: { choice.stored?.uid ?? "" },
-                                              set: { model.selectMicrophone(uid: $0.isEmpty ? nil : $0) })) {
-        ForEach(Array(choice.options.enumerated()), id: \.offset) { index, option in
-          Text(option.detail.map { "\(option.title) (\($0))" } ?? option.title)
-            .tag(option.uid ?? "")
-            .disabled(!option.connected)
-          if index == 0, choice.options.count > 1 { Divider() }
+  /// Recording, saving and save feedback, floating at the foot of the page.
+  /// Only an error takes clicks; a confirmation never blocks the page behind
+  /// it, and its own text clears after a moment.
+  @ViewBuilder private var toast: some View {
+    if showsToast {
+      HStack(spacing: 7) {
+        if model.recording {
+          Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
+          toastLine("Dictation controls are available when dictation finishes.")
+        } else if model.saving {
+          ProgressView()
+          Text("Saving…")
+        } else if let message = model.message {
+          Image(systemName: showingError ? "exclamationmark.triangle" : "checkmark.circle")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(showingError ? Ember.accentText : Color.secondary)
+          // An error keeps room for its Dismiss button, which never shrinks,
+          // and stays inside the card margins at 560 pt.
+          toastLine(message, cap: showingError ? 255 : 330)
+          if showingError {
+            Button("Dismiss") { model.clearStatusMessage() }
+              .buttonStyle(.plain)
+              .foregroundStyle(Ember.accentText)
+              .fontWeight(.semibold)
+              .fixedSize()
+              .accessibilityLabel("Dismiss the error")
+          }
         }
       }
-      .labelsHidden()
-      .frame(maxWidth: 250)
-      .help("Takes record from this input. A change applies from the next take.")
+      .font(.system(size: 12))
+      .foregroundStyle(showingError ? Color.primary : Color.secondary)
+      .padding(.leading, 12)
+      .padding(.trailing, showingError ? 10 : 12)
+      .padding(.vertical, 6)
+      .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Surface.toast))
+      .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
+        .strokeBorder(Surface.controlBorder, lineWidth: 0.5))
+      .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
+      .padding(.bottom, 14)
+      .allowsHitTesting(showingError)
+      .transition(.opacity.combined(with: .move(edge: .bottom)))
     }
+  }
+
+  /// The toast hugs its line, and a long error wraps to two lines at most.
+  private func toastLine(_ text: String, cap: CGFloat = 330) -> some View {
+    Text(text)
+      .lineLimit(2)
+      .multilineTextAlignment(.leading)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(width: Self.toastWidth(text, cap: cap), alignment: .leading)
+  }
+
+  /// The line's own width, capped so a toast never spans the page.
+  private static func toastWidth(_ text: String, cap: CGFloat) -> CGFloat {
+    let measured = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
+    return min(measured.rounded(.up) + 2, cap)
+  }
+
+  // MARK: Rows
+
+  /// The same choice as the menu's Microphone row, for when that is hidden:
+  /// the pill names the input the next take uses.
+  private var microphoneRow: some View {
+    let choice = model.microphoneChoice
+    let tag = choice.stored?.uid ?? ""
+    var items: [DropdownItem] = []
+    for (index, option) in choice.options.enumerated() {
+      if index == 1, choice.options.count > 1 { items.append(.separator) }
+      items.append(.choice(microphoneLabel(option), option.uid ?? "", enabled: option.connected))
+    }
+    let selected = choice.options.first { ($0.uid ?? "") == tag }
+    return SettingsRow("", footnote: choice.note ?? "A change applies from the next take.",
+                       first: true, stacked: true) {
+      KhulumaDropdown(selected.map { microphoneLabel($0) } ?? "System Default",
+                      items: items, selected: tag, expands: true,
+                      accessibilityLabel: "Microphone",
+                      onSelect: { model.selectMicrophone(uid: $0.isEmpty ? nil : $0) })
+        .help("Takes record from this input. A change applies from the next take.")
+    }
+  }
+
+  private func microphoneLabel(_ option: MicrophoneChoice.Option) -> String {
+    option.detail.map { "\(option.title) (\($0))" } ?? option.title
   }
 
   /// Parakeet's title, always naming a Parakeet version: the settings'
   /// model_version reads `cohere-2-nano` while Cohere is selected, which has
-  /// no place in this picker entry.
+  /// no place in this card.
   private var localModelTitle: String {
     let stored = model.config?.transcription.modelVersion
     let version = (stored == "v2" || stored == "v3") ? stored! : "v3"
@@ -870,9 +1002,25 @@ struct SettingsView: View {
     return "Finish with \(shortcut.display) to paste without sending."
   }
 
-  /// The picker's choices plus a hand-set value from settings.json.
+  /// The menu's choices plus a hand-set value from settings.json.
   private static func options(_ base: [Int], current: Int) -> [Int] {
     base.contains(current) ? base : base + [current]
+  }
+
+  private static func daysTitle(_ days: Int) -> String {
+    days <= 0 ? "Forever" : days == 1 ? "1 day" : "\(days) days"
+  }
+
+  private static func wordsTitle(_ words: RepetitionChoice.Words) -> String {
+    switch words {
+    case .keep: "Keep"
+    case .words: "Single words"
+    case .phrases: "Words and short phrases"
+    }
+  }
+
+  private static func audioDaysTitle(_ days: Int) -> String {
+    days <= 0 ? "Off" : days == 1 ? "1 day" : "\(days) days"
   }
 
   private func setting(_ key: String, _ value: Bool) -> Binding<Bool> {
@@ -898,13 +1046,13 @@ private struct SidebarRow: View {
         RingMark(symbol: page.symbol, size: 20, tint: selected ? Ember.accent : Ink.color.opacity(0.7))
         Text(page.title)
           .fontWeight(selected ? .semibold : .regular)
-          .foregroundStyle(selected ? Ember.accentText : Color.primary)
+          .foregroundStyle(selected ? Ember.selectedText : Color.primary)
         Spacer(minLength: 0)
       }
       .padding(.horizontal, 8)
       .padding(.vertical, 6)
       .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-        .fill(selected ? Ember.accent.opacity(0.14) : hover.active ? Ink.track : .clear))
+        .fill(selected ? Ember.selection : hover.active ? Ink.track : .clear))
       .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
         .strokeBorder(Ember.accent, lineWidth: focused ? 2 : 0))
       .contentShape(Rectangle())
@@ -920,8 +1068,9 @@ private struct SidebarRow: View {
   }
 }
 
-/// A group of rows under a small caps label.
-private struct SettingsGroup<Content: View>: View {
+/// A titled card: a sentence-case heading on the well surface over a grouped
+/// body, with a hairline between rows.
+private struct SettingsCard<Content: View>: View {
   let title: String
   @ViewBuilder let content: Content
 
@@ -931,15 +1080,26 @@ private struct SettingsGroup<Content: View>: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Ink.label(title).padding(.bottom, 4)
-      content
+    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+    VStack(spacing: 0) {
+      Text(title)
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(.primary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(Surface.well)
+        .accessibilityAddTraits(.isHeader)
+      VStack(spacing: 0) { content }
     }
-    .padding(.bottom, 18)
+    .clipShape(shape)
+    .overlay(shape.strokeBorder(Ink.rule, lineWidth: 0.5))
+    .padding(.top, 14)
   }
 }
 
-/// Title and optional note on the left, the control on the right.
+/// One row of a card: title and optional note, the control on the right, or
+/// under them when `stacked`, plus an optional footnote under both.
 private struct SettingsRow<Control: View>: View {
   let title: String
   /// A 16 pt image before the title (app icons in the rules list).
@@ -947,45 +1107,132 @@ private struct SettingsRow<Control: View>: View {
   var note: String?
   /// A note under the whole row, for text too long beside the control.
   var footnote: String?
-  var last = false
+  /// The first row of its card: no hairline above it.
+  var first = false
+  /// A disclosed dependent row: indented, on the card's well tint.
+  var child = false
+  /// Puts the control under the title at full width, so three or four
+  /// choices never squeeze a row at the 560-point window width.
+  var stacked = false
+  /// A row that needs attention: a warning symbol and a semibold title.
+  var warning = false
   @ViewBuilder let control: Control
 
   init(_ title: String, icon: Image? = nil, note: String? = nil, footnote: String? = nil,
-       last: Bool = false, @ViewBuilder control: () -> Control) {
+       first: Bool = false, child: Bool = false, stacked: Bool = false, warning: Bool = false,
+       @ViewBuilder control: () -> Control) {
     self.title = title
     self.icon = icon
     self.note = note
     self.footnote = footnote
-    self.last = last
+    self.first = first
+    self.child = child
+    self.stacked = stacked
+    self.warning = warning
     self.control = control()
   }
 
+  private var hasText: Bool { !title.isEmpty || note != nil }
+
   var body: some View {
     VStack(spacing: 0) {
-      HStack(alignment: .center, spacing: 16) {
-        VStack(alignment: .leading, spacing: 2) {
-          HStack(spacing: 8) {
-            icon?.resizable().aspectRatio(contentMode: .fit).frame(width: 16, height: 16)
-            // Long titles wrap: a fixed width would push the row past the
-            // page, squashing the sidebar's icons.
-            Text(title).fixedSize(horizontal: false, vertical: true)
+      if !first { Rule().padding(.horizontal, 14) }
+      VStack(alignment: .leading, spacing: 0) {
+        if stacked {
+          VStack(alignment: .leading, spacing: 7) {
+            if hasText { text }
+            control.frame(maxWidth: .infinity, alignment: .leading)
           }
-          if let note {
-            Text(note).font(.caption).foregroundStyle(.secondary)
-              .fixedSize(horizontal: false, vertical: true)
+        } else {
+          HStack(alignment: .center, spacing: 16) {
+            text
+            Spacer(minLength: 8)
+            control
           }
         }
-        Spacer(minLength: 8)
-        control
+        if let footnote {
+          Text(footnote).font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 5)
+        }
       }
-      .padding(.vertical, 7)
-      if let footnote {
-        Text(footnote).font(.caption).foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.bottom, 7)
-      }
-      if !last { Rule() }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 9)
+      .background(child ? Surface.well.opacity(0.6) : Color.clear)
     }
+  }
+
+  @ViewBuilder private var text: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      if !title.isEmpty {
+        HStack(spacing: 7) {
+          icon?.resizable().aspectRatio(contentMode: .fit).frame(width: 16, height: 16)
+          if warning {
+            Image(systemName: "exclamationmark.triangle")
+              .font(.system(size: 12, weight: .medium))
+              .foregroundStyle(Ember.accentText)
+          }
+          // Long titles wrap: a fixed width would push the row past the page,
+          // squashing the sidebar's icons.
+          Text(title)
+            .fontWeight(warning ? .semibold : .regular)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      if let note {
+        Text(note).font(.caption).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .padding(.leading, child ? 12 : 0)
+  }
+}
+
+/// One dictation model as a radio card: an ember ring, a name and what
+/// choosing it does.
+private struct ModelTile: View {
+  let title: String
+  let detail: String
+  let selected: Bool
+  var enabled = true
+  let action: () -> Void
+  // Not @State: the Command Line Tools have no SwiftUI macro plugin.
+  @StateObject private var hover = HoverState()
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+    Button(action: action) {
+      HStack(alignment: .top, spacing: 10) {
+        Circle()
+          .fill(selected ? Ember.accent : Surface.control)
+          .overlay(Circle().fill(.white).padding(4).opacity(selected ? 1 : 0))
+          .overlay(Circle().strokeBorder(Surface.controlBorder, lineWidth: selected ? 0 : 0.5))
+          .frame(width: 14, height: 14)
+          .padding(.top, 1)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .fixedSize(horizontal: false, vertical: true)
+          Text(detail)
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 0)
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 9)
+      .background(shape.fill(selected ? Ember.accent.opacity(0.06)
+                                     : hover.active && enabled ? Ink.track : Surface.canvas))
+      .overlay(shape.strokeBorder(selected ? Ember.accent : Ink.rule, lineWidth: selected ? 1.5 : 1))
+      .contentShape(shape)
+    }
+    .buttonStyle(.plain)
+    .disabled(!enabled)
+    .onHover { hover.active = $0 }
+    .opacity(enabled ? 1 : 0.45)
+    .accessibilityLabel("\(title), \(detail)")
+    .accessibilityAddTraits(.isButton)
+    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
