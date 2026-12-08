@@ -42,7 +42,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   private lazy var retries = RetryCoordinator(menu: menu, sounds: sounds, work: work)
   /// While-recording extras: the output mute and the idle-sleep block.
   private let environment = RecordingEnvironment()
-  /// The bottom-of-screen marker (off unless Settings turns it on).
+  /// The on-screen recording indicator (off unless Settings turns it on).
   private let hud = RecordingHUD()
   /// One start at a time.
   private let starter = TakeStarter()
@@ -253,6 +253,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     let env = settingsFile.environment
     settingsModel.soundsProvider = { [weak self] in self?.loadedSettings.sounds ?? AppSettings.Sounds() }
     settingsModel.historyProvider = { [weak self] in self?.loadedSettings.history ?? AppSettings.History() }
+    settingsModel.hudProvider = { [weak self] in self?.loadedSettings.hud ?? AppSettings.HUD() }
     settingsModel.expandSoundPath = { env.expand($0) }
     let vocabulary = VocabularyStore(root: AppRuntimePaths.support)
     settingsModel.onLoadVocabulary = { try vocabulary.show() }
@@ -612,7 +613,8 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   private func refreshStatus() {
     hud.update(phase: status.phase, recordingStartedAt: take?.startedAt,
-               enabled: settingsModel.showRecordingHUD)
+               enabled: settingsModel.showRecordingHUD,
+               position: settingsModel.hud.position, showTimer: settingsModel.hud.showTimer)
     menu.show(status, recording: take != nil)
     settingsModel.recording = take != nil || starter.isStarting || status.processing > 0
   }
@@ -637,6 +639,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       }
     }
     let firstSettings = self.config == nil
+    let hudChanged = loadedSettings.hud != settings.hud
     self.config = config
     self.loadedSettings = settings
     adoptPersistence(config, history: settings.history)
@@ -655,6 +658,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     engine.configure(config, trigger: firstSettings ? .launch : .settings)
     quit.recoverLeftovers(config: config)
+    // A new edge or timer applies to the capsule already on screen; a hidden
+    // or already dismissed one stays down.
+    if hudChanged {
+      hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer)
+    }
   }
 
   /// Takes on settings read for a take: everything except re-registering an
@@ -666,6 +674,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       return
     }
     let pipelineChanged = fresh.nativePipelineBlocker != config?.nativePipelineBlocker
+    let hudChanged = settings.hud != loadedSettings.hud
     if fresh.config != config?.config { showConfigStatus(fresh) }
     config = fresh
     loadedSettings = settings
@@ -676,6 +685,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     quit.recoverLeftovers(config: fresh)
     if pipelineChanged {
       Log.write("settings: pipeline " + (fresh.nativePipelineBlocker.map { "takes kept (\($0))" } ?? "ready"))
+    }
+    if hudChanged {
+      hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer)
     }
   }
 

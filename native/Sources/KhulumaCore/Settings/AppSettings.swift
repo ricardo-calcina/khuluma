@@ -219,6 +219,32 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
   }
 
+  /// The on-screen recording indicator: which edge it sits on and whether it
+  /// shows the elapsed time. Every key defaults, and an unreadable value falls
+  /// back to the default rather than failing the whole file, so a settings.json
+  /// written by a newer build still loads.
+  public struct HUD: Codable, Equatable, Sendable {
+    public var position: HUDPosition = .bottom
+    public var showTimer = true
+    public init(position: HUDPosition = .bottom, showTimer: Bool = true) {
+      self.position = position
+      self.showTimer = showTimer
+    }
+
+    enum CodingKeys: String, CodingKey {
+      case position
+      case showTimer = "show_timer"
+    }
+
+    public init(from d: Decoder) throws {
+      let c = try d.container(keyedBy: CodingKeys.self)
+      // A missing, unknown or oddly typed value reads as the default.
+      let storedPosition = (try? c.decodeIfPresent(String.self, forKey: .position)) ?? nil
+      position = storedPosition.flatMap(HUDPosition.init(rawValue:)) ?? .bottom
+      showTimer = ((try? c.decodeIfPresent(Bool.self, forKey: .showTimer)) ?? nil) ?? true
+    }
+  }
+
   public var schemaVersion = AppSettings.schemaVersion
   public var hotkey = "ctrl+option+space"
   public var sounds = Sounds()
@@ -227,12 +253,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
   public var transcription = Transcription()
   public var debug = Debug()
   public var history = History()
+  public var hud = HUD()
 
   public init() {}
 
   enum CodingKeys: String, CodingKey {
     case schemaVersion = "schema_version"
-    case hotkey, sounds, inline, cleanup, transcription, debug, history
+    case hotkey, sounds, inline, cleanup, transcription, debug, history, hud
   }
 
   public init(from d: Decoder) throws {
@@ -249,6 +276,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     transcription = try c.decodeIfPresent(Transcription.self, forKey: .transcription) ?? Transcription()
     debug = try c.decodeIfPresent(Debug.self, forKey: .debug) ?? Debug()
     history = try c.decodeIfPresent(History.self, forKey: .history) ?? History()
+    hud = ((try? c.decodeIfPresent(HUD.self, forKey: .hud)) ?? nil) ?? HUD()
   }
 
   /// `normalize_inline_send_mode`.

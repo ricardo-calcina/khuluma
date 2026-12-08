@@ -277,6 +277,13 @@ public struct SettingsStore: Sendable {
       return { $0.transcription.modelPath = value }
     case "debug.keep_logs":
       let b = try bool(); return { $0.debug.keepLogs = b }
+    case "hud.position":
+      guard let position = HUDPosition(rawValue: value) else {
+        throw InvalidSetting("indicator position must be bottom, top, left or right")
+      }
+      return { $0.hud.position = position }
+    case "hud.show_timer":
+      let b = try bool(); return { $0.hud.showTimer = b }
     case "history.retention_days":
       // 0 = forever. Lowering it below the audio days lowers those too.
       guard let n = Int(value), n >= 0 else { throw InvalidSetting("history retention must be 0 (forever) or more days") }

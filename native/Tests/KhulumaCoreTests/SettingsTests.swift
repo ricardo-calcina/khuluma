@@ -182,4 +182,72 @@ import Testing
     #expect(config.sounds["error"]?.path == root.path + "/bundled/error.wav")
     #expect(config.sounds["process"]?.path == nil)
   }
+
+  // MARK: The on-screen indicator's settings
+
+  @Test func hudDefaultsAndBackwardCompatibleDecoding() throws {
+    // Every existing settings.json (no `hud` at all) still reads the defaults.
+    let plain = try SettingsStore.decode(Data(#"{"schema_version":1,"hotkey":"cmd+k"}"#.utf8))
+    #expect(plain.hud == AppSettings.HUD())
+    #expect(plain.hud.position == .bottom && plain.hud.showTimer)
+
+    // A partial section takes the default for the key it leaves out.
+    let partial = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"position":"left"}}"#.utf8))
+    #expect(partial.hud.position == .left && partial.hud.showTimer)
+    let timerOff = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"show_timer":false}}"#.utf8))
+    #expect(timerOff.hud.position == .bottom && timerOff.hud.showTimer == false)
+
+    // Unknown, wrongly typed and wrongly shaped values fall back cleanly.
+    for json in [#""hud":{"position":"sideways","show_timer":"no"}"#,
+                 #""hud":{"position":3,"show_timer":1}"#,
+                 #""hud":"left""#,
+                 #""hud":null"#] {
+      let decoded = try SettingsStore.decode(Data("{\"schema_version\":1,\(json)}".utf8))
+      #expect(decoded.hud == AppSettings.HUD(), "\(json)")
+    }
+
+    // Mixed validity: a bad position only costs the position, not the timer.
+    let mixed = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"position":"sideways","show_timer":false}}"#.utf8))
+    #expect(mixed.hud == AppSettings.HUD(position: .bottom, showTimer: false))
+    let mixedTyped = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"position":7,"show_timer":false}}"#.utf8))
+    #expect(mixedTyped.hud == AppSettings.HUD(position: .bottom, showTimer: false))
+  }
+
+  @Test func hudRoundTripsThroughSettingsJSON() throws {
+    let root = try Root(); defer { root.cleanup() }
+    let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
+    var settings = AppSettings()
+    settings.hud = AppSettings.HUD(position: .right, showTimer: false)
+    try store.save(settings)
+    #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false))
+    // The file carries the documented keys.
+    let object = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as! [String: Any]
+    let hud = object["hud"] as! [String: Any]
+    #expect(hud["position"] as? String == "right")
+    #expect(hud["show_timer"] as? Bool == false)
+  }
+
+  @Test func hudSettingValidation() throws {
+    let root = try Root(); defer { root.cleanup() }
+    let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
+    for position in HUDPosition.allCases {
+      #expect(throws: Never.self) { try store.set("hud.position", value: position.rawValue) }
+      #expect(store.load().settings.hud.position == position)
+    }
+    for value in ["true", "1", "false", "0"] {
+      #expect(throws: Never.self) { try store.set("hud.show_timer", value: value) }
+      #expect(store.load().settings.hud.showTimer == (value == "true" || value == "1"))
+    }
+    let bad: [(String, String)] = [
+      ("hud.position", "centre"), ("hud.position", "Bottom"), ("hud.position", ""),
+      ("hud.position", "left "), ("hud.show_timer", "yes"), ("hud.show_timer", ""),
+    ]
+    for (key, value) in bad {
+      #expect(throws: SettingsStore.InvalidSetting.self, "\(key)=\(value)") {
+        try store.set(key, value: value)
+      }
+    }
+    // The refusals changed nothing.
+    #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false))
+  }
 }

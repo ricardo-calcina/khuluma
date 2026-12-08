@@ -84,6 +84,10 @@ final class SettingsModel: ObservableObject {
   /// settings.json `history` (retention), refreshed when a config is adopted.
   @Published private(set) var history = AppSettings.History()
   var historyProvider: () -> AppSettings.History = { AppSettings.History() }
+  /// settings.json `hud`: the indicator's edge and its timer, refreshed when
+  /// a config is adopted.
+  @Published private(set) var hud = AppSettings.HUD()
+  var hudProvider: () -> AppSettings.HUD = { AppSettings.HUD() }
   /// `~` expansion, as the sound resolver applies it.
   var expandSoundPath: (String) -> String = { $0 }
   /// Sets an event's path and enabled in one write (wired in AppController).
@@ -169,6 +173,7 @@ final class SettingsModel: ObservableObject {
     self.config = config
     refreshConfiguredSounds()
     history = historyProvider()
+    hud = hudProvider()
     refreshKeySource()
   }
 

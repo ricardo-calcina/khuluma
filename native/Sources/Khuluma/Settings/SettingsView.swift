@@ -250,10 +250,23 @@ struct SettingsView: View {
           .labelsHidden()
       }
       SettingsRow("Show on-screen indicator",
-                  note: "A small recording and transcribing marker at the bottom of the screen.", last: true) {
+                  note: "A small recording and transcribing marker on the screen.") {
         Toggle("Show on-screen indicator", isOn: Binding(get: { model.showRecordingHUD },
                                                          set: model.setShowRecordingHUD))
           .labelsHidden()
+      }
+      SettingsRow("Indicator position", note: "Which edge of the screen it sits on.") {
+        Picker("Indicator position", selection: Binding(get: { model.hud.position },
+                                                        set: { model.save("hud.position", $0.rawValue) })) {
+          ForEach(HUDPosition.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .labelsHidden().fixedSize()
+        .disabled(!model.editable || !model.showRecordingHUD)
+      }
+      SettingsRow("Show elapsed time", note: "Show the recording timer alongside the waveform.", last: true) {
+        Toggle("Show elapsed time", isOn: setting("hud.show_timer", model.hud.showTimer))
+          .labelsHidden()
+          .disabled(!model.editable || !model.showRecordingHUD)
       }
     }
   }

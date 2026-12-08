@@ -1,0 +1,79 @@
+import Foundation
+
+/// Where the on-screen recording indicator sits (Settings › Recording ›
+/// Indicator position), stored as `hud.position` in settings.json.
+public enum HUDPosition: String, Codable, CaseIterable, Hashable, Sendable {
+  case bottom, top, left, right
+
+  public var title: String {
+    switch self {
+    case .bottom: return "Bottom"
+    case .top: return "Top"
+    case .left: return "Left"
+    case .right: return "Right"
+    }
+  }
+
+  /// A side edge: the capsule stands upright (bars stacked top to bottom).
+  public var isVertical: Bool {
+    switch self {
+    case .left, .right: return true
+    case .bottom, .top: return false
+    }
+  }
+}
+
+/// Pure placement math for the indicator's panel: no AppKit, so the edges,
+/// the insets and the clamping are all testable.
+///
+/// `visibleFrame` is the screen's frame in AppKit's bottom-left coordinates,
+/// and `panelSize` is the whole panel, including the transparent `margin`
+/// that leaves room for the capsule's shadow. The capsule itself therefore
+/// sits inside the panel at `margin` on every side, and `origin` returns the
+/// panel's bottom-left corner.
+public enum HUDPlacement {
+  /// Transparent padding around the capsule inside the panel, so the
+  /// capsule's shadow is drawn in full instead of clipping to the view.
+  public static let margin: CGFloat = 16
+  /// How far the capsule's own edge stays from the screen's edge.
+  public static let edgeInset: CGFloat = 24
+
+  /// The panel origin that puts the capsule `edgeInset` from `position`'s
+  /// edge and centred along the other axis, clamped so the capsule never
+  /// leaves `visibleFrame` (even on a screen smaller than the capsule).
+  public static func origin(panelSize: CGSize, visibleFrame: CGRect, position: HUDPosition,
+                            margin: CGFloat = HUDPlacement.margin,
+                            edgeInset: CGFloat = HUDPlacement.edgeInset) -> CGPoint {
+    let desired: CGPoint
+    switch position {
+    case .bottom:
+      desired = CGPoint(x: visibleFrame.midX - panelSize.width / 2,
+                        y: visibleFrame.minY + edgeInset - margin)
+    case .top:
+      // Keeps the capsule `edgeInset` below the menu bar.
+      desired = CGPoint(x: visibleFrame.midX - panelSize.width / 2,
+                        y: visibleFrame.maxY - edgeInset - panelSize.height + margin)
+    case .left:
+      desired = CGPoint(x: visibleFrame.minX + edgeInset - margin,
+                        y: visibleFrame.midY - panelSize.height / 2)
+    case .right:
+      desired = CGPoint(x: visibleFrame.maxX - edgeInset - panelSize.width + margin,
+                        y: visibleFrame.midY - panelSize.height / 2)
+    }
+    return CGPoint(x: clamped(desired.x, panelExtent: panelSize.width,
+                              from: visibleFrame.minX, to: visibleFrame.maxX, margin: margin),
+                   y: clamped(desired.y, panelExtent: panelSize.height,
+                              from: visibleFrame.minY, to: visibleFrame.maxY, margin: margin))
+  }
+
+  /// Keeps the capsule inside the visible frame: the origin can't push its
+  /// near edge past `lower`, nor its far edge past `upper`. A capsule too
+  /// big for the screen is centred instead, so it stays symmetric.
+  private static func clamped(_ value: CGFloat, panelExtent: CGFloat,
+                              from lower: CGFloat, to upper: CGFloat, margin: CGFloat) -> CGFloat {
+    let lowest = lower - margin
+    let highest = upper - margin - max(0, panelExtent - 2 * margin)
+    guard lowest <= highest else { return (lower + upper) / 2 - panelExtent / 2 }
+    return min(max(value, lowest), highest)
+  }
+}

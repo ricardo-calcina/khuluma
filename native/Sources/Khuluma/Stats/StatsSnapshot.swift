@@ -320,7 +320,17 @@ private struct UISettingsFixture {
                         "processing_dir": "/private/tmp/khuluma-preview/processing"],
       "config": ["error": NSNull(), "source": "file"], "pipeline": ["supervise": false],
       "usage": ["summary_path": "/private/tmp/khuluma-preview/usage.json"],
+      // Not part of AppConfig: kept so the preview can edit the indicator's
+      // settings in memory (see `hud`).
+      "hud": ["position": "bottom", "show_timer": true],
     ]
+  }
+
+  /// settings.json `hud`, from this fixture's own values.
+  var hud: AppSettings.HUD {
+    let object = values["hud"] as? [String: Any] ?? [:]
+    let position = (object["position"] as? String).flatMap(HUDPosition.init(rawValue:)) ?? .bottom
+    return AppSettings.HUD(position: position, showTimer: object["show_timer"] as? Bool ?? true)
   }
 
   func config() throws -> AppConfig {
@@ -331,6 +341,8 @@ private struct UISettingsFixture {
     let model = SettingsModel()
     model.preview = true
     model.loginStatus = .notRegistered
+    let hud = self.hud
+    model.hudProvider = { hud }
     model.adopt(try config())
     model.selectMicrophone(nil)
     model.adoptAudioInputs(PreviewInputs.connected)
@@ -351,6 +363,10 @@ private struct UISettingsFixture {
     case "transcription.scribe_tag_audio_events":
       set("transcription", key: "scribe_tag_audio_events", value: value == "true")
     case "inline.autosend": set("inline", key: "autosend", value: value == "true")
+    case "hud.position":
+      guard HUDPosition(rawValue: value) != nil else { return }
+      set("hud", key: "position", value: value)
+    case "hud.show_timer": set("hud", key: "show_timer", value: value == "true")
     case "debug.keep_logs": set("transcription", key: "keep_logs", value: value == "true")
     case "clean.enabled": set("cleanup", key: "clean", value: value == "true" ? "1" : "0")
     case "clean.repeats_level": set("cleanup", key: "repeats_level", value: value)
@@ -384,6 +400,9 @@ final class UIPreviewController: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     settings.preview = true
     settings.loginStatus = .notRegistered
+    // The preview edits the indicator's settings in memory, so its own copy
+    // of the fixture stays the source (never settings.json).
+    settings.hudProvider = { [weak self] in self?.fixture.hud ?? AppSettings.HUD() }
     do { settings.adopt(try fixture.config()) }
     catch { NSApp.terminate(nil); return }
     // Sample inputs only: the preview never reads CoreAudio or records.
