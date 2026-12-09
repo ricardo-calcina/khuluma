@@ -275,15 +275,22 @@ public enum HUDDotMatrix {
                           bottom: inset, trailing: showTimer ? 12 : inset,
                           timerSpacing: 8, timerMaxWidth: nil)
     case (.bars, true), (.oscilloscope, true), (.yarnCat, true):
-      // The timer beneath shrinks to the field's width, so the capsule stays
-      // as wide as the field and its caps concentric with the field's ends.
+      // The timer beneath shrinks to a narrow column inside the field's width,
+      // so a long `10:00` keeps clear air on both sides of the digits instead
+      // of running into the capsule's curve.
       let inset = fieldInset
       return HUDDotLayout(grid: grid, pitch: fieldPitch, top: inset, leading: inset,
                           bottom: showTimer ? 12 : inset, trailing: inset,
                           timerSpacing: 6,
-                          timerMaxWidth: Double(grid.columns) * fieldPitch)
+                          timerMaxWidth: uprightTimerMaxWidth)
     }
   }
+
+  /// The widest the upright timer may draw: 20.5 pt inside the 30 pt capsule
+  /// leaves 4.75 pt of clear air on each side of the digits — the same
+  /// breathing room the Bars upright pill gets — while `minimumScaleFactor`
+  /// shrinks `10:00`/`100:00` to fit rather than widening the pill.
+  public static let uprightTimerMaxWidth: Double = 20.5
 
   /// How much of each dot lies inside the stadium inscribed in the grid: 1 in
   /// the body, fading to 0 just past the rounded ends, so the field's corners

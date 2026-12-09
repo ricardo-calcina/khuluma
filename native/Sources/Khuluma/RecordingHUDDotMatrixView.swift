@@ -108,7 +108,7 @@ enum DotMatrixPainter {
 }
 
 /// The palette ramp's sRGB values as the colours the canvas fills with.
-private extension HUDDotPaint {
+extension HUDDotPaint {
   var color: Color { Color(.sRGB, red: red, green: green, blue: blue).opacity(opacity) }
 }
 

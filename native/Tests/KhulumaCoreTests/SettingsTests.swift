@@ -190,6 +190,8 @@ import Testing
     let plain = try SettingsStore.decode(Data(#"{"schema_version":1,"hotkey":"cmd+k"}"#.utf8))
     #expect(plain.hud == AppSettings.HUD())
     #expect(plain.hud.position == .bottom && plain.hud.showTimer && plain.hud.style == .bars)
+    // The transcribing pill reads as a sentence unless told otherwise.
+    #expect(plain.hud.transcribingCasing == .title)
 
     // A partial section takes the default for the key it leaves out.
     let partial = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"position":"left"}}"#.utf8))
@@ -223,11 +225,12 @@ import Testing
     let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
     var settings = AppSettings()
     settings.hud = AppSettings.HUD(position: .right, showTimer: false, style: .yarnCat,
-                                   palette: .monochrome)
+                                   palette: .monochrome, transcribingCasing: .uppercase)
     try store.save(settings)
     #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false,
                                                          style: .yarnCat,
-                                                         palette: .monochrome))
+                                                         palette: .monochrome,
+                                                         transcribingCasing: .uppercase))
     // The file carries the documented keys.
     let object = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as! [String: Any]
     let hud = object["hud"] as! [String: Any]
@@ -235,6 +238,7 @@ import Testing
     #expect(hud["show_timer"] as? Bool == false)
     #expect(hud["style"] as? String == "yarn_cat")
     #expect(hud["palette"] as? String == "monochrome")
+    #expect(hud["transcribing_casing"] as? String == "uppercase")
   }
 
   /// The colour palette decodes leniently like the style: a missing key, an
@@ -260,6 +264,39 @@ import Testing
     #expect(try JSONDecoder().decode(AppSettings.HUD.self, from: data) == stored)
   }
 
+  /// The transcribing label decodes like the rest of `hud`: a missing key, an
+  /// unknown name or a wrongly typed one reads as the calm default, and a bad
+  /// value only costs its own key.
+  @Test func hudTranscribingCasingDecodesLeniently() throws {
+    // The setting's own shape: two clean titles and their file values.
+    #expect(HUDTranscribingCasing.allCases == [.title, .uppercase])
+    #expect(HUDTranscribingCasing.title.title == "Title case")
+    #expect(HUDTranscribingCasing.uppercase.title == "All caps")
+    #expect(HUDTranscribingCasing.title.rawValue == "title")
+    #expect(HUDTranscribingCasing.uppercase.rawValue == "uppercase")
+
+    let plain = try SettingsStore.decode(Data(#"{"schema_version":1}"#.utf8))
+    #expect(plain.hud.transcribingCasing == .title)
+    let noCasing = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"style":"oscilloscope"}}"#.utf8))
+    #expect(noCasing.hud.transcribingCasing == .title)
+    let unknown = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"transcribing_casing":"lowercase"}}"#.utf8))
+    #expect(unknown.hud.transcribingCasing == .title)
+    let typed = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"transcribing_casing":2}}"#.utf8))
+    #expect(typed.hud.transcribingCasing == .title)
+    let caps = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"transcribing_casing":"uppercase"}}"#.utf8))
+    #expect(caps.hud.transcribingCasing == .uppercase)
+    // A bad casing doesn't cost its neighbours, and a bad neighbour doesn't
+    // cost the casing.
+    let mixed = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"palette":"sepia","transcribing_casing":"uppercase"}}"#.utf8))
+    #expect(mixed.hud == AppSettings.HUD(transcribingCasing: .uppercase))
+    let mixedCasing = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"palette":"monochrome","transcribing_casing":"Title"}}"#.utf8))
+    #expect(mixedCasing.hud == AppSettings.HUD(palette: .monochrome))
+    // And it round-trips through Codable, key included.
+    let stored = AppSettings.HUD(transcribingCasing: .uppercase)
+    let data = try JSONEncoder().encode(stored)
+    #expect(try JSONDecoder().decode(AppSettings.HUD.self, from: data) == stored)
+  }
+
   @Test func hudSettingValidation() throws {
     let root = try Root(); defer { root.cleanup() }
     let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
@@ -279,6 +316,12 @@ import Testing
       #expect(throws: Never.self) { try store.set("hud.palette", value: palette.rawValue) }
       #expect(store.load().settings.hud.palette == palette)
     }
+    for casing in HUDTranscribingCasing.allCases {
+      #expect(throws: Never.self) {
+        try store.set("hud.transcribing_casing", value: casing.rawValue)
+      }
+      #expect(store.load().settings.hud.transcribingCasing == casing)
+    }
     let bad: [(String, String)] = [
       ("hud.position", "centre"), ("hud.position", "Bottom"), ("hud.position", ""),
       ("hud.position", "left "), ("hud.show_timer", "yes"), ("hud.show_timer", ""),
@@ -286,16 +329,21 @@ import Testing
       ("hud.style", "oscilloscope "), ("hud.style", ""),
       ("hud.palette", "Monochrome"), ("hud.palette", "mono"), ("hud.palette", "ember "),
       ("hud.palette", ""),
+      ("hud.transcribing_casing", "Title case"), ("hud.transcribing_casing", "Title"),
+      ("hud.transcribing_casing", "caps"), ("hud.transcribing_casing", "Uppercase"),
+      ("hud.transcribing_casing", "uppercase "), ("hud.transcribing_casing", ""),
     ]
     for (key, value) in bad {
       #expect(throws: SettingsStore.InvalidSetting.self, "\(key)=\(value)") {
         try store.set(key, value: value)
       }
     }
-    // The refusals changed nothing: the last valid palette was monochrome.
+    // The refusals changed nothing: the last valid palette was monochrome and
+    // the last valid casing was uppercase.
     #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false,
                                                          style: .yarnCat,
-                                                         palette: .monochrome))
+                                                         palette: .monochrome,
+                                                         transcribingCasing: .uppercase))
   }
 
   // MARK: Cohere Transcribe 2.0 Nano

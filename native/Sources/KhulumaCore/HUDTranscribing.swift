@@ -1,16 +1,19 @@
 import Foundation
 
-// The transcribing pill: the word TRANSCRIBING spelled in a 7-row micro-dot
-// font on a bottom or top edge, and a breathing dot-matrix diamond on a left or
-// right one. Foundation only, like `HUDDotMatrix`, so every frame is
-// deterministic and unit-testable.
+// The transcribing pill: the word `Transcribing` (or `TRANSCRIBING`) spelled in
+// a micro-dot font on a bottom or top edge, and a breathing dot-matrix diamond
+// on a left or right one. Foundation only, like `HUDDotMatrix`, so every frame
+// is deterministic and unit-testable.
 //
 // The pill's capsule is exactly the recording dot-matrix pill's — 123 × 30 pt
 // horizontal, 30 × 123 pt upright — so the switch from recording to
 // transcribing swaps the dot matrix inside the stadium and never resizes it.
-// The horizontal word simply runs at a finer 2 pt pitch (13 × 60 dots) than the
+// The horizontal word runs at a finer 2 pt pitch (13 × 60 dots) than the
 // oscilloscope's 3 pt (9 × 40): the field is 120 × 26 pt in a 123 × 30 pt
-// capsule, the same capsule the oscilloscope's 120 × 27 pt field sits in.
+// capsule, the same capsule the oscilloscope's 120 × 27 pt field sits in. The
+// casing (Settings › Recording › Transcribing label) only changes the glyphs:
+// 7-row capitals, or a 9-row sentence case with ascenders and `g`'s tail, both
+// centred in the same field.
 //
 // The breathing is a *pure function of time* — no simulation state, no `dt` —
 // because the pill only lives for the 0.4–1.5 s a transcription takes: whatever
@@ -60,61 +63,85 @@ public enum HUDTranscribing {
 
   // MARK: The word
 
-  /// The word the pill spells, one glyph per letter.
-  public static let word = "TRANSCRIBING"
-  /// How tall a glyph draws, in dots: 7 of the field's 13 rows, so the word
-  /// carries a real x-height at 2 pt and clears the capsule's caps by 3 dots.
-  public static let glyphHeight = 7
-  /// The widest a glyph draws (R, A, N, B, G). Letters are proportional, so a
-  /// bare I is a single dot column.
-  public static let maxGlyphWidth = 4
-  /// One empty dot column between two letters.
-  public static let letterSpacing = 1
-
-  public static func glyphWidth(_ letter: Character) -> Int {
-    font[letter]?.first?.count ?? 0
+  /// The word a casing spells: `Transcribing` (the calm default) or the
+  /// original status-word `TRANSCRIBING`.
+  public static func word(for casing: HUDTranscribingCasing) -> String {
+    switch casing {
+    case .title: return "Transcribing"
+    case .uppercase: return "TRANSCRIBING"
+    }
   }
 
-  /// The dot columns the word itself occupies: 39 glyph columns and the 11
+  /// How tall a glyph draws, in dots: 7 capitals fit the 13-row field with 3
+  /// clear rows above and below; the sentence case is declared as a 9-row band
+  /// so its ascenders, x-height and `g`'s tail have room, and its ninth row is
+  /// blank padding — the ink itself is 8 rows.
+  public static func glyphHeight(for casing: HUDTranscribingCasing) -> Int {
+    switch casing {
+    case .title: return 9
+    case .uppercase: return 7
+    }
+  }
+
+  /// The widest a glyph draws (R, A, N, B, G in the capitals; every lowercase
+  /// letter but `i` in the sentence case). Letters are proportional, so a bare
+  /// `I`/`i` is a single dot column.
+  public static let maxGlyphWidth = 4
+  /// One empty dot column between two letters, in both casings.
+  public static let letterSpacing = 1
+
+  public static func glyphWidth(_ letter: Character,
+                                casing: HUDTranscribingCasing) -> Int {
+    font(for: casing)[letter]?.first?.count ?? 0
+  }
+
+  /// The dot columns the word itself occupies: its glyph columns and the
   /// one-dot gaps between its letters.
-  public static var wordColumns: Int {
-    word.reduce(0) { $0 + glyphWidth($1) } + max(word.count - 1, 0) * letterSpacing
+  public static func wordColumns(for casing: HUDTranscribingCasing) -> Int {
+    wordData(casing).columns
   }
 
   /// Where each letter starts inside the word, in dot columns: proportional, so
-  /// the I after the first R takes one column where that R takes four.
-  public static let letterStarts: [Int] = {
-    var starts: [Int] = []
-    var column = 0
-    for letter in word {
-      starts.append(column)
-      column += glyphWidth(letter) + letterSpacing
-    }
-    return starts
-  }()
+  /// the `i` after the first `r` takes one column where that `r` takes three.
+  public static func letterStarts(for casing: HUDTranscribingCasing) -> [Int] {
+    wordData(casing).starts
+  }
 
   /// The blank dot columns before the first and after the last letter, centring
   /// the word in the field: wide enough that no glyph dot lands in the stadium
   /// mask's dimmed rounded end.
-  public static var sideInset: Int { (wideGrid.columns - wordColumns) / 2 }
+  public static func sideInset(for casing: HUDTranscribingCasing) -> Int {
+    (wideGrid.columns - wordColumns(for: casing)) / 2
+  }
 
-  /// The word's top row: its 7 rows centred in the 13-row wide field.
-  public static var wordTop: Int { (wideGrid.rows - glyphHeight) / 2 }
+  /// The word's top row: its glyph rows centred in the 13-row wide field.
+  public static func wordTop(for casing: HUDTranscribingCasing) -> Int {
+    (wideGrid.rows - glyphHeight(for: casing)) / 2
+  }
 
   /// The wide field's column where letter `index` begins, insets included.
-  public static func letterColumn(_ index: Int) -> Int {
-    guard letterStarts.indices.contains(index) else { return sideInset }
-    return sideInset + letterStarts[index]
+  public static func letterColumn(_ index: Int,
+                                  casing: HUDTranscribingCasing) -> Int {
+    let starts = letterStarts(for: casing)
+    guard starts.indices.contains(index) else { return sideInset(for: casing) }
+    return sideInset(for: casing) + starts[index]
   }
 
   // MARK: Font
 
-  /// The 7-row dot-matrix font: one string per row, `#` lit, rows the same
+  static func font(for casing: HUDTranscribingCasing) -> [Character: [String]] {
+    switch casing {
+    case .title: return titleFont
+    case .uppercase: return uppercaseFont
+    }
+  }
+
+  /// The 7-row dot-matrix capitals: one string per row, `#` lit, rows the same
   /// width so a glyph is proportional but rectangular. Each letter is a distinct
   /// silhouette at 2 pt — R keeps its open leg and B its closed lower bowl, C
   /// stays open on the right where G closes it, A has its crossbar and apex, N
   /// its thick diagonal, and a one-dot I reads as a bright bar.
-  static let font: [Character: [String]] = [
+  static let uppercaseFont: [Character: [String]] = [
     "T": ["###", ".#.", ".#.", ".#.", ".#.", ".#.", ".#."],
     "R": ["###.", "#..#", "#..#", "###.", "#.#.", "#.#.", "#..#"],
     "A": [".##.", "#..#", "#..#", "####", "#..#", "#..#", "#..#"],
@@ -126,12 +153,31 @@ public enum HUDTranscribing {
     "G": [".###", "#...", "#...", "#.##", "#..#", "#..#", ".###"],
   ]
 
-  /// One letter's bitmap, row-major, `glyphHeight` rows of `glyphWidth(letter)`
-  /// dots. An unknown letter is blank rather than a crash.
-  public static func glyph(_ letter: Character) -> [[Bool]] {
-    let rows = font[letter] ?? []
-    let width = glyphWidth(letter)
-    return (0..<glyphHeight).map { row in
+  /// The 9-row sentence-case band: a 7-row `T` in rows 0–6, a 5-row x-height in
+  /// rows 2–6, `b`'s ascender and `i`'s dot in the two rows above it, and `g`'s
+  /// tail on row 7 below the baseline. Row 8 is the band's blank padding, so
+  /// the ink is 8 rows and, set two rows down, it fills rows 2–9 of the 13-row
+  /// field: two clear rows above it, three below, clear of the capsule's caps.
+  static let titleFont: [Character: [String]] = [
+    "T": ["###", ".#.", ".#.", ".#.", ".#.", ".#.", ".#.", "...", "..."],
+    "r": ["...", "...", "###", "#.#", "#..", "#..", "#..", "...", "..."],
+    "a": ["...", "...", ".##", "..#", ".##", "#.#", ".##", "...", "..."],
+    "n": ["...", "...", "##.", "#.#", "#.#", "#.#", "#.#", "...", "..."],
+    "s": ["...", "...", ".##", "#..", ".##", "..#", "##.", "...", "..."],
+    "c": ["...", "...", ".##", "#..", "#..", "#..", ".##", "...", "..."],
+    "i": ["#", ".", "#", "#", "#", "#", "#", ".", "."],
+    "b": ["#..", "#..", "##.", "#.#", "#.#", "#.#", "##.", "...", "..."],
+    "g": ["...", "...", ".##", "#.#", "#.#", ".##", "..#", "##.", "..."],
+  ]
+
+  /// One letter's bitmap, row-major, `glyphHeight(for: casing)` rows of
+  /// `glyphWidth(_:casing:)` dots. An unknown letter is blank rather than a
+  /// crash.
+  public static func glyph(_ letter: Character,
+                           casing: HUDTranscribingCasing) -> [[Bool]] {
+    let rows = font(for: casing)[letter] ?? []
+    let width = glyphWidth(letter, casing: casing)
+    return (0..<glyphHeight(for: casing)).map { row in
       let characters = row < rows.count ? Array(rows[row]) : []
       return (0..<width).map { column in
         column < characters.count && characters[column] == "#"
@@ -139,35 +185,72 @@ public enum HUDTranscribing {
     }
   }
 
-  /// The whole word pre-composed into one `wordColumns × glyphHeight` bitmap,
-  /// so a 30 fps canvas costs one lookup per dot instead of a glyph lookup.
-  static let wordBitmap: [Bool] = {
-    var bitmap = [Bool](repeating: false, count: wordColumns * glyphHeight)
-    for (index, letter) in word.enumerated() {
-      let cells = glyph(letter)
-      let left = letterStarts[index]
-      for row in 0..<glyphHeight {
-        for column in 0..<glyphWidth(letter) where cells[row][column] {
-          bitmap[row * wordColumns + left + column] = true
+  /// One casing's word pre-composed into a `columns × height` bitmap, so a
+  /// 30 fps canvas costs one lookup per dot instead of a glyph lookup.
+  struct Word {
+    let columns: Int
+    let height: Int
+    /// Row-major, `height * columns`.
+    let bitmap: [Bool]
+    /// Where each letter starts, in dot columns.
+    let starts: [Int]
+
+    func isLit(row: Int, column: Int) -> Bool {
+      guard row >= 0, row < height, column >= 0, column < columns else { return false }
+      return bitmap[row * columns + column]
+    }
+  }
+
+  /// Both words, built once: `Transcribing` and `TRANSCRIBING` never change.
+  static let uppercaseWord = makeWord(for: .uppercase)
+  static let titleWord = makeWord(for: .title)
+
+  static func wordData(_ casing: HUDTranscribingCasing) -> Word {
+    switch casing {
+    case .title: return titleWord
+    case .uppercase: return uppercaseWord
+    }
+  }
+
+  private static func makeWord(for casing: HUDTranscribingCasing) -> Word {
+    let letters = Array(word(for: casing))
+    let height = glyphHeight(for: casing)
+    var starts: [Int] = []
+    var columns = 0
+    for letter in letters {
+      starts.append(columns)
+      columns += glyphWidth(letter, casing: casing) + letterSpacing
+    }
+    let inkColumns = max(columns - letterSpacing, 0)
+    var bitmap = [Bool](repeating: false, count: inkColumns * height)
+    for (index, letter) in letters.enumerated() {
+      let cells = glyph(letter, casing: casing)
+      let left = starts[index]
+      for row in 0..<height {
+        for column in 0..<glyphWidth(letter, casing: casing) where cells[row][column] {
+          bitmap[row * inkColumns + left + column] = true
         }
       }
     }
-    return bitmap
-  }()
+    return Word(columns: inkColumns, height: height, bitmap: bitmap, starts: starts)
+  }
 
   /// Whether the word lights this dot of the wide field.
-  public static func isGlyphDot(row: Int, column: Int) -> Bool {
-    let left = column - sideInset
-    let top = row - wordTop
-    guard left >= 0, left < wordColumns, top >= 0, top < glyphHeight else { return false }
-    return wordBitmap[top * wordColumns + left]
+  public static func isGlyphDot(row: Int, column: Int,
+                                casing: HUDTranscribingCasing) -> Bool {
+    let word = wordData(casing)
+    return word.isLit(row: row - wordTop(for: casing),
+                      column: column - sideInset(for: casing))
   }
 
   /// Every dot the word lights in `grid`, row-major: an upright field spells
   /// nothing, so it has none.
-  public static func glyphDots(in grid: HUDDotGrid) -> [Int] {
+  public static func glyphDots(in grid: HUDDotGrid,
+                               casing: HUDTranscribingCasing) -> [Int] {
     guard grid.isWide else { return [] }
-    return grid.indices.filter { isGlyphDot(row: grid.row(of: $0), column: grid.column(of: $0)) }
+    return grid.indices.filter {
+      isGlyphDot(row: grid.row(of: $0), column: grid.column(of: $0), casing: casing)
+    }
   }
 
   // MARK: Breathing
@@ -220,22 +303,26 @@ public enum HUDTranscribing {
   // MARK: Frames
 
   /// One frame at `time` seconds: the word breathing in its 30 pt capsule
-  /// (bottom/top), or the breathing diamond (left/right).
-  public static func frame(at time: Double, position: HUDPosition) -> HUDDotFrame {
-    position.isVertical ? tallFrame(at: time) : wideFrame(at: time)
+  /// (bottom/top), or the breathing diamond (left/right). The casing only ever
+  /// changes the horizontal word; the upright diamond is the same shape.
+  public static func frame(at time: Double, position: HUDPosition,
+                           casing: HUDTranscribingCasing = .title) -> HUDDotFrame {
+    position.isVertical ? tallFrame(at: time) : wideFrame(at: time, casing: casing)
   }
 
   /// Reduce Motion: one crisp, bright, static pose — no breath, no wave, no
   /// time.
-  public static func stillFrame(position: HUDPosition) -> HUDDotFrame {
-    position.isVertical ? tallFrame(at: 0, still: true) : wideFrame(at: 0, still: true)
+  public static func stillFrame(position: HUDPosition,
+                                casing: HUDTranscribingCasing = .title) -> HUDDotFrame {
+    position.isVertical ? tallFrame(at: 0, still: true) : wideFrame(at: 0, still: true, casing: casing)
   }
 
   /// The horizontal pill: the dim dot-matrix backdrop, the word on top of it,
   /// and a glow wave travelling through the letters while the whole word
   /// breathes. A dot's heat runs from deep ember away from the wave to
   /// cream-gold at its crest, and its intensity never falls to the backdrop's.
-  static func wideFrame(at time: Double, still: Bool = false) -> HUDDotFrame {
+  static func wideFrame(at time: Double, still: Bool = false,
+                        casing: HUDTranscribingCasing = .title) -> HUDDotFrame {
     let grid = wideGrid
     let mask = HUDDotMatrix.capsuleMask(grid)
     var frame = HUDDotFrame(grid: grid)
@@ -245,7 +332,8 @@ public enum HUDTranscribing {
     let brightness = still ? 1 : breath(at: time)
     let origin = glow(at: time)
     for row in 0..<grid.rows {
-      for column in 0..<grid.columns where isGlyphDot(row: row, column: column) {
+      for column in 0..<grid.columns
+      where isGlyphDot(row: row, column: column, casing: casing) {
         let u = (Double(column) + 0.5) / Double(grid.columns)
         let shimmer = still ? Double(stillHeat) : wave(at: u, origin: origin)
         let intensity = brightness * (Double(letterFloor) + (1 - Double(letterFloor)) * shimmer)

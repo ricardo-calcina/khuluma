@@ -309,6 +309,16 @@ struct SettingsView: View {
                           compact: true, maxWidth: Self.controlWidth)
             .disabled(!model.editable)
         }
+        SettingsRow("Transcribing label",
+                    note: "Whether the transcribing pill reads Transcribing or TRANSCRIBING.",
+                    child: true, stacked: true) {
+          KhulumaSegments(label: "Transcribing label",
+                          options: HUDTranscribingCasing.allCases.map { (value: $0, title: $0.title) },
+                          selection: Binding(get: { model.hud.transcribingCasing },
+                                             set: { model.save("hud.transcribing_casing", $0.rawValue) }),
+                          compact: true, maxWidth: Self.controlWidth)
+            .disabled(!model.editable)
+        }
         SettingsRow("Show elapsed time", note: "Show the recording timer alongside the waveform.", child: true) {
           Toggle("Show elapsed time", isOn: setting("hud.show_timer", model.hud.showTimer))
             .labelsHidden()

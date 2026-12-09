@@ -185,6 +185,33 @@ public enum HUDPaletteRamp {
       : HUDBarColour(red: 1, green: 1, blue: 1, opacity: 1)
   }
 
+  /// The elapsed timer's text colour in a palette: the same calm register as
+  /// the dots beside it, never a glaring white. Ember reads as warm amber from
+  /// the dark theme's own orange-to-amber stretch; Monochrome is a neutral
+  /// silver-white with R == G == B, so it can never carry a tint. Both sit well
+  /// below full white's 0.92 opacity, so a long take doesn't shine in the
+  /// corner of the eye.
+  public static func timerColor(in palette: HUDPalette) -> HUDDotPaint {
+    switch palette {
+    case .ember:
+      let warm = sample(emberRamp, at: timerHeat)
+      return HUDDotPaint(warm, opacity: timerEmberOpacity)
+    case .monochrome:
+      return HUDDotPaint(red: timerSilver, green: timerSilver, blue: timerSilver,
+                         opacity: timerMonochromeOpacity)
+    }
+  }
+
+  /// Where on the ember ramp the timer's amber sits: past the flame, in the
+  /// orange-to-amber stretch, so it harmonises with the bars' tips and the
+  /// dots' hotter middles without competing with the cream-gold crest.
+  static let timerHeat: Double = 0.74
+  /// Soft enough to rest against matte black, warm enough to stay legible.
+  static let timerEmberOpacity: Double = 0.70
+  /// The Monochrome timer's grey level and opacity: a calm silver-white.
+  static let timerSilver: Double = 0.94
+  static let timerMonochromeOpacity: Double = 0.62
+
   /// The ramp's colour at `t` (0...1), interpolated between its two nearest
   /// stops.
   private static func sample(_ ramp: [(stop: Double, rgb: (Double, Double, Double))],

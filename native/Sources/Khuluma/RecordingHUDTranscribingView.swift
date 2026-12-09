@@ -2,8 +2,9 @@ import KhulumaCore
 import SwiftUI
 
 /// The transcribing pill: a matte-black stadium capsule with the word
-/// TRANSCRIBING breathing across it (bottom/top), or a breathing dot-matrix
-/// diamond (left/right), matching the recording dot-matrix pill's exact size.
+/// `Transcribing` (or `TRANSCRIBING`) breathing across it (bottom/top), or a
+/// breathing dot-matrix diamond (left/right), matching the recording dot-matrix
+/// pill's exact size.
 ///
 /// The pill draws itself from the clock alone — `HUDTranscribing` is a pure
 /// function of time — so nothing here is published state, and nothing ticks
@@ -13,6 +14,7 @@ import SwiftUI
 struct RecordingHUDTranscribingView: View {
   let position: HUDPosition
   let palette: HUDPalette
+  var casing: HUDTranscribingCasing = .title
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -22,9 +24,9 @@ struct RecordingHUDTranscribingView: View {
       Canvas { canvas, size in
         // Reduce Motion: one crisp, bright pose that never changes.
         let frame = reduceMotion
-          ? HUDTranscribing.stillFrame(position: position)
+          ? HUDTranscribing.stillFrame(position: position, casing: casing)
           : HUDTranscribing.frame(at: context.date.timeIntervalSinceReferenceDate,
-                                  position: position)
+                                  position: position, casing: casing)
         DotMatrixPainter.draw(frame, palette: palette, in: &canvas, size: size,
                               pitch: CGFloat(layout.pitch),
                               dotScale: position.isVertical

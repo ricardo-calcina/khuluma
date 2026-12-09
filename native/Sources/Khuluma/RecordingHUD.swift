@@ -34,6 +34,10 @@ final class RecordingHUD {
     /// Recording › Indicator colour). Only the colours change; the simulation
     /// does not.
     @Published var palette: HUDPalette = .ember
+    /// How the transcribing pill sets its word (Settings › Recording ›
+    /// Transcribing label): `Transcribing` or `TRANSCRIBING`. Only the glyphs
+    /// change; the capsule never resizes.
+    @Published var transcribingCasing: HUDTranscribingCasing = .title
     /// The freshest level, read by the bars and dot-matrix canvases. Deliberately not
     /// `@Published`: 30 Hz metering must not invalidate the view tree that the
     /// canvas animates itself at 30 fps.
@@ -72,9 +76,11 @@ final class RecordingHUD {
   /// Driven from `refreshStatus()`. `startedAt` is monotonic ms.
   func update(phase: ActivityStatus.Phase, recordingStartedAt: Double?, enabled: Bool,
               position: HUDPosition = .bottom, showTimer: Bool = true,
-              style: HUDStyle = .bars, palette: HUDPalette = .ember) {
+              style: HUDStyle = .bars, palette: HUDPalette = .ember,
+              transcribingCasing: HUDTranscribingCasing = .title) {
     startedAt = recordingStartedAt
-    configure(position: position, showTimer: showTimer, style: style, palette: palette)
+    configure(position: position, showTimer: showTimer, style: style, palette: palette,
+              transcribingCasing: transcribingCasing)
     guard enabled else { hide(); return }
     switch phase {
     case .recording:
@@ -126,9 +132,11 @@ final class RecordingHUD {
   /// out, is left for `update` to place, so a dismissed error can't come back
   /// on a settings reload.
   func configure(position: HUDPosition, showTimer: Bool, style: HUDStyle = .bars,
-                 palette: HUDPalette = .ember) {
+                 palette: HUDPalette = .ember,
+                 transcribingCasing: HUDTranscribingCasing = .title) {
     guard model.position != position || model.showTimer != showTimer || model.style != style
-            || model.palette != palette else {
+            || model.palette != palette
+            || model.transcribingCasing != transcribingCasing else {
       return
     }
     let changedFrame = model.style != style || model.position != position
@@ -137,6 +145,7 @@ final class RecordingHUD {
     model.showTimer = showTimer
     model.style = style
     model.palette = palette
+    model.transcribingCasing = transcribingCasing
     // A different style or edge draws a different grid: start its simulation
     // afresh rather than carrying the other one's dots across.
     if changedFrame {
@@ -150,6 +159,7 @@ final class RecordingHUD {
       startTicker(interval: recordingInterval)
     }
     // A palette repaints the same dots: the capsule keeps its size and place.
+    // A casing is the same capsule too — only the glyphs inside it change.
     guard changedShape else { return }
     guard model.state != .hidden, !hiding, panel?.isVisible == true else { return }
     scheduleReflow()
@@ -404,7 +414,7 @@ struct RecordingHUDView: View {
         VStack(spacing: layout.timerSpacing) {
           dots
           if model.showTimer {
-            elapsedText(elapsed, size: 10)
+            elapsedText(elapsed, size: 9.5)
               .lineLimit(1)
               .minimumScaleFactor(0.5)
               .frame(maxWidth: layout.timerMaxWidth.map { CGFloat($0) })
@@ -430,16 +440,17 @@ struct RecordingHUDView: View {
   private func elapsedText(_ elapsed: String, size: CGFloat) -> some View {
     Text(elapsed)
       .font(.system(size: size, weight: .medium).monospacedDigit())
-      .foregroundStyle(.white.opacity(0.92))
+      .foregroundStyle(HUDPaletteRamp.timerColor(in: model.palette).color)
   }
 
   // MARK: Processing
 
   /// Transcribing: the dot-matrix word pill (see
   /// `RecordingHUDTranscribingView`), which draws itself in its own stadium
-  /// capsule in the palette chosen in settings.
+  /// capsule in the palette and casing chosen in settings.
   private var processing: some View {
-    RecordingHUDTranscribingView(position: model.position, palette: model.palette)
+    RecordingHUDTranscribingView(position: model.position, palette: model.palette,
+                                 casing: model.transcribingCasing)
       .accessibilityLabel("Transcribing")
   }
 

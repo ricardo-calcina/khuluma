@@ -363,7 +363,8 @@ private struct UISettingsFixture {
       "usage": ["summary_path": "/private/tmp/khuluma-preview/usage.json"],
       // Not part of AppConfig: kept so the preview can edit the indicator's
       // settings in memory (see `hud`).
-      "hud": ["position": "bottom", "show_timer": true, "style": "bars", "palette": "ember"],
+      "hud": ["position": "bottom", "show_timer": true, "style": "bars", "palette": "ember",
+              "transcribing_casing": "title"],
     ]
   }
 
@@ -373,8 +374,10 @@ private struct UISettingsFixture {
     let position = (object["position"] as? String).flatMap(HUDPosition.init(rawValue:)) ?? .bottom
     let style = (object["style"] as? String).flatMap(HUDStyle.init(rawValue:)) ?? .bars
     let palette = (object["palette"] as? String).flatMap(HUDPalette.init(rawValue:)) ?? .ember
+    let casing = (object["transcribing_casing"] as? String)
+      .flatMap(HUDTranscribingCasing.init(rawValue:)) ?? .title
     return AppSettings.HUD(position: position, showTimer: object["show_timer"] as? Bool ?? true,
-                           style: style, palette: palette)
+                           style: style, palette: palette, transcribingCasing: casing)
   }
 
   func config() throws -> AppConfig {
@@ -417,6 +420,9 @@ private struct UISettingsFixture {
     case "hud.palette":
       guard HUDPalette(rawValue: value) != nil else { return }
       set("hud", key: "palette", value: value)
+    case "hud.transcribing_casing":
+      guard HUDTranscribingCasing(rawValue: value) != nil else { return }
+      set("hud", key: "transcribing_casing", value: value)
     case "debug.keep_logs": set("transcription", key: "keep_logs", value: value == "true")
     case "clean.enabled": set("cleanup", key: "clean", value: value == "true" ? "1" : "0")
     case "clean.repeats_level": set("cleanup", key: "repeats_level", value: value)

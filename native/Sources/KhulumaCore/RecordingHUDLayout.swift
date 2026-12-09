@@ -40,6 +40,23 @@ public enum HUDPalette: String, Codable, CaseIterable, Hashable, Sendable {
   }
 }
 
+/// How the transcribing pill sets its word (Settings › Recording ›
+/// Transcribing label), stored as `hud.transcribing_casing` in settings.json.
+///
+/// `title` is the calm default — the word reads like a sentence, the way macOS
+/// names an activity; `uppercase` is the original status-word register.
+public enum HUDTranscribingCasing: String, Codable, CaseIterable, Hashable, Sendable {
+  case title
+  case uppercase
+
+  public var title: String {
+    switch self {
+    case .title: return "Title case"
+    case .uppercase: return "All caps"
+    }
+  }
+}
+
 /// Where the on-screen recording indicator sits (Settings › Recording ›
 /// Indicator position), stored as `hud.position` in settings.json.
 public enum HUDPosition: String, Codable, CaseIterable, Hashable, Sendable {

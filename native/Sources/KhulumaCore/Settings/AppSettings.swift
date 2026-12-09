@@ -234,12 +234,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var showTimer = true
     public var style: HUDStyle = .bars
     public var palette: HUDPalette = .ember
+    public var transcribingCasing: HUDTranscribingCasing = .title
     public init(position: HUDPosition = .bottom, showTimer: Bool = true,
-                style: HUDStyle = .bars, palette: HUDPalette = .ember) {
+                style: HUDStyle = .bars, palette: HUDPalette = .ember,
+                transcribingCasing: HUDTranscribingCasing = .title) {
       self.position = position
       self.showTimer = showTimer
       self.style = style
       self.palette = palette
+      self.transcribingCasing = transcribingCasing
     }
 
     enum CodingKeys: String, CodingKey {
@@ -247,6 +250,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
       case showTimer = "show_timer"
       case style
       case palette
+      case transcribingCasing = "transcribing_casing"
     }
 
     public init(from d: Decoder) throws {
@@ -259,6 +263,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
       style = storedStyle.flatMap(HUDStyle.init(rawValue:)) ?? .bars
       let storedPalette = (try? c.decodeIfPresent(String.self, forKey: .palette)) ?? nil
       palette = storedPalette.flatMap(HUDPalette.init(rawValue:)) ?? .ember
+      let storedCasing = (try? c.decodeIfPresent(String.self, forKey: .transcribingCasing)) ?? nil
+      transcribingCasing = storedCasing.flatMap(HUDTranscribingCasing.init(rawValue:)) ?? .title
     }
   }
 

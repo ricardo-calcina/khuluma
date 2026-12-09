@@ -639,7 +639,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     hud.update(phase: status.phase, recordingStartedAt: take?.startedAt,
                enabled: settingsModel.showRecordingHUD,
                position: settingsModel.hud.position, showTimer: settingsModel.hud.showTimer,
-               style: settingsModel.hud.style, palette: settingsModel.hud.palette)
+               style: settingsModel.hud.style, palette: settingsModel.hud.palette,
+               transcribingCasing: settingsModel.hud.transcribingCasing)
     menu.show(status, recording: take != nil)
     settingsModel.recording = take != nil || starter.isStarting || status.processing > 0
   }
@@ -683,11 +684,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     engine.configure(config, trigger: firstSettings ? .launch : .settings)
     quit.recoverLeftovers(config: config)
-    // A new edge, timer, style or palette applies to the capsule already on
-    // screen; a hidden or already dismissed one stays down.
+    // A new edge, timer, style, palette or casing applies to the capsule already
+    // on screen; a hidden or already dismissed one stays down.
     if hudChanged {
       hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
-                    style: settings.hud.style, palette: settings.hud.palette)
+                    style: settings.hud.style, palette: settings.hud.palette,
+                    transcribingCasing: settings.hud.transcribingCasing)
     }
   }
 
@@ -714,7 +716,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     if hudChanged {
       hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
-                    style: settings.hud.style, palette: settings.hud.palette)
+                    style: settings.hud.style, palette: settings.hud.palette,
+                    transcribingCasing: settings.hud.transcribingCasing)
     }
   }
 

@@ -296,6 +296,11 @@ public struct SettingsStore: Sendable {
         throw InvalidSetting("indicator colour must be ember or monochrome")
       }
       return { $0.hud.palette = palette }
+    case "hud.transcribing_casing":
+      guard let casing = HUDTranscribingCasing(rawValue: value) else {
+        throw InvalidSetting("transcribing label must be title or uppercase")
+      }
+      return { $0.hud.transcribingCasing = casing }
     case "history.retention_days":
       // 0 = forever. Lowering it below the audio days lowers those too.
       guard let n = Int(value), n >= 0 else { throw InvalidSetting("history retention must be 0 (forever) or more days") }
