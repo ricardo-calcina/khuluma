@@ -1,0 +1,25 @@
+#!/bin/sh
+# Repo guard (repo-rules.md): no log/todo files, in-place markdown, append-only data, no SQLite.
+err=""
+while IFS="$(printf '\t')" read -r st f; do
+  [ -n "$f" ] && [ "$st" != D ] || continue
+  case "${f##*/}" in LOG.md|LOG-done.md|TODO.md|STATUS.md|BACKLOG.md)
+    err="$err  $f: tasks -> vb, status/decisions -> README, history -> git log
+";; esac
+  case "$f" in
+    *.db|*.sqlite|*.sqlite3) err="$err  $f: SQLite stays local and gitignored
+";;
+    *.md|*.mdx) if [ "$st" = A ] && [ "$ALLOW_NEW_MD" != 1 ]; then case "$f" in
+      src/content/*|*/src/content/*|*SKILL.md|clients/*/README.md|clients/*/site/*) ;;
+      *) err="$err  $f: new markdown needs Ricardo's OK, then ALLOW_NEW_MD=1
+";; esac; fi;;
+  esac
+  if [ "$st" = M ] && git check-attr append-only -- "$f" | grep -q ': set$'; then
+    git diff --cached --numstat -- "$f" | awk '$2>0{exit 1}' \
+      || err="$err  $f: append-only, add lines, never edit or delete
+"
+  fi
+done <<EOF
+$(git diff --cached --name-status --no-renames)
+EOF
+[ -z "$err" ] || { printf 'Commit refused (repo-rules.md):\n%s' "$err" >&2; exit 1; }
