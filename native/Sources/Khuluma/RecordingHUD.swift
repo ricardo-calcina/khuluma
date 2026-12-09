@@ -360,28 +360,37 @@ struct RecordingHUDView: View {
   }
 
   /// The dot-matrix styles: a matte-black pill with the grid, and the same
-  /// timer beside (horizontal) or beneath (upright) it.
+  /// timer beside (horizontal) or beneath (upright) it, laid out by
+  /// `HUDDotMatrix.layout`.
   @ViewBuilder
   private func dotMatrix(elapsed: String) -> some View {
+    let layout = HUDDotMatrix.layout(for: model.style, position: model.position,
+                                     showTimer: model.showTimer)
     let dots = RecordingHUDDotMatrixView(style: model.style, position: model.position,
-                                         level: model.liveLevel, scene: model.dotMatrixScene)
+                                         layout: layout, level: model.liveLevel,
+                                         scene: model.dotMatrixScene)
+    let insets = EdgeInsets(top: layout.top, leading: layout.leading,
+                            bottom: layout.bottom, trailing: layout.trailing)
     if vertical {
       dotMatrixPill {
-        VStack(spacing: 6) {
+        VStack(spacing: layout.timerSpacing) {
           dots
-          if model.showTimer { elapsedText(elapsed, size: 10) }
+          if model.showTimer {
+            elapsedText(elapsed, size: 10)
+              .lineLimit(1)
+              .minimumScaleFactor(0.5)
+              .frame(maxWidth: layout.timerMaxWidth.map { CGFloat($0) })
+          }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 12)
+        .padding(insets)
       }
     } else {
       dotMatrixPill {
-        HStack(spacing: 8) {
+        HStack(spacing: layout.timerSpacing) {
           dots
           if model.showTimer { elapsedText(elapsed, size: 12.5) }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 30)
+        .padding(insets)
       }
     }
   }

@@ -203,9 +203,9 @@ import Testing
   @Test func gridIsWideOnBottomAndTallOnTheSides() {
     // A sleek wide pill, and the same strands flowing down an upright one.
     #expect(Self.wide.rows == 9)
-    #expect(Self.wide.columns == 44)
+    #expect(Self.wide.columns == 40)
     #expect(HUDDotMatrix.grid(for: .oscilloscope, position: .top) == Self.wide)
-    #expect(Self.tall.rows == 44)
+    #expect(Self.tall.rows == 40)
     #expect(Self.tall.columns == 9)
     #expect(HUDDotMatrix.grid(for: .oscilloscope, position: .right) == Self.tall)
     // The cat keeps its 9-dot width upright; the upright grid is simply taller.
@@ -215,13 +215,80 @@ import Testing
     #expect(Self.tallCat.columns == 11)
     #expect(Self.tallCat.columns >= 9)
     // Dot bookkeeping is row-major and self-consistent.
-    #expect(Self.wide.count == 9 * 44)
-    #expect(Self.wide.row(of: 45) == 1)
-    #expect(Self.wide.column(of: 45) == 1)
+    #expect(Self.wideCat.count == 9 * 44)
+    #expect(Self.wideCat.row(of: 45) == 1)
+    #expect(Self.wideCat.column(of: 45) == 1)
     #expect(Self.wide.isWide)
     #expect(Self.tallCat.isWide == false)
     #expect(Self.tallCat.length == 28)
     #expect(Self.tallCat.thickness == 11)
+  }
+
+  @Test func oscilloscopeFillsItsCapsuleOnEveryEdge() {
+    for position in [HUDPosition.bottom, .top, .left, .right] {
+      for showTimer in [false, true] {
+        let layout = HUDDotMatrix.layout(for: .oscilloscope, position: position, showTimer: showTimer)
+        #expect(layout.pitch == 3)
+        #expect(layout.grid == HUDDotMatrix.grid(for: .oscilloscope, position: position))
+        // 27 pt of dots across a 30 pt capsule, the rounded ends nested
+        // concentrically in its caps.
+        let across = position.isVertical ? layout.fieldWidth : layout.fieldHeight
+        let thickness = position.isVertical ? layout.capsuleWidth : layout.capsuleHeight
+        #expect(across == 27)
+        #expect(thickness == 30)
+        let along = position.isVertical ? layout.fieldHeight : layout.fieldWidth
+        #expect(along == 120)
+        let leadingEnd = position.isVertical ? layout.top : layout.leading
+        let trailingEnd = position.isVertical ? layout.bottom : layout.trailing
+        #expect(leadingEnd == (thickness - across) / 2)
+        #expect(trailingEnd == (showTimer ? 12 : leadingEnd))
+        // An upright timer shrinks to the field, never widening the capsule.
+        #expect(layout.timerMaxWidth == (position.isVertical ? 27 : nil))
+      }
+    }
+    #expect(HUDDotMatrix.layout(for: .oscilloscope, position: .bottom, showTimer: false).capsuleWidth == 123)
+  }
+
+  @Test func yarnCatLayoutIsUnchanged() {
+    for showTimer in [false, true] {
+      let wide = HUDDotMatrix.layout(for: .yarnCat, position: .bottom, showTimer: showTimer)
+      #expect(wide.grid == HUDDotGrid(rows: 9, columns: 44))
+      #expect(wide.pitch == 2)
+      #expect([wide.top, wide.leading, wide.bottom, wide.trailing] == [6, 12, 6, 12])
+      #expect(wide.capsuleHeight == 30)
+      #expect(wide.timerSpacing == 8)
+      #expect(wide.timerMaxWidth == nil)
+      let tall = HUDDotMatrix.layout(for: .yarnCat, position: .right, showTimer: showTimer)
+      #expect(tall.grid == HUDDotGrid(rows: 28, columns: 11))
+      #expect(tall.pitch == 2)
+      #expect([tall.top, tall.leading, tall.bottom, tall.trailing] == [12, 8, 12, 8])
+      #expect(tall.timerSpacing == 6)
+      #expect(tall.timerMaxWidth == nil)
+    }
+  }
+
+  @Test func capsuleMaskDarkensTheFieldsCorners() {
+    for grid in [Self.wide, Self.tall] {
+      let mask = HUDDotMatrix.capsuleMask(grid)
+      #expect(mask.count == grid.count)
+      let last = (rows: grid.rows - 1, columns: grid.columns - 1)
+      for (row, column) in [(0, 0), (0, last.columns), (last.rows, 0), (last.rows, last.columns),
+                            (1, 0), (0, 1)] {
+        #expect(mask[grid.index(row: row, column: column)] == 0)
+      }
+      // The body and the tip of each rounded end stay fully lit.
+      let middle = grid.index(row: grid.rows / 2, column: grid.columns / 2)
+      #expect(mask[middle] == 1)
+      #expect(mask[grid.isWide ? grid.index(row: 4, column: 0) : grid.index(row: 0, column: 4)] == 1)
+      #expect(mask[grid.isWide ? grid.index(row: 0, column: 20) : grid.index(row: 20, column: 0)] == 1)
+    }
+    // Even at full voice no lit dot sits in a corner of the field.
+    for time in stride(from: 0.0, through: 3, by: 0.25) {
+      let frame = HUDOscilloscopeTheme().frame(grid: Self.wide, level: 1, time: time)
+      for (row, column) in [(0, 0), (0, 39), (8, 0), (8, 39), (0, 1), (1, 0), (7, 39)] {
+        #expect(frame.intensity(row: row, column: column) == 0)
+      }
+    }
   }
 
   // MARK: Level
@@ -273,13 +340,19 @@ import Testing
     #expect(frame.dots.count == Self.wide.count)
     let centre = Self.wide.rows / 2
     let middle = Self.wide.columns / 2
-    // Calm, dim grey line at the centre…
+    // A calm, dim ember line at the centre…
     #expect(frame.intensity(row: centre, column: middle) > 0.2)
-    // …and near-black charcoal either side of it.
+    // …and faint warm baseline dots either side of it.
     #expect(frame.intensity(row: 0, column: middle) < 0.15)
     #expect(frame.intensity(row: Self.wide.rows - 1, column: middle) < 0.15)
-    #expect(frame.intensity(row: 0, column: 0) >= 0.1)
+    #expect(frame.intensity(row: 0, column: middle) >= 0.1)
     #expect(frame.peak < 0.5)
+    // Silence stays a still centre line: nothing strays a row off it.
+    let strays = (0..<Self.wide.count).contains { index in
+      abs(Self.wide.row(of: index) - centre) > 1 && frame[index].intensity > 0.2
+    }
+    #expect(!strays)
+    #expect(frame.dots.allSatisfy { $0.intensity == 0 || $0.tint == .ember })
     #expect(frame.intensities.allSatisfy { $0 >= 0 && $0 <= 1 })
   }
 
@@ -308,16 +381,55 @@ import Testing
     #expect(later != frame)
   }
 
+  @Test func oscilloscopeSweepsBoldlyAtConversationalLevel() {
+    // A raw 0.3, normal speech, through the curve and settled by the smoother.
+    var smoother = HUDLevelSmoother()
+    for _ in 0..<30 { smoother.update(HUDLevelCurve.responsive(0.3), dt: 1.0 / 30) }
+    let level = smoother.value
+    let centre = Double(Self.wide.rows - 1) / 2
+    func reach(_ frame: HUDDotFrame) -> Double {
+      Self.wide.indices.reduce(0) { best, index in
+        frame[index].intensity > 0.4 ? max(best, abs(Double(Self.wide.row(of: index)) - centre)) : best
+      }
+    }
+    for time in stride(from: 0.0, through: 2, by: 0.4) {
+      let frame = HUDOscilloscopeTheme().frame(grid: Self.wide, level: level, time: time)
+      // Some strand reaches ≥ 75 % of the half-thickness somewhere along it.
+      #expect(reach(frame) >= 0.75 * centre, "time \(time)")
+      let quiet = HUDOscilloscopeTheme().frame(grid: Self.wide, level: 0, time: time)
+      #expect(reach(quiet) < 1)
+    }
+  }
+
+  @Test func oscilloscopeTapersOnlyNearItsEnds() {
+    let centre = Double(Self.wide.rows - 1) / 2
+    func spread(_ column: Int, _ frame: HUDDotFrame) -> Double {
+      (0..<Self.wide.rows).reduce(0) { best, row in
+        frame.intensity(row: row, column: column) > 0.4 ? max(best, abs(Double(row) - centre)) : best
+      }
+    }
+    // Over time the middle third sweeps the full field; the end columns stay
+    // on the centre line.
+    var middle = 0.0, ends = 0.0
+    for time in stride(from: 0.0, through: 4, by: 0.1) {
+      let frame = HUDOscilloscopeTheme().frame(grid: Self.wide, level: 1, time: time)
+      for column in 14..<26 { middle = max(middle, spread(column, frame)) }
+      for column in [1, 2, 37, 38] { ends = max(ends, spread(column, frame)) }
+    }
+    #expect(middle >= 3)
+    #expect(ends <= 1)
+  }
+
   @Test func oscilloscopeFlowsDownTheUprightPill() {
-    #expect(Self.tall.rows == 44)
+    #expect(Self.tall.rows == 40)
     let frame = HUDOscilloscopeTheme().frame(grid: Self.tall, level: 0.9, time: 0.4)
     #expect(frame.dots.count == Self.tall.count)
     #expect(frame.peak > 0.6)
     #expect(frame.intensities.allSatisfy { $0 >= 0 && $0 <= 1 })
     // The quiet line still runs down the pill's centre column.
     let quiet = HUDOscilloscopeTheme().frame(grid: Self.tall, level: 0, time: 0)
-    #expect(quiet.intensity(row: 22, column: Self.tall.columns / 2) > 0.2)
-    #expect(quiet.intensity(row: 22, column: 0) < 0.15)
+    #expect(quiet.intensity(row: 20, column: Self.tall.columns / 2) > 0.2)
+    #expect(quiet.intensity(row: 20, column: 0) < 0.15)
   }
 
   @Test func reduceMotionHoldsOneStillOscilloscopeFrame() {

@@ -1,3 +1,4 @@
+import AppKit
 import KhulumaCore
 import SwiftUI
 
@@ -13,25 +14,22 @@ import SwiftUI
 struct RecordingHUDDotMatrixView: View {
   let style: HUDStyle
   let position: HUDPosition
+  let layout: HUDDotLayout
   let level: RecordingHUD.Model.LiveLevel
   let scene: DotMatrixSceneBox
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  /// Dot pitch in points: 9 rows make an 18 pt dot field inside the 30 pt
-  /// capsule, and 44 columns a little over 100 pt of pill.
-  static let pitch: CGFloat = 2
-
   var body: some View {
-    let grid = HUDDotMatrix.grid(for: style, position: position)
+    let pitch = CGFloat(layout.pitch)
     TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
       Canvas { canvas, size in
         let frame = scene.frame(at: context.date, style: style, position: position,
                                 level: level.value, reduceMotion: reduceMotion)
-        DotMatrixPainter.draw(frame, in: &canvas, size: size, pitch: Self.pitch)
+        DotMatrixPainter.draw(frame, in: &canvas, size: size, pitch: pitch)
       }
     }
-    .frame(width: CGFloat(grid.columns) * Self.pitch, height: CGFloat(grid.rows) * Self.pitch)
+    .frame(width: CGFloat(layout.fieldWidth), height: CGFloat(layout.fieldHeight))
     // The capsule already announces "Recording"; the dots are decoration.
     .accessibilityHidden(true)
   }
@@ -62,11 +60,24 @@ final class DotMatrixSceneBox {
   }
 }
 
-/// Turns a dot frame into dots: white silver for the oscilloscope and the cat,
-/// a soft ember for the yarn, all over the pill's matte black.
+/// Turns a dot frame into dots: white silver for the cat, a soft ember for the
+/// yarn, the ember ramp for the oscilloscope, all over the pill's matte black.
 enum DotMatrixPainter {
+  /// The dark-surface ember ramp, dim to hot: red and flame embers, orange
+  /// strands, amber-gold crests and crossings.
+  private static let emberRamp: [(stop: Double, rgb: (Double, Double, Double))] = [
+    (0, rgb(Palette.dark.red)), (0.35, rgb(Palette.dark.flame)),
+    (0.65, rgb(Palette.dark.orange)), (1, rgb(Palette.dark.amber)),
+  ]
+
+  private static func rgb(_ color: NSColor) -> (Double, Double, Double) {
+    let srgb = color.usingColorSpace(.sRGB) ?? color
+    return (Double(srgb.redComponent), Double(srgb.greenComponent), Double(srgb.blueComponent))
+  }
+
   /// Neutral dots at their intensity read as crisp white crests fading through
-  /// silver to the cell's dim charcoal.
+  /// silver to the cell's dim charcoal; ember dots climb the ramp as they
+  /// brighten, so a dim baseline glows faint red and a crest burns amber.
   static func color(for dot: HUDDot) -> Color {
     switch dot.tint {
     case .neutral:
@@ -75,6 +86,15 @@ enum DotMatrixPainter {
       return Color(red: 1, green: 0.74, blue: 0.46).opacity(Double(dot.intensity))
     case .accent:
       return Color(red: 0.96, green: 0.42, blue: 0.22).opacity(Double(dot.intensity))
+    case .ember:
+      let t = min(max(Double(dot.intensity), 0), 1)
+      let upper = emberRamp.firstIndex { $0.stop >= t } ?? emberRamp.count - 1
+      let lower = emberRamp[max(upper - 1, 0)], high = emberRamp[upper]
+      let f = high.stop > lower.stop ? (t - lower.stop) / (high.stop - lower.stop) : 1
+      return Color(red: lower.rgb.0 + (high.rgb.0 - lower.rgb.0) * f,
+                   green: lower.rgb.1 + (high.rgb.1 - lower.rgb.1) * f,
+                   blue: lower.rgb.2 + (high.rgb.2 - lower.rgb.2) * f)
+        .opacity(min(1, t * 1.2))
     }
   }
 

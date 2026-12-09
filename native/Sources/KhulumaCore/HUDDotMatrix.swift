@@ -5,9 +5,9 @@ import Foundation
 // AppKit, no SwiftUI), so every frame is deterministic and unit-testable.
 //
 // A theme works in dot space: `x` counts columns left to right, `y` counts
-// rows top to bottom. A bottom or top pill is wide (9 rows × 44 columns); an
-// upright left or right pill is tall (44 rows × 9 columns), so the strands
-// flow down it and the cat still stands upright instead of lying on its side.
+// rows top to bottom. A bottom or top pill is wide (9 rows across); an upright
+// left or right pill is tall (9 columns across), so the strands flow down it
+// and the cat still stands upright instead of lying on its side.
 
 /// A point in the pill's dot space: continuous, so a character can move by a
 /// fraction of a dot and be splatted smoothly across its neighbours.
@@ -74,10 +74,11 @@ public struct HUDDotGrid: Hashable, Sendable {
   }
 }
 
-/// What a lit dot means: crisp white/silver for the oscilloscope and the cat,
-/// a soft ember for the yarn so it pops against the matte-black pill.
+/// What a lit dot means: crisp white/silver for the cat, a soft ember for the
+/// yarn so it pops against the matte-black pill, and Khuluma's ember ramp for
+/// the oscilloscope, its intensity running from red embers to amber-gold crests.
 public enum HUDDotTint: String, CaseIterable, Hashable, Sendable {
-  case neutral, warm, accent
+  case neutral, warm, accent, ember
 }
 
 /// One dot in a frame. The intensity is always in 0...1.
@@ -192,27 +193,101 @@ public struct HUDLevelSmoother: Equatable, Sendable {
   public mutating func reset() { value = 0 }
 }
 
+/// Where a dot-matrix style's grid sits in its capsule: the grid, the dot pitch
+/// and the padding around the dot field, in points. The timer, when shown, sits
+/// `timerSpacing` beyond the field's trailing end (beside a wide field, beneath
+/// a tall one) and the far padding then clears it from the capsule's curve.
+public struct HUDDotLayout: Equatable, Sendable {
+  public let grid: HUDDotGrid
+  public let pitch: Double
+  public let top: Double
+  public let leading: Double
+  public let bottom: Double
+  public let trailing: Double
+  public let timerSpacing: Double
+  /// The widest the timer may draw, shrinking a long one (10:00, 100:00) to
+  /// fit, so it never widens the capsule; nil lets the timer size the pill.
+  public let timerMaxWidth: Double?
+
+  public var fieldWidth: Double { Double(grid.columns) * pitch }
+  public var fieldHeight: Double { Double(grid.rows) * pitch }
+  /// The capsule's size from the field and padding alone; a timer adds its
+  /// own length and `timerSpacing` along the pill.
+  public var capsuleWidth: Double { leading + fieldWidth + trailing }
+  public var capsuleHeight: Double { top + fieldHeight + bottom }
+}
+
 /// The dot-matrix styles' grids and shared maths. Adding a character means one
 /// new theme struct in this file and one case in `HUDDotMatrixScene`; the
 /// SwiftUI canvas never changes.
 public enum HUDDotMatrix {
-  /// A wide pill: 9 rows × 44 columns, a sleek Hex homage.
+  /// The cat's wide pill: 9 rows × 44 columns, a sleek Hex homage.
   public static let wideGrid = HUDDotGrid(rows: 9, columns: 44)
-  /// An upright pill whose strands run down its length.
-  public static let tallOscilloscopeGrid = HUDDotGrid(rows: 44, columns: 9)
   /// An upright cat grid: tall enough for the yarn to bounce above the cat
   /// without stretching the sprite, and 11 dots wide for the 9-dot cat.
   public static let tallYarnCatGrid = HUDDotGrid(rows: 28, columns: 11)
+  /// The oscilloscope's wide pill: 9 rows at a 3 pt pitch fill 27 pt of the
+  /// 30 pt capsule, 40 columns make 120 pt of strands.
+  public static let wideOscilloscopeGrid = HUDDotGrid(rows: 9, columns: 40)
+  /// The same field upright, its strands running down the pill.
+  public static let tallOscilloscopeGrid = HUDDotGrid(rows: 40, columns: 9)
+
+  /// The oscilloscope's pitch, and the padding that nests the field's rounded
+  /// ends concentrically in the 30 pt capsule's caps: (30 − 27) / 2.
+  static let oscilloscopePitch: Double = 3
+  static let oscilloscopeInset: Double = 1.5
 
   public static func grid(for style: HUDStyle, position: HUDPosition) -> HUDDotGrid {
     switch style {
-    case .bars:
-      // The bars keep their own layout; give them the neutral wide grid.
-      return position.isVertical ? tallOscilloscopeGrid : wideGrid
-    case .oscilloscope:
-      return position.isVertical ? tallOscilloscopeGrid : wideGrid
+    case .bars, .oscilloscope:
+      // The bars keep their own layout; give them the oscilloscope's grid.
+      return position.isVertical ? tallOscilloscopeGrid : wideOscilloscopeGrid
     case .yarnCat:
       return position.isVertical ? tallYarnCatGrid : wideGrid
+    }
+  }
+
+  /// The grid, pitch and padding the HUD draws a style with on an edge.
+  public static func layout(for style: HUDStyle, position: HUDPosition,
+                            showTimer: Bool) -> HUDDotLayout {
+    let grid = grid(for: style, position: position)
+    switch (style, position.isVertical) {
+    case (.yarnCat, false), (.bars, false):
+      // 18 pt of dots centred in the 30 pt capsule, 12 pt clear of its caps.
+      return HUDDotLayout(grid: grid, pitch: 2, top: 6, leading: 12, bottom: 6, trailing: 12,
+                          timerSpacing: 8, timerMaxWidth: nil)
+    case (.yarnCat, true), (.bars, true):
+      return HUDDotLayout(grid: grid, pitch: 2, top: 12, leading: 8, bottom: 12, trailing: 8,
+                          timerSpacing: 6, timerMaxWidth: nil)
+    case (.oscilloscope, false):
+      // Edge to edge; a timer takes the trailing cap, clear of its curve.
+      let inset = oscilloscopeInset
+      return HUDDotLayout(grid: grid, pitch: oscilloscopePitch, top: inset, leading: inset,
+                          bottom: inset, trailing: showTimer ? 12 : inset,
+                          timerSpacing: 8, timerMaxWidth: nil)
+    case (.oscilloscope, true):
+      // The timer beneath shrinks to the field's width, so the capsule stays
+      // 30 pt wide and its caps concentric with the field's ends.
+      let inset = oscilloscopeInset
+      return HUDDotLayout(grid: grid, pitch: oscilloscopePitch, top: inset, leading: inset,
+                          bottom: showTimer ? 12 : inset, trailing: inset,
+                          timerSpacing: 6,
+                          timerMaxWidth: Double(grid.columns) * oscilloscopePitch)
+    }
+  }
+
+  /// How much of each dot lies inside the stadium inscribed in the grid: 1 in
+  /// the body, fading to 0 just past the rounded ends, so the field's corners
+  /// stay dark and its ends share the capsule's caps. Row-major, like a frame.
+  public static func capsuleMask(_ grid: HUDDotGrid) -> [Float] {
+    let length = Double(grid.length)
+    let radius = Double(grid.thickness) / 2
+    return grid.indices.map { index in
+      let along = Double(grid.isWide ? grid.column(of: index) : grid.row(of: index)) + 0.5
+      let across = Double(grid.isWide ? grid.row(of: index) : grid.column(of: index)) + 0.5
+      let dx = max(0, radius - along, along - (length - radius))
+      let distance = (dx * dx + (across - radius) * (across - radius)).squareRoot()
+      return Float(min(max((radius + 0.2 - distance) / 0.6, 0), 1))
     }
   }
 
@@ -224,67 +299,81 @@ public enum HUDDotMatrix {
 
 // MARK: - Oscilloscope
 
-/// Three phase-shifted braided strands, tapered to the centre line at both ends
-/// of the pill, brightened by the voice.
+/// Three phase-shifted braided strands in Khuluma's ember, swept boldly across
+/// the pill by the voice and tapered to the centre line only near its ends.
 public struct HUDOscilloscopeTheme: Sendable {
   public init() {}
 
   /// Spatial frequency, phase speed and phase offset per strand, so the three
   /// drift in and out of one another like a braid instead of marching in step.
+  /// Low frequencies keep each sweep long and legible across the pill.
   static let strands: [(frequency: Double, speed: Double, phase: Double)] = [
-    (1.15, 0.34, 0.0),
-    (1.65, -0.27, 0.33),
-    (2.25, 0.42, 0.71),
+    (0.95, 0.46, 0.0),
+    (1.35, -0.38, 0.33),
+    (1.8, 0.55, 0.71),
   ]
 
-  /// Unlit dots stay a subtle charcoal, never black-on-black.
+  /// Unlit dots stay a subtle warm ember, never black-on-black.
   static let baseline: Float = 0.11
-  /// A quiet centre line still glows faintly, so the pill never looks off.
-  static let quietGain: Float = 0.22
+  /// A quiet centre line still glows, so the pill never looks off.
+  static let quietGain: Float = 0.3
   /// How far a dot reaches for a strand, in dots.
   static let falloff: Double = 1.25
+  /// Lifts the responsive level so normal speech (≈0.5) nearly fills the
+  /// field and a raised voice reaches its edge.
+  static let reach: Double = 1.8
+  /// The share of the pill at each end over which the braid tapers in; the
+  /// middle stays flat at full sweep.
+  static let taperLength: Double = 0.2
 
   public func frame(grid: HUDDotGrid, level: Float, time: Double) -> HUDDotFrame {
     var frame = HUDDotFrame(grid: grid)
-    frame.fill(Self.baseline)
-
-    let amplitude = Double(min(max(level, 0), 1))
-    let gain = Self.quietGain + (1 - Self.quietGain) * Float(amplitude)
+    let mask = HUDDotMatrix.capsuleMask(grid)
     let length = grid.length
     let thickness = grid.thickness
     guard length > 1, thickness > 1 else { return frame }
 
+    let amplitude = Double(min(max(level, 0), 1))
+    let gain = Self.quietGain + (1 - Self.quietGain) * Float(amplitude)
     let centre = Double(thickness - 1) / 2
-    // The strands stay a dot clear of the pill's edge at full voice.
-    let span = max(0.5, Double(thickness - 1) / 2 - 0.8)
+    // At full sweep a crest grazes the outermost row.
+    let span = max(0.5, centre - 0.35)
     // A whisper of idle life: full silence is almost flat, never dead.
-    let travel = max(amplitude, 0.03)
+    let travel = min(1, max(amplitude, 0.02) * Self.reach)
 
-    for row in 0..<grid.rows {
-      for column in 0..<grid.columns {
-        let along = grid.isWide ? column : row
-        let across = grid.isWide ? row : column
-        let u = Double(along) / Double(length - 1)
-        // The braid tapers to the centre line at both ends of the pill.
-        let envelope = pow(sin(.pi * u), 1.4)
-        // And its glow fades toward the ends without vanishing.
-        let taper = Float(0.2 + 0.8 * pow(sin(.pi * u), 0.6))
+    for index in grid.indices {
+      let row = grid.row(of: index)
+      let column = grid.column(of: index)
+      let along = grid.isWide ? column : row
+      let across = grid.isWide ? row : column
+      let u = (Double(along) + 0.5) / Double(length)
+      // Flat through the middle, easing to the centre line in the end caps.
+      let envelope = Self.smoothstep(u / Self.taperLength)
+        * Self.smoothstep((1 - u) / Self.taperLength)
+      // And its glow dims toward the ends without vanishing.
+      let taper = Float(0.35 + 0.65 * envelope.squareRoot())
 
-        var lit: Float = 0
-        for strand in Self.strands {
-          let wave = sin(2 * .pi * (strand.frequency * u + strand.speed * time + strand.phase)) * 0.62
-            + sin(2 * .pi * (strand.frequency * 2.4 * u - strand.speed * 1.6 * time
-              + strand.phase * 1.7)) * 0.38
-          let y = centre + span * travel * envelope * wave
-          let distance = abs(y - Double(across))
-          let brightness = max(0, 1 - distance / Self.falloff)
-          // Screen-blend the strands so a crest or a crossing stays crisp.
-          lit = 1 - (1 - lit) * (1 - Float(brightness * brightness))
-        }
-        frame.add(gain * taper * lit * (1 - Self.baseline), row: row, column: column)
+      var lit: Float = 0
+      for strand in Self.strands {
+        // One dominant sweep with a light ripple, so strands never cancel flat.
+        let wave = sin(2 * .pi * (strand.frequency * u + strand.speed * time + strand.phase)) * 0.82
+          + sin(2 * .pi * (strand.frequency * 2.1 * u - strand.speed * 1.5 * time
+            + strand.phase * 1.7)) * 0.18
+        let y = centre + span * travel * envelope * wave
+        let distance = abs(y - Double(across))
+        let brightness = max(0, 1 - distance / Self.falloff)
+        // Screen-blend the strands so a crest or a crossing stays crisp.
+        lit = 1 - (1 - lit) * (1 - Float(brightness * brightness))
       }
+      let intensity = Self.baseline + gain * taper * lit * (1 - Self.baseline)
+      frame.add(intensity * mask[index], tint: .ember, row: row, column: column)
     }
     return frame
+  }
+
+  private static func smoothstep(_ x: Double) -> Double {
+    let t = min(max(x, 0), 1)
+    return t * t * (3 - 2 * t)
   }
 }
 
