@@ -225,24 +225,28 @@ public struct AppSettings: Codable, Equatable, Sendable {
   }
 
   /// The on-screen recording indicator: which edge it sits on, whether it
-  /// shows the elapsed time, and how it draws the voice. Every key defaults,
-  /// and an unreadable value falls back to the default rather than failing the
-  /// whole file, so a settings.json written by a newer build still loads.
+  /// shows the elapsed time, how it draws the voice and which colours it
+  /// burns with. Every key defaults, and an unreadable value falls back to the
+  /// default rather than failing the whole file, so a settings.json written by
+  /// a newer build still loads.
   public struct HUD: Codable, Equatable, Sendable {
     public var position: HUDPosition = .bottom
     public var showTimer = true
     public var style: HUDStyle = .bars
+    public var palette: HUDPalette = .ember
     public init(position: HUDPosition = .bottom, showTimer: Bool = true,
-                style: HUDStyle = .bars) {
+                style: HUDStyle = .bars, palette: HUDPalette = .ember) {
       self.position = position
       self.showTimer = showTimer
       self.style = style
+      self.palette = palette
     }
 
     enum CodingKeys: String, CodingKey {
       case position
       case showTimer = "show_timer"
       case style
+      case palette
     }
 
     public init(from d: Decoder) throws {
@@ -253,6 +257,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
       showTimer = ((try? c.decodeIfPresent(Bool.self, forKey: .showTimer)) ?? nil) ?? true
       let storedStyle = (try? c.decodeIfPresent(String.self, forKey: .style)) ?? nil
       style = storedStyle.flatMap(HUDStyle.init(rawValue:)) ?? .bars
+      let storedPalette = (try? c.decodeIfPresent(String.self, forKey: .palette)) ?? nil
+      palette = storedPalette.flatMap(HUDPalette.init(rawValue:)) ?? .ember
     }
   }
 

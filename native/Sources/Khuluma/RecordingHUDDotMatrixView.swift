@@ -1,4 +1,3 @@
-import AppKit
 import KhulumaCore
 import SwiftUI
 
@@ -15,6 +14,7 @@ struct RecordingHUDDotMatrixView: View {
   let style: HUDStyle
   let position: HUDPosition
   let layout: HUDDotLayout
+  let palette: HUDPalette
   let level: RecordingHUD.Model.LiveLevel
   let scene: DotMatrixSceneBox
 
@@ -26,7 +26,7 @@ struct RecordingHUDDotMatrixView: View {
       Canvas { canvas, size in
         let frame = scene.frame(at: context.date, style: style, position: position,
                                 level: level.value, reduceMotion: reduceMotion)
-        DotMatrixPainter.draw(frame, in: &canvas, size: size, pitch: pitch)
+        DotMatrixPainter.draw(frame, palette: palette, in: &canvas, size: size, pitch: pitch)
       }
     }
     .frame(width: CGFloat(layout.fieldWidth), height: CGFloat(layout.fieldHeight))
@@ -60,70 +60,13 @@ final class DotMatrixSceneBox {
   }
 }
 
-/// Turns a dot frame into dots: white silver for the cat, a soft ember for the
-/// yarn, the ember fire ramp for the oscilloscope, all over the pill's matte black.
+/// Turns a dot frame into dots: the palettes' colours come from
+/// `HUDPaletteRamp` in KhulumaCore, so Ember and Monochrome are pure values
+/// (and comparable in tests) and this painter only draws them over the pill's
+/// matte black.
 enum DotMatrixPainter {
-  /// The dark-surface fire ramp, cool to hot: deep ember charcoal, red and
-  /// flame embers, vivid orange strands, golden amber, and an incandescent
-  /// cream-gold on fresh crests, crossings and syllable bursts.
-  private static let emberRamp: [(stop: Double, rgb: (Double, Double, Double))] = [
-    (0, (0.36, 0.11, 0.06)), (0.18, rgb(Palette.dark.red)), (0.38, rgb(Palette.dark.flame)),
-    (0.58, rgb(Palette.dark.orange)), (0.78, rgb(Palette.dark.amber)), (1, (1, 0.94, 0.76)),
-  ]
-  /// Above this temperature a dot blooms a soft halo into its neighbours.
-  private static let glowThreshold = 0.5
-
-  private static func rgb(_ color: NSColor) -> (Double, Double, Double) {
-    let srgb = color.usingColorSpace(.sRGB) ?? color
-    return (Double(srgb.redComponent), Double(srgb.greenComponent), Double(srgb.blueComponent))
-  }
-
-  /// An ember dot's colour, opacity and temperature. Intensity sets how bright
-  /// it is, heat how far up the ramp it burns: a fresh loud crest (both 1) is
-  /// cream-gold, the resting line a rich flame, an afterglow trail deep red.
-  static func ember(_ dot: HUDDot) -> (rgb: (Double, Double, Double), opacity: Double,
-                                      temperature: Double) {
-    let intensity = min(max(Double(dot.intensity), 0), 1)
-    let heat = Double(dot.heat)
-    let t = min(1, intensity * (0.62 + 0.38 * heat) + 0.12 * heat * heat * intensity)
-    let upper = emberRamp.firstIndex { $0.stop >= t } ?? emberRamp.count - 1
-    let lower = emberRamp[max(upper - 1, 0)], high = emberRamp[upper]
-    let f = high.stop > lower.stop ? (t - lower.stop) / (high.stop - lower.stop) : 1
-    let rgb = (lower.rgb.0 + (high.rgb.0 - lower.rgb.0) * f,
-               lower.rgb.1 + (high.rgb.1 - lower.rgb.1) * f,
-               lower.rgb.2 + (high.rgb.2 - lower.rgb.2) * f)
-    return (rgb, min(1, intensity * 1.7), t)
-  }
-
-  /// Neutral dots at their intensity read as crisp white crests fading through
-  /// silver to the cell's dim charcoal; ember dots climb the fire ramp.
-  static func color(for dot: HUDDot) -> Color {
-    switch dot.tint {
-    case .neutral:
-      return Color(white: 1).opacity(Double(dot.intensity))
-    case .warm:
-      return Color(red: 1, green: 0.74, blue: 0.46).opacity(Double(dot.intensity))
-    case .accent:
-      return Color(red: 0.96, green: 0.42, blue: 0.22).opacity(Double(dot.intensity))
-    case .ember:
-      let ember = ember(dot)
-      return Color(red: ember.rgb.0, green: ember.rgb.1, blue: ember.rgb.2).opacity(ember.opacity)
-    }
-  }
-
-  /// A dot's colour and, for a hot ember dot, its bloom: its colour, faint,
-  /// spread past the dot. One ramp lookup per dot.
-  static func paint(_ dot: HUDDot) -> (color: Color, glow: Color?) {
-    guard dot.tint == .ember else { return (color(for: dot), nil) }
-    let ember = ember(dot)
-    let color = Color(red: ember.rgb.0, green: ember.rgb.1, blue: ember.rgb.2)
-    guard ember.temperature > glowThreshold else { return (color.opacity(ember.opacity), nil) }
-    let strength = (ember.temperature - glowThreshold) / (1 - glowThreshold)
-    return (color.opacity(ember.opacity), color.opacity(0.42 * strength))
-  }
-
-  static func draw(_ frame: HUDDotFrame, in context: inout GraphicsContext,
-                   size: CGSize, pitch: CGFloat) {
+  static func draw(_ frame: HUDDotFrame, palette: HUDPalette,
+                   in context: inout GraphicsContext, size: CGSize, pitch: CGFloat) {
     let grid = frame.grid
     // Keep the grid's aspect ratio inside whatever room the capsule gives it.
     let pitch = min(pitch, min(size.width / CGFloat(grid.columns),
@@ -145,14 +88,23 @@ enum DotMatrixPainter {
     for index in frame.dots.indices {
       let dot = frame.dots[index]
       guard dot.intensity > 0.02 else { continue }
-      let paint = paint(dot)
+      let paint = HUDPaletteRamp.paint(dot, in: palette)
       dots.append((index, paint.color))
-      if let glow = paint.glow { glows.append((index, glow)) }
+      if let glow = paint.glow { glows.append((index, glow.color)) }
     }
     // Blooms first, beneath every dot, so the fire glows without smearing.
     for glow in glows { context.fill(disc(glow.index, glowRadius), with: .color(glow.color)) }
     for dot in dots { context.fill(disc(dot.index, radius), with: .color(dot.color)) }
   }
+}
+
+/// The palette ramp's sRGB values as the colours the canvas fills with.
+private extension HUDDotPaint {
+  var color: Color { Color(.sRGB, red: red, green: green, blue: blue).opacity(opacity) }
+}
+
+private extension HUDDotGlow {
+  var color: Color { Color(.sRGB, red: red, green: green, blue: blue).opacity(opacity) }
 }
 
 /// The matte-black pill the dot-matrix styles sit in, with a hairline edge and

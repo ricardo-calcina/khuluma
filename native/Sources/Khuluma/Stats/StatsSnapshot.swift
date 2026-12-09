@@ -205,8 +205,9 @@ enum StatsSnapshot {
       // The recording indicator (Settings › Dictation › Show on-screen
       // indicator), in its two live states.
       let hudRecording = RecordingHUD.Model()
-      hudRecording.state = .recording(elapsed: "0:07",
-                                      levels: [0.15, 0.4, 0.75, 0.5, 0.9, 0.6, 0.3, 0.55, 0.2])
+      hudRecording.state = .recording(elapsed: "0:07")
+      // The bars animate themselves, so a snapshot seeds the pose it draws.
+      hudRecording.barsScene.seed([0.15, 0.4, 0.75, 0.5, 0.9, 0.6, 0.3, 0.55, 0.2])
       save("hud-recording", view: AnyView(RecordingHUDView(model: hudRecording).padding(20)), width: 200)
       let hudProcessing = RecordingHUD.Model()
       hudProcessing.state = .processing
@@ -359,7 +360,7 @@ private struct UISettingsFixture {
       "usage": ["summary_path": "/private/tmp/khuluma-preview/usage.json"],
       // Not part of AppConfig: kept so the preview can edit the indicator's
       // settings in memory (see `hud`).
-      "hud": ["position": "bottom", "show_timer": true, "style": "bars"],
+      "hud": ["position": "bottom", "show_timer": true, "style": "bars", "palette": "ember"],
     ]
   }
 
@@ -368,8 +369,9 @@ private struct UISettingsFixture {
     let object = values["hud"] as? [String: Any] ?? [:]
     let position = (object["position"] as? String).flatMap(HUDPosition.init(rawValue:)) ?? .bottom
     let style = (object["style"] as? String).flatMap(HUDStyle.init(rawValue:)) ?? .bars
+    let palette = (object["palette"] as? String).flatMap(HUDPalette.init(rawValue:)) ?? .ember
     return AppSettings.HUD(position: position, showTimer: object["show_timer"] as? Bool ?? true,
-                           style: style)
+                           style: style, palette: palette)
   }
 
   func config() throws -> AppConfig {
@@ -409,6 +411,9 @@ private struct UISettingsFixture {
     case "hud.style":
       guard HUDStyle(rawValue: value) != nil else { return }
       set("hud", key: "style", value: value)
+    case "hud.palette":
+      guard HUDPalette(rawValue: value) != nil else { return }
+      set("hud", key: "palette", value: value)
     case "debug.keep_logs": set("transcription", key: "keep_logs", value: value == "true")
     case "clean.enabled": set("cleanup", key: "clean", value: value == "true" ? "1" : "0")
     case "clean.repeats_level": set("cleanup", key: "repeats_level", value: value)

@@ -15,8 +15,10 @@ final class RecordingHUD {
   final class Model: ObservableObject {
     enum State: Equatable {
       case hidden
-      /// Empty levels = Reduce Motion: the view shows a still dot.
-      case recording(elapsed: String, levels: [Float])
+      /// The capsule is live. The style draws itself from `liveLevel` through
+      /// `barsScene` (Bars) or `dotMatrixScene` (the dot-matrix styles), so both animate at
+      /// 30 fps without the state changing frame by frame.
+      case recording(elapsed: String)
       case processing
       case error(String)
     }
@@ -25,10 +27,14 @@ final class RecordingHUD {
     @Published var position: HUDPosition = .bottom
     /// The elapsed time on the capsule; off leaves just the waveform.
     @Published var showTimer = true
-    /// How the capsule draws the live voice: ember bars, or one of the
+    /// How the capsule draws the live voice: the bars, or one of the
     /// dot-matrix themes (Settings › Recording › Indicator style).
     @Published var style: HUDStyle = .bars
-    /// The freshest level, read by the dot-matrix canvas. Deliberately not
+    /// Which ramp every style burns with, the bars included (Settings ›
+    /// Recording › Indicator colour). Only the colours change; the simulation
+    /// does not.
+    @Published var palette: HUDPalette = .ember
+    /// The freshest level, read by the bars and dot-matrix canvases. Deliberately not
     /// `@Published`: 30 Hz metering must not invalidate the view tree that the
     /// canvas animates itself at 30 fps.
     let liveLevel = LiveLevel()
@@ -36,6 +42,8 @@ final class RecordingHUD {
     /// reason: the canvas animates itself, so this is never view state (the
     /// Command Line Tools build has no `@State` macro plugin either).
     let dotMatrixScene = DotMatrixSceneBox()
+    /// The bars' simulation, held beside them for the same reason.
+    let barsScene = BarsSceneBox()
     init(state: State = .hidden) { self.state = state }
 
     /// A plain box the canvas reads instead of an observable property.
@@ -58,16 +66,15 @@ final class RecordingHUD {
   private var hideGeneration: UInt64 = 0
   /// The indicator polls this while recording (the recorder's level).
   var level: () -> Float = { 0 }
-  private var levels = LevelHistory(count: 9)
   /// The live ticker polls levels; under Reduce Motion it ticks elapsed only.
   private var metering = false
 
   /// Driven from `refreshStatus()`. `startedAt` is monotonic ms.
   func update(phase: ActivityStatus.Phase, recordingStartedAt: Double?, enabled: Bool,
               position: HUDPosition = .bottom, showTimer: Bool = true,
-              style: HUDStyle = .bars) {
+              style: HUDStyle = .bars, palette: HUDPalette = .ember) {
     startedAt = recordingStartedAt
-    configure(position: position, showTimer: showTimer, style: style)
+    configure(position: position, showTimer: showTimer, style: style, palette: palette)
     guard enabled else { hide(); return }
     switch phase {
     case .recording:
@@ -82,11 +89,13 @@ final class RecordingHUD {
         // time or a half-played yarn cat; reset before `show` lays the panel
         // out, so its first frame is not the last take's.
         model.dotMatrixScene.reset()
+        model.barsScene.reset()
       }
       tick()
-      // 15 Hz while metering (30 Hz for the dot-matrix styles; common modes, so an open menu can't stall it);
-      // 0.5 s for the elapsed time alone; none at all when neither the bars
-      // nor the timer can change (Reduce Motion with the timer off).
+      // 30 Hz while metering, for every live style (common modes, so an open
+      // menu can't stall it); 0.5 s for the elapsed time alone; none at all
+      // when neither the bars nor the timer can change (Reduce Motion with the
+      // timer off).
       if ticker == nil || ticker?.timeInterval != recordingInterval {
         startTicker(interval: recordingInterval)
       }
@@ -116,39 +125,42 @@ final class RecordingHUD {
   /// resizes and re-anchors it at once; a hidden one, or one already faded
   /// out, is left for `update` to place, so a dismissed error can't come back
   /// on a settings reload.
-  func configure(position: HUDPosition, showTimer: Bool, style: HUDStyle = .bars) {
-    guard model.position != position || model.showTimer != showTimer || model.style != style else {
+  func configure(position: HUDPosition, showTimer: Bool, style: HUDStyle = .bars,
+                 palette: HUDPalette = .ember) {
+    guard model.position != position || model.showTimer != showTimer || model.style != style
+            || model.palette != palette else {
       return
     }
-    let wasDotMatrix = model.style.isDotMatrix
     let changedFrame = model.style != style || model.position != position
+    let changedShape = changedFrame || model.showTimer != showTimer
     model.position = position
     model.showTimer = showTimer
     model.style = style
+    model.palette = palette
     // A different style or edge draws a different grid: start its simulation
     // afresh rather than carrying the other one's dots across.
-    if changedFrame { model.dotMatrixScene.reset() }
+    if changedFrame {
+      model.dotMatrixScene.reset()
+      model.barsScene.reset()
+    }
     // Reduce Motion with the timer off needs no ticker, and the timer alone
     // needs the slow one.
     if case .recording = model.state,
        ticker == nil || ticker?.timeInterval != recordingInterval {
       startTicker(interval: recordingInterval)
     }
-    // A dot-matrix take only publishes its state on entry or a timer change,
-    // so the bars need a frame at once when the style comes back to them.
-    if wasDotMatrix, !style.isDotMatrix, case .recording = model.state {
-      tick()
-    }
+    // A palette repaints the same dots: the capsule keeps its size and place.
+    guard changedShape else { return }
     guard model.state != .hidden, !hiding, panel?.isVisible == true else { return }
     scheduleReflow()
   }
 
   /// How often the recording capsule must be redrawn, nil when it can't change.
   private var recordingInterval: TimeInterval? {
-    // The dot-matrix canvas draws at 30 fps and replays the voice along the
-    // pill, so it meters at 30 Hz to catch each syllable's onset; the bars
-    // keep their 15 Hz cadence.
-    if metering { return model.style.isDotMatrix ? 1.0 / 30 : 1.0 / 15 }
+    // Both live styles draw at 30 fps and meter at 30 Hz, so each canvas frame
+    // gets a fresh syllable onset; nothing is published, the canvas animates
+    // itself.
+    if metering { return 1.0 / 30 }
     return model.showTimer ? 0.5 : nil
   }
 
@@ -163,22 +175,14 @@ final class RecordingHUD {
     // (9:59 → 10:00, and only while it is shown) changes the width.
     let wider = model.showTimer && shownElapsed.count != elapsed.count
     shownElapsed = elapsed
-    if metering {
-      let current = level()
-      // The dot-matrix canvas reads this itself; the bars read the history
-      // (still pushed here, so switching back to Bars has live bars at once).
-      model.liveLevel.value = current
-      levels.push(current)
-    } else {
-      model.liveLevel.value = 0
-    }
-    // A dot-matrix style animates itself and reads `liveLevel`, so metering
-    // must not publish a new state 30 times a second: only entry, a changed
-    // timer or the bars (which do need every level) republish the model.
-    if !model.style.isDotMatrix || entering || elapsedChanged {
-      // The dot-matrix styles don't read the history, so they don't carry it.
-      model.state = .recording(elapsed: elapsed,
-                               levels: metering && !model.style.isDotMatrix ? levels.levels : [])
+    // The styles read this plain box themselves while their canvas animates;
+    // it is deliberately not `@Published`, so 30 Hz metering never invalidates
+    // the view tree.
+    model.liveLevel.value = metering ? level() : 0
+    // Only entry or a changed timer needs a new state: the voice is the
+    // canvas's own business.
+    if entering || elapsedChanged {
+      model.state = .recording(elapsed: elapsed)
     }
     if wider { scheduleReflow() }
   }
@@ -238,6 +242,7 @@ final class RecordingHUD {
     hideAfter?.invalidate(); hideAfter = nil
     model.state = .hidden
     model.dotMatrixScene.reset()
+    model.barsScene.reset()
     guard let panel, panel.isVisible else {
       hiding = false
       return
@@ -317,8 +322,8 @@ struct RecordingHUDView: View {
       switch model.state {
       case .hidden:
         EmptyView()
-      case .recording(let elapsed, let levels):
-        recording(elapsed: elapsed, levels: levels)
+      case .recording(let elapsed):
+        recording(elapsed: elapsed)
       case .processing:
         processing
       case .error(let message):
@@ -331,35 +336,54 @@ struct RecordingHUDView: View {
   // MARK: Recording
 
   @ViewBuilder
-  private func recording(elapsed: String, levels: [Float]) -> some View {
+  private func recording(elapsed: String) -> some View {
     let label = model.showTimer ? "Recording, \(elapsed)" : "Recording"
     if model.style.isDotMatrix {
       dotMatrix(elapsed: elapsed)
         .accessibilityLabel(label)
-    } else if vertical {
-      // A slim upright pill: the bars stacked top to bottom, the compact
-      // timer beneath them.
+    } else {
+      bars(elapsed: elapsed)
+        .accessibilityLabel(label)
+    }
+  }
+
+  /// The `bars` style: the bars beside (horizontal) or above (upright) the
+  /// timer, sized by `HUDBarLayout` so they fill the capsule without touching
+  /// it. The bars animate themselves, so the timer is the only thing here that
+  /// changes with the state.
+  @ViewBuilder
+  private func bars(elapsed: String) -> some View {
+    if vertical {
       pill {
         VStack(spacing: 6) {
-          RecordingWaveformView(levels: levels, orientation: .vertical)
-          if model.showTimer { elapsedText(elapsed, size: 10) }
+          barField(.vertical)
+          if model.showTimer {
+            elapsedText(elapsed, size: 10)
+              .lineLimit(1)
+              .minimumScaleFactor(0.5)
+              .frame(maxWidth: CGFloat(HUDBarLayout.uprightTimerMaxWidth))
+          }
         }
-        .padding(.horizontal, 8)
         // Room for a long timer (10:00, 100:00) clear of the capsule's curve.
-        .padding(.vertical, 12)
+        .padding(.vertical, CGFloat(HUDBarLayout.axisInset))
       }
-      .accessibilityLabel(label)
     } else {
       pill {
         HStack(spacing: 8) {
-          RecordingWaveformView(levels: levels, orientation: .horizontal)
+          barField(.horizontal)
           if model.showTimer { elapsedText(elapsed, size: 12.5) }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 30)
+        .padding(.horizontal, CGFloat(HUDBarLayout.axisInset))
+        .frame(height: CGFloat(HUDBarLayout.capsuleThickness))
       }
-      .accessibilityLabel(label)
     }
+  }
+
+  /// The live bars canvas. Its own view so the harness's generated shim can
+  /// swap it for a fixed frame without touching the pill composition.
+  private func barField(_ orientation: HUDBarOrientation) -> some View {
+    RecordingWaveformView(orientation: orientation, palette: model.palette,
+                          level: model.liveLevel, scene: model.barsScene)
   }
 
   /// The dot-matrix styles: a matte-black pill with the grid, and the same
@@ -370,7 +394,8 @@ struct RecordingHUDView: View {
     let layout = HUDDotMatrix.layout(for: model.style, position: model.position,
                                      showTimer: model.showTimer)
     let dots = RecordingHUDDotMatrixView(style: model.style, position: model.position,
-                                         layout: layout, level: model.liveLevel,
+                                         layout: layout, palette: model.palette,
+                                         level: model.liveLevel,
                                          scene: model.dotMatrixScene)
     let insets = EdgeInsets(top: layout.top, leading: layout.leading,
                             bottom: layout.bottom, trailing: layout.trailing)
@@ -499,74 +524,130 @@ struct RecordingHUDView: View {
   }
 }
 
-/// The live waveform in the indicator, or a still dot under Reduce Motion.
-///
-/// The `bars` style: ember bars whose fill runs along the bar, base to tip.
-/// `Orientation` owns only the geometry and the fill, and the pills above own
-/// only the space around it. The dot-matrix styles share one canvas instead
-/// (`RecordingHUDDotMatrixView`), so a new character never touches this view.
-struct RecordingWaveformView: View {
-  enum Orientation {
-    case horizontal, vertical
+/// Which way the bars grow: along a wide pill, or across an upright one.
+enum HUDBarOrientation {
+  case horizontal, vertical
+}
+
+/// Holds the running bars between frames, owned by `RecordingHUD.Model`: a
+/// plain class, never view state, because the canvas drives itself.
+final class BarsSceneBox {
+  private var bars = HUDBars()
+  private var lastDate: Date?
+  /// A seeded pose is drawn as it is, frame after frame.
+  private var still = false
+
+  /// Starts a fresh take: a resting, live simulation and no stale frame time,
+  /// so the first frame of the next take is a still one rather than a jump.
+  func reset() {
+    bars = HUDBars()
+    lastDate = nil
+    still = false
   }
 
-  let levels: [Float]
-  let orientation: Orientation
+  /// Holds one pose for the docs' HUD snapshot; `reset()` makes it live again.
+  func seed(_ fills: [Double]) {
+    bars.seed(fills)
+    still = true
+  }
+
+  /// The nine fills for this frame, from the level 30 Hz metering last read.
+  func fills(at date: Date, level: Float) -> [Double] {
+    guard !still else { return bars.fills }
+    // A paused canvas (Reduce Motion, or the pill hidden) leaves a stale date:
+    // `HUDBars` clamps it, and a still frame is drawn either way.
+    let dt = lastDate.map { date.timeIntervalSince($0) } ?? 0
+    lastDate = date
+    return bars.frame(dt: dt, level: level)
+  }
+}
+
+/// The live bars in the indicator, or a still dot under Reduce Motion.
+///
+/// The canvas animates itself at 30 fps, so it reads the live level from
+/// `RecordingHUD.Model.LiveLevel` and its simulation from `BarsSceneBox`
+/// instead of `@Published` properties or view `@State`: metering never
+/// invalidates the view tree, and the Command Line Tools build has no
+/// `SwiftUIMacros` plugin for `@State`.
+struct RecordingWaveformView: View {
+  let orientation: HUDBarOrientation
+  let palette: HUDPalette
+  let level: RecordingHUD.Model.LiveLevel
+  let scene: BarsSceneBox
+
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    if levels.isEmpty {
-      // Reduce Motion: a still dot where the bars would be.
-      Circle().fill(Ember.red).frame(width: 8, height: 8)
-    } else if orientation == .vertical {
-      VStack(alignment: .center, spacing: metrics.gap) {
-        ForEach(levels.indices, id: \.self) { index in bar(levels[index]) }
+    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+      Canvas { canvas, size in
+        if reduceMotion {
+          BarsPainter.drawStill(palette: palette, in: &canvas, size: size)
+        } else {
+          BarsPainter.draw(scene.fills(at: context.date, level: level.value),
+                           palette: palette, orientation: orientation,
+                           in: &canvas, size: size)
+        }
       }
-      .frame(width: metrics.maxLength)
-      .animation(.linear(duration: 1.0 / 15), value: levels)
-    } else {
-      HStack(alignment: .center, spacing: metrics.gap) {
-        ForEach(levels.indices, id: \.self) { index in bar(levels[index]) }
+    }
+    .frame(width: CGFloat(width), height: CGFloat(height))
+    // The capsule already announces "Recording"; the bars are decoration.
+    .accessibilityHidden(true)
+  }
+
+  /// The field the bars are drawn in: the column of bars along the axis, and
+  /// the capsule's own thickness across them.
+  private var width: Double {
+    orientation == .vertical ? HUDBarLayout.capsuleThickness : HUDBarLayout.columnLength
+  }
+
+  private var height: Double {
+    orientation == .vertical ? HUDBarLayout.columnLength : HUDBarLayout.capsuleThickness
+  }
+}
+
+/// Turns the bars' fills into their capsules: the geometry comes from
+/// `HUDBarLayout`, the colours from `HUDPaletteRamp`, so this only draws and
+/// the view only holds the frame.
+enum BarsPainter {
+  /// One capsule per fill, centred across the axis and growing from the base
+  /// to the tip: bottom-to-top in a wide pill, left-to-right in an upright one.
+  static func draw(_ fills: [Double], palette: HUDPalette, orientation: HUDBarOrientation,
+                   in context: inout GraphicsContext, size: CGSize) {
+    for (index, fill) in fills.enumerated() {
+      let length = CGFloat(HUDBarLayout.length(fill: fill))
+      let across = CGFloat(HUDBarLayout.thickness)
+      let origin = CGFloat(HUDBarLayout.origin(index))
+      let rect: CGRect
+      let base: CGPoint
+      let tip: CGPoint
+      switch orientation {
+      case .horizontal:
+        rect = CGRect(x: origin, y: (size.height - length) / 2, width: across, height: length)
+        base = CGPoint(x: rect.midX, y: rect.maxY)
+        tip = CGPoint(x: rect.midX, y: rect.minY)
+      case .vertical:
+        rect = CGRect(x: (size.width - length) / 2, y: origin, width: length, height: across)
+        base = CGPoint(x: rect.minX, y: rect.midY)
+        tip = CGPoint(x: rect.maxX, y: rect.midY)
       }
-      .frame(height: metrics.maxLength)
-      .animation(.linear(duration: 1.0 / 15), value: levels)
+      let paint = HUDPaletteRamp.bar(fill: fill, in: palette)
+      context.fill(Path(roundedRect: rect, cornerRadius: min(rect.width, rect.height) / 2),
+                   with: .linearGradient(Gradient(colors: [paint.base.color, paint.tip.color]),
+                                         startPoint: base, endPoint: tip))
     }
   }
 
-  /// One bar: `thickness` across, growing along the row or column with the
-  /// level.
-  private func bar(_ level: Float) -> some View {
-    let length = metrics.minLength + CGFloat(level) * metrics.travel
-    return Capsule()
-      .fill(fill)
-      .frame(width: orientation == .vertical ? length : metrics.thickness,
-             height: orientation == .vertical ? metrics.thickness : length)
+  /// Reduce Motion: one still dot where the bars would be, in the palette's own
+  /// colour (a flame for Ember, bright white for Monochrome).
+  static func drawStill(palette: HUDPalette, in context: inout GraphicsContext, size: CGSize) {
+    let side: CGFloat = 8
+    let rect = CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2,
+                      width: side, height: side)
+    context.fill(Path(ellipseIn: rect), with: .color(HUDPaletteRamp.barDot(in: palette).color))
   }
+}
 
-  /// Base to tip, using the theme's ramps: bottom to top for the horizontal
-  /// capsule, left to right for the upright one.
-  private var fill: LinearGradient {
-    orientation == .vertical ? Ember.horizontal : Ember.vertical
-  }
-
-  private var metrics: Metrics {
-    orientation == .vertical ? .vertical : .horizontal
-  }
-
-  /// Bar geometry for one orientation.
-  private struct Metrics {
-    /// Across the bar.
-    let thickness: CGFloat
-    /// Between bars.
-    let gap: CGFloat
-    let minLength: CGFloat
-    let maxLength: CGFloat
-    /// How far a full level stretches the bar past `minLength`.
-    var travel: CGFloat { maxLength - minLength }
-
-    /// Nine bars in a 30 pt tall capsule.
-    static let horizontal = Metrics(thickness: 2.5, gap: 2, minLength: 3, maxLength: 14)
-    /// Nine bars across a slim upright capsule: more spaced and further
-    /// reaching than the horizontal style, so the column carries its weight.
-    static let vertical = Metrics(thickness: 2.5, gap: 2.5, minLength: 4, maxLength: 16)
-  }
+/// The palette ramp's sRGB values as the colours the bars fill with.
+extension HUDBarColour {
+  var color: Color { Color(.sRGB, red: red, green: green, blue: blue).opacity(opacity) }
 }

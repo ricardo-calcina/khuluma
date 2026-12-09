@@ -24,6 +24,22 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
   public var isDotMatrix: Bool { self != .bars }
 }
 
+/// Which ramp the on-screen recording indicator's dots burn with (Settings ›
+/// Recording › Indicator colour), stored as `hud.palette` in settings.json.
+///
+/// `ember` is Khuluma's own fire ramp; `monochrome` is a crisp neutral
+/// grayscale for anyone who wants the indicator to stay colourless.
+public enum HUDPalette: String, Codable, CaseIterable, Hashable, Sendable {
+  case ember, monochrome
+
+  public var title: String {
+    switch self {
+    case .ember: return "Ember"
+    case .monochrome: return "Monochrome"
+    }
+  }
+}
+
 /// Where the on-screen recording indicator sits (Settings › Recording ›
 /// Indicator position), stored as `hud.position` in settings.json.
 public enum HUDPosition: String, Codable, CaseIterable, Hashable, Sendable {

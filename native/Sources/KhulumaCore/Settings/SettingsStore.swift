@@ -291,6 +291,11 @@ public struct SettingsStore: Sendable {
         throw InvalidSetting("indicator style must be bars, oscilloscope or yarn_cat")
       }
       return { $0.hud.style = style }
+    case "hud.palette":
+      guard let palette = HUDPalette(rawValue: value) else {
+        throw InvalidSetting("indicator colour must be ember or monochrome")
+      }
+      return { $0.hud.palette = palette }
     case "history.retention_days":
       // 0 = forever. Lowering it below the audio days lowers those too.
       guard let n = Int(value), n >= 0 else { throw InvalidSetting("history retention must be 0 (forever) or more days") }

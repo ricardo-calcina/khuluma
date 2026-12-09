@@ -1,7 +1,7 @@
 import Testing
 @testable import KhulumaCore
 
-/// The microphone level mapping and the indicator's ring of recent levels.
+/// The microphone level mapping the indicator's styles feed from.
 struct InputLevelTests {
   @Test func silenceIsZero() {
     #expect(InputLevel.normalized(rms: 0) == 0)
@@ -22,19 +22,5 @@ struct InputLevelTests {
 
   @Test func loudClampsToOne() {
     #expect(InputLevel.normalized(rms: 1) == 1)
-  }
-
-  @Test func historyStartsAtZeros() {
-    let history = LevelHistory(count: 9)
-    #expect(history.levels == [Float](repeating: 0, count: 9))
-  }
-
-  @Test func pushesSlideNewestInAtTheEnd() {
-    var history = LevelHistory(count: 4)
-    for level in [Float]([0.1, 0.2, 0.3, 0.4]) { history.push(level) }
-    #expect(history.levels == [0.1, 0.2, 0.3, 0.4])
-    history.push(0.5)
-    #expect(history.levels == [0.2, 0.3, 0.4, 0.5])
-    #expect(history.levels.count == 4)
   }
 }

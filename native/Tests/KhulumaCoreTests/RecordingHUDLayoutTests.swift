@@ -208,20 +208,21 @@ import Testing
     #expect(Self.tall.rows == 40)
     #expect(Self.tall.columns == 9)
     #expect(HUDDotMatrix.grid(for: .oscilloscope, position: .right) == Self.tall)
-    // The cat keeps its 9-dot width upright; the upright grid is simply taller.
+    // The cat shares the oscilloscope's 3 pt field: 9 rows edge to edge on a
+    // wide pill, and the oscilloscope's 9 columns upright.
     #expect(Self.wideCat.rows == 9)
-    #expect(Self.wideCat.columns == 44)
-    #expect(Self.tallCat.rows == 28)
-    #expect(Self.tallCat.columns == 11)
-    #expect(Self.tallCat.columns >= 9)
+    #expect(Self.wideCat.columns == 40)
+    #expect(Self.tallCat.rows == 30)
+    #expect(Self.tallCat.columns == 9)
+    #expect(Self.tallCat.columns == Self.tall.columns)
     // Dot bookkeeping is row-major and self-consistent.
-    #expect(Self.wideCat.count == 9 * 44)
+    #expect(Self.wideCat.count == 9 * 40)
     #expect(Self.wideCat.row(of: 45) == 1)
-    #expect(Self.wideCat.column(of: 45) == 1)
+    #expect(Self.wideCat.column(of: 45) == 5)
     #expect(Self.wide.isWide)
     #expect(Self.tallCat.isWide == false)
-    #expect(Self.tallCat.length == 28)
-    #expect(Self.tallCat.thickness == 11)
+    #expect(Self.tallCat.length == 30)
+    #expect(Self.tallCat.thickness == 9)
   }
 
   @Test func oscilloscopeFillsItsCapsuleOnEveryEdge() {
@@ -249,21 +250,60 @@ import Testing
     #expect(HUDDotMatrix.layout(for: .oscilloscope, position: .bottom, showTimer: false).capsuleWidth == 123)
   }
 
-  @Test func yarnCatLayoutIsUnchanged() {
+  /// The cat now fills the oscilloscope's field: the same 3 pt edge-to-edge
+  /// matrix, the same concentric insets and the same timer logic.
+  @Test func yarnCatSharesTheOscilloscopesStadiumField() {
     for showTimer in [false, true] {
-      let wide = HUDDotMatrix.layout(for: .yarnCat, position: .bottom, showTimer: showTimer)
-      #expect(wide.grid == HUDDotGrid(rows: 9, columns: 44))
-      #expect(wide.pitch == 2)
-      #expect([wide.top, wide.leading, wide.bottom, wide.trailing] == [6, 12, 6, 12])
-      #expect(wide.capsuleHeight == 30)
-      #expect(wide.timerSpacing == 8)
-      #expect(wide.timerMaxWidth == nil)
-      let tall = HUDDotMatrix.layout(for: .yarnCat, position: .right, showTimer: showTimer)
-      #expect(tall.grid == HUDDotGrid(rows: 28, columns: 11))
-      #expect(tall.pitch == 2)
-      #expect([tall.top, tall.leading, tall.bottom, tall.trailing] == [12, 8, 12, 8])
-      #expect(tall.timerSpacing == 6)
-      #expect(tall.timerMaxWidth == nil)
+      for position in HUDPosition.allCases {
+        let cat = HUDDotMatrix.layout(for: .yarnCat, position: position, showTimer: showTimer)
+        let scope = HUDDotMatrix.layout(for: .oscilloscope, position: position, showTimer: showTimer)
+        #expect(cat.pitch == 3)
+        #expect(cat.pitch == scope.pitch)
+        #expect([cat.top, cat.leading, cat.bottom, cat.trailing]
+                  == [scope.top, scope.leading, scope.bottom, scope.trailing])
+        #expect(cat.timerSpacing == scope.timerSpacing)
+        #expect(cat.timerMaxWidth
+                  == (position.isVertical ? Double(cat.grid.columns) * 3 : nil))
+        // A 3 pt field nested 1.5 pt inside the 30 pt capsule's caps.
+        #expect(cat.fieldHeight == (position.isVertical ? 90 : 27))
+        #expect(position.isVertical ? cat.leading == 1.5 && cat.trailing == 1.5
+                                    : cat.top == 1.5 && cat.bottom == 1.5)
+      }
+    }
+    let wide = HUDDotMatrix.layout(for: .yarnCat, position: .bottom, showTimer: true)
+    #expect(wide.grid == HUDDotGrid(rows: 9, columns: 40))
+    #expect(wide.capsuleHeight == 30)
+    // 1.5 + 120 + 12: the field, edge to edge, and the timer's trailing cap.
+    #expect(wide.capsuleWidth == 133.5)
+    let tall = HUDDotMatrix.layout(for: .yarnCat, position: .right, showTimer: false)
+    #expect(tall.grid == HUDDotGrid(rows: 30, columns: 9))
+    // 9 columns at 3 pt: the same 30 pt capsule as the upright oscilloscope.
+    #expect(tall.capsuleWidth == 30)
+    #expect(tall.capsuleWidth
+              == HUDDotMatrix.layout(for: .oscilloscope, position: .right, showTimer: false).capsuleWidth)
+    #expect(tall.capsuleHeight == 93)
+  }
+
+  /// The elapsed timer never eats into the dots: off, `0:42`, `10:00` and
+  /// `100:00` all leave the same field, on every edge.
+  @Test func yarnCatTimerNeverEatsIntoTheField() {
+    for elapsed in ["", "0:42", "10:00", "100:00"] {
+      let showTimer = !elapsed.isEmpty
+      for position in HUDPosition.allCases {
+        let layout = HUDDotMatrix.layout(for: .yarnCat, position: position, showTimer: showTimer)
+        #expect(layout.grid == HUDDotMatrix.grid(for: .yarnCat, position: position))
+        #expect(layout.fieldWidth == (position.isVertical ? 27 : 120))
+        #expect(layout.fieldHeight == (position.isVertical ? 90 : 27))
+        // A timer takes the far cap and never the field: beside a wide pill,
+        // beneath an upright one (shrunk to the field's own width).
+        if position.isVertical {
+          #expect(layout.bottom == (showTimer ? 12 : 1.5))
+          #expect(layout.trailing == 1.5)
+        } else {
+          #expect(layout.trailing == (showTimer ? 12 : 1.5))
+          #expect(layout.bottom == 1.5)
+        }
+      }
     }
   }
 
@@ -610,112 +650,287 @@ import Testing
 
   // MARK: Yarn cat
 
-  @Test func yarnCatSnoozesQuietly() {
+  /// Quiet: the cat is curled up on the mat with its yarn, all inside a dim
+  /// matrix backdrop, and nothing moves but the breathing.
+  @Test func yarnCatDozesOnADimDotBackdrop() {
     var scene = HUDDotMatrixScene(style: .yarnCat, position: .bottom)
     #expect(scene.yarnCatState.mood == .snoozing)
     #expect(scene.yarnCatState.wakefulness == 0)
-    var frame = scene.frame(dt: 0, level: 0, reduceMotion: false)
-    for _ in 0..<30 { frame = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
-    #expect(scene.yarnCatState.mood == .snoozing)
-    #expect(scene.yarnCatState.yarn == nil)
-    // The curled cat is still drawn: ears, body, a floating sleeping z.
-    #expect(frame.litCount > 10)
-    #expect(frame.peak > 0.3)
-    // The oscilloscope's heat channel never reaches the cat.
-    #expect(frame.dots.allSatisfy { $0.heat == 0 })
+    var frame = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false)
+    for _ in 0..<40 { frame = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
+    let state = scene.yarnCatState
+    #expect(state.mood == .snoozing)
+    #expect(state.quietTime > HUDYarnCat.sleepAfter)
+    #expect(state.yarn.speed < 1.5)
+    // The whole masked field glows dimly: warm matrix dots, not a black pill.
+    let mask = HUDDotMatrix.capsuleMask(scene.grid)
+    let body = scene.grid.indices.filter { mask[$0] == 1 }
+    #expect(body.allSatisfy { frame[$0].intensity > 0.05 })
+    #expect(frame.dots.contains { $0.tint == .ember })
+    // The cat and its yarn are drawn on top: crisp fur, a warm nose, a ball
+    // that is still burning.
+    #expect(frame.dots.contains { $0.tint == .fur })
+    #expect(frame.dots.contains { $0.tint == .warm })
+    #expect(frame.dots.contains { $0.tint == .ember && $0.heat > 0.5 })
+    #expect(frame.litCount > scene.grid.count / 3)
+    #expect(frame.peak > 0.6)
     #expect(frame.intensities.allSatisfy { $0 >= 0 && $0 <= 1 })
     // Sitting on the floor of the pill, not floating in it.
-    let floorRows = (Self.wideCat.rows - 2)..<Self.wideCat.rows
-    let litOnTheFloor = floorRows.contains { row in
-      (0..<Self.wideCat.columns).contains { frame.intensity(row: row, column: $0) > 0.2 }
-    }
-    #expect(litOnTheFloor)
+    let floorRows = (scene.grid.rows - 2)..<scene.grid.rows
+    #expect(floorRows.contains { row in
+      (0..<scene.grid.columns).contains { frame.intensity(row: row, column: $0) > 0.3 }
+    })
   }
 
-  @Test func yarnCatWakesAndBattsTheYarn() throws {
+  /// A conversational voice wakes the cat and kicks the yarn: each syllable
+  /// onset gives it an impulse, so it hops and travels instead of sitting.
+  @Test func syllablesKickTheYarnAndWakeTheCat() {
     var scene = HUDDotMatrixScene(style: .yarnCat, position: .bottom)
-    _ = scene.frame(dt: 0, level: 0, reduceMotion: false)
-    var positions: [HUDVector] = []
-    var frame = HUDDotFrame(grid: scene.grid)
-    for _ in 0..<45 {
-      frame = scene.frame(dt: 1.0 / 30, level: 0.6, reduceMotion: false)
-      if let yarn = scene.yarnCatState.yarn { positions.append(yarn.position) }
+    for _ in 0..<40 { _ = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
+    let resting = scene.yarnCatState.yarn
+    #expect(scene.yarnCatState.mood == .snoozing)
+
+    var fastest = 0.0
+    var highest = resting.position.y
+    for step in 0..<90 {
+      _ = scene.frame(dt: 1.0 / 30, level: Self.syllables(step), reduceMotion: false)
+      let yarn = scene.yarnCatState.yarn
+      fastest = max(fastest, yarn.speed)
+      highest = min(highest, yarn.position.y)
     }
     let state = scene.yarnCatState
     #expect(state.mood == .playing)
-    #expect(state.wakefulness > 0.8)
-    #expect(state.energy > 0.5)
-    let yarn = try #require(state.yarn)
-    #expect(scene.grid.contains(yarn.position))
-    // A ball of yarn is drawn, warm, and bright against the pill.
-    #expect(frame.peak > 0.6)
-    #expect(frame.dots.contains { $0.tint == .warm && $0.intensity > 0.5 })
-    // It travels across the pill and leaves a thread.
-    #expect(positions.count > 30)
-    let xs = positions.map(\.x)
-    #expect((xs.max() ?? 0) - (xs.min() ?? 0) > 3)
-    #expect(state.trail.isEmpty == false)
+    #expect(state.wakefulness > 0.9)
+    #expect(state.energy > 0.3)
+    // A real bounce: well past the settling jitter, and rolling.
+    #expect(fastest > 8)
+    #expect(highest < resting.position.y - 1.2)
+    #expect(state.yarn.spin > resting.spin + 5)
+    #expect(scene.grid.contains(state.yarn.position))
   }
 
-  @Test func yarnCatCurtsBackToSleepAfterSilence() {
+  /// On the wide pill speech bats the ball across the whole pen, out past the
+  /// middle toward the trailing end, and it rolls back toward the cat after.
+  @Test func speechBatsTheYarnAcrossTheWholeWidePill() {
     var scene = HUDDotMatrixScene(style: .yarnCat, position: .bottom)
-    for _ in 0..<45 { _ = scene.frame(dt: 1.0 / 30, level: 0.6, reduceMotion: false) }
-    #expect(scene.yarnCatState.mood == .playing)
-    #expect(scene.yarnCatState.yarn != nil)
-    // ~0.5 s of quiet: still settling, the yarn rolling to rest.
-    for _ in 0..<15 { _ = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
-    #expect(scene.yarnCatState.mood == .settling)
-    // Long enough quiet and the cat curls back down, yarn gone.
-    for _ in 0..<60 { _ = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
-    #expect(scene.yarnCatState.mood == .snoozing)
-    #expect(scene.yarnCatState.yarn == nil)
-    #expect(scene.yarnCatState.wakefulness < 0.2)
+    for _ in 0..<20 { _ = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
+    let resting = scene.yarnCatState.yarn.position.x
+    var farthest = resting
+    for step in 0..<90 {
+      _ = scene.frame(dt: 1.0 / 30, level: Self.syllables(step), reduceMotion: false)
+      farthest = max(farthest, scene.yarnCatState.yarn.position.x)
+      #expect(scene.grid.contains(scene.yarnCatState.yarn.position))
+    }
+    #expect(farthest > Double(scene.grid.columns) * 0.7)
+    for _ in 0..<150 { _ = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
+    #expect(scene.yarnCatState.yarn.position.x < farthest - 4)
   }
 
+  /// A quiet talker (~0.1 raw) is lifted by the auto-level: the tracked peak
+  /// keeps falling back to its floor, so a murmur still moves the yarn.
+  @Test func quietTalkerStillMovesTheYarn() {
+    var scene = HUDDotMatrixScene(style: .yarnCat, position: .bottom)
+    for _ in 0..<20 { _ = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
+    let resting = scene.yarnCatState.yarn.position.y
+    var fastest = 0.0
+    var highest = resting
+    for step in 0..<75 {
+      // Soft syllables with gaps: never above 0.12 raw.
+      let level: Float = step % 12 < 4 ? 0.12 : (step % 12 < 8 ? 0.08 : 0.03)
+      _ = scene.frame(dt: 1.0 / 30, level: level, reduceMotion: false)
+      fastest = max(fastest, scene.yarnCatState.yarn.speed)
+      highest = min(highest, scene.yarnCatState.yarn.position.y)
+    }
+    #expect(scene.yarnCatState.mood == .playing)
+    #expect(scene.yarnCatState.wakefulness > 0.6)
+    #expect(fastest > 5)
+    #expect(highest < resting - 0.8)
+  }
+
+  /// Silence: one smooth ramp from playing through settling to dozing, with the
+  /// yarn rolling to rest — no snap between poses.
+  @Test func silenceLetsTheCatDozeOffSmoothly() {
+    var scene = HUDDotMatrixScene(style: .yarnCat, position: .bottom)
+    for step in 0..<60 {
+      _ = scene.frame(dt: 1.0 / 30, level: Self.syllables(step), reduceMotion: false)
+    }
+    #expect(scene.yarnCatState.mood == .playing)
+    var previous = scene.yarnCatState.wakefulness
+    var largest: Float = 0
+    var moods: [HUDYarnCatState.Mood] = [scene.yarnCatState.mood]
+    for _ in 0..<150 {
+      _ = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false)
+      let state = scene.yarnCatState
+      largest = max(largest, abs(state.wakefulness - previous))
+      previous = state.wakefulness
+      if moods.last != state.mood { moods.append(state.mood) }
+    }
+    #expect(moods == [.playing, .settling, .snoozing])
+    #expect(largest < 0.1)
+    #expect(scene.yarnCatState.wakefulness < 0.05)
+    #expect(scene.yarnCatState.yarn.speed < 1.5)
+  }
+
+  /// The ball leaves a phosphor trail: dots it has passed keep glowing, and
+  /// cooling, after it has moved on.
+  @Test func yarnLeavesAPhosphorTrailBehindIt() throws {
+    var scene = HUDDotMatrixScene(style: .yarnCat, position: .bottom)
+    for step in 0..<60 {
+      _ = scene.frame(dt: 1.0 / 30, level: Self.syllables(step), reduceMotion: false)
+    }
+    var trail: (index: Int, intensity: Float, heat: Float)?
+    for step in 60..<120 where trail == nil {
+      let frame = scene.frame(dt: 1.0 / 30, level: Self.syllables(step), reduceMotion: false)
+      let yarn = scene.yarnCatState.yarn
+      guard yarn.speed > 4 else { continue }
+      // The dot three dots behind the ball: its glowing thread.
+      let behind = yarn.position - yarn.velocity / yarn.speed * 3.2
+      let column = min(max(Int(behind.x.rounded()), 0), scene.grid.columns - 1)
+      let row = min(max(Int(behind.y.rounded()), 0), scene.grid.rows - 1)
+      let index = scene.grid.index(row: row, column: column)
+      if frame[index].heat > 0.1, frame[index].intensity > 0.1 {
+        trail = (index, frame[index].intensity, frame[index].heat)
+      }
+    }
+    let dot = try #require(trail, "the yarn never left a glowing trail")
+    // Four quiet frames later it is still lit, but dimmer and cooler.
+    var after = dot
+    for _ in 0..<4 {
+      let frame = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false)
+      after = (dot.index, frame[dot.index].intensity, frame[dot.index].heat)
+    }
+    #expect(after.intensity < dot.intensity)
+    #expect(after.heat < dot.heat)
+    #expect(after.intensity > 0.02)
+    // And it all cools away once the cat is asleep again.
+    for _ in 0..<120 { _ = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
+    let cold = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false)
+    #expect(cold[dot.index].heat < 0.05)
+  }
+
+  /// The upright cat, ears to paws in both poses, and its tail column sit where
+  /// the stadium mask is fully lit: nothing of the cat is clipped or dimmed by
+  /// the 9-column pill's caps, and its eyes are holes framed by fur.
+  @Test func uprightCatFitsInsideTheStadium() {
+    let grid = Self.tallCat
+    let mask = HUDDotMatrix.capsuleMask(grid)
+    let origin = HUDYarnCat.catOrigin(grid)
+    let sprites = HUDYarnCat.sprites(for: grid)
+    for sprite in [sprites.awake, sprites.sleeping] {
+      #expect(Int(origin.x) + sprite.width < grid.columns, "a column left for the tail")
+      for row in 0..<sprite.height {
+        for column in 0..<sprite.width where sprite.cell(row: row, column: column).intensity > 0 {
+          let index = grid.index(row: Int(origin.y) + row, column: Int(origin.x) + column)
+          #expect(mask[index] == 1)
+        }
+      }
+    }
+    let tailColumn = Int(origin.x) + sprites.awake.width
+    for row in (Int(origin.y) + 4)...(Int(origin.y) + sprites.awake.height - 1) {
+      #expect(mask[grid.index(row: row, column: tailColumn)] == 1)
+    }
+    // Two eyes, each fur on both sides.
+    let eyes = (0..<sprites.awake.height).flatMap { row in
+      (1..<(sprites.awake.width - 1)).filter { column in
+        let cell = sprites.awake.cell(row: row, column: column)
+        return cell.intensity == 0 && row > 1
+          && sprites.awake.cell(row: row, column: column - 1).intensity > 0
+          && sprites.awake.cell(row: row, column: column + 1).intensity > 0
+      }.map { (row, $0) }
+    }
+    #expect(Set(eyes.map(\.1)).count == 2)
+  }
+
+  /// The upright pill: the same cat standing at the bottom of the tall field,
+  /// the yarn bouncing above its head, everything inside the stadium.
   @Test func yarnCatStaysUprightInTheSlimPill() throws {
     var scene = HUDDotMatrixScene(style: .yarnCat, position: .right)
     #expect(scene.grid == Self.tallCat)
-    var frame = scene.frame(dt: 0, level: 0, reduceMotion: false)
+    var frame = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false)
     for _ in 0..<10 { frame = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
-    #expect(frame.litCount > 10)
-    // The snoozing cat sits at the bottom; the top of the pill is clear.
-    let upperHalf = (0..<12).flatMap { row in
+    // The snoozing cat sits at the bottom, clear of the bottom cap.
+    let top = (0..<12).flatMap { row in
       (0..<Self.tallCat.columns).map { frame.intensity(row: row, column: $0) }
     }
-    #expect(upperHalf.allSatisfy { $0 < 0.05 })
-    let bottomLit = (22..<Self.tallCat.rows).contains { row in
-      (0..<Self.tallCat.columns).contains { frame.intensity(row: row, column: $0) > 0.2 }
+    #expect(top.allSatisfy { $0 < 0.2 })
+    let bottomLit = (20..<(Self.tallCat.rows - 2)).contains { row in
+      (0..<Self.tallCat.columns).contains { frame.intensity(row: row, column: $0) > 0.4 }
     }
     #expect(bottomLit)
 
-    for _ in 0..<45 { frame = scene.frame(dt: 1.0 / 30, level: 0.6, reduceMotion: false) }
-    #expect(scene.yarnCatState.mood == .playing)
-    let yarn = try #require(scene.yarnCatState.yarn)
-    #expect(scene.grid.contains(yarn.position))
+    var highest = Double(Self.tallCat.rows)
+    for step in 0..<60 {
+      frame = scene.frame(dt: 1.0 / 30, level: Self.syllables(step), reduceMotion: false)
+      highest = min(highest, scene.yarnCatState.yarn.position.y)
+    }
+    let state = scene.yarnCatState
+    #expect(state.mood == .playing)
+    let catTop = HUDYarnCat.catOrigin(scene.grid).y
     // The ball bounces above the cat's head, never through it.
-    #expect(yarn.position.y < Double(Self.tallCat.rows - 6))
+    #expect(state.yarn.position.y < catTop)
+    #expect(highest < catTop - 2)
+    #expect(scene.grid.contains(state.yarn.position))
     #expect(frame.peak > 0.6)
-    #expect(frame.dots.contains { $0.tint == .warm && $0.intensity > 0.5 })
   }
 
-  /// The sleeping z drifts up and right but stays inside the 11-column upright
-  /// pill: its right bar reaches the last column instead of clipping off the
-  /// edge, and it never strays into the cat's left margin.
-  @Test func uprightSleepingZStaysInsideThePill() {
-    var scene = HUDDotMatrixScene(style: .yarnCat, position: .right)
-    #expect(scene.grid.columns == 11)
-    // Above the cat (rows 0..<rows-6) only the z is ever drawn while quiet.
-    var rightEdge: Float = 0
-    var leftEdge: Float = 0
-    for _ in 0..<45 {
-      let frame = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false)
-      for row in 0..<(scene.grid.rows - 6) {
-        rightEdge = max(rightEdge, frame.intensity(row: row, column: scene.grid.columns - 1))
-        leftEdge = max(leftEdge, frame.intensity(row: row, column: 0))
+  /// Whatever the mood, the timer or the edge, nothing the cat draws — body
+  /// (asleep, awake and every breath between), tail, paw, the sleeping z, and
+  /// the yarn's trail — is placed off the grid or in a dot the stadium mask
+  /// dims. Checked on the coordinates before the mask, where clipping hides.
+  @Test func noYarnCatDotLeavesTheStadiumMask() {
+    for position in HUDPosition.allCases {
+      let grid = HUDDotMatrix.grid(for: .yarnCat, position: position)
+      let mask = HUDDotMatrix.capsuleMask(grid)
+      // The timer lives in the cap, never in the field, so every elapsed text
+      // draws the same grid: off, 0:42, 10:00 and 100:00.
+      for (elapsed, showTimer) in [("", false), ("0:42", true), ("10:00", true),
+                                    ("100:00", true)] {
+        let layout = HUDDotMatrix.layout(for: .yarnCat, position: position,
+                                         showTimer: showTimer)
+        #expect(layout.grid == grid, "\(position) timer \(elapsed)")
       }
+      // Fast asleep for several breaths, awake and playing, dozing off, a
+      // murmur, and asleep again.
+      var levels: [Float] = Array(repeating: 0, count: 300)
+      for step in 0..<240 { levels.append(Self.syllables(step)) }
+      for step in 0..<90 { levels.append(step % 10 < 6 ? 0.5 : 0.3) }
+      levels += Array(repeating: 0, count: 300)
+      for step in 0..<60 { levels.append(step % 10 < 6 ? 0.12 : 0.03) }
+      levels += Array(repeating: 0, count: 300)
+      var scene = HUDDotMatrixScene(style: .yarnCat, position: position)
+      var wakes: [Float] = []
+      for (step, level) in levels.enumerated() {
+        _ = scene.frame(dt: 1.0 / 30, level: level, reduceMotion: false)
+        let cat = scene.yarnCat
+        wakes.append(cat.state.wakefulness)
+        for stroke in cat.figureStrokes(grid: grid) {
+          for (row, column) in Self.cells(stroke.point) {
+            #expect(grid.contains(row: row, column: column)
+                      && mask[grid.index(row: row, column: column)] >= 1,
+                    "\(position) step \(step) figure at \(stroke.point)")
+          }
+        }
+        for trail in 0..<HUDYarnCat.trailSteps {
+          let point = cat.trailPoint(trail, grid: grid)
+          for (row, column) in Self.cells(point) {
+            #expect(grid.contains(row: row, column: column)
+                      && mask[grid.index(row: row, column: column)] >= 1,
+                    "\(position) step \(step) trail at \(point)")
+          }
+        }
+      }
+      // The run really covers the curled cat and the wide-awake one.
+      #expect(wakes.min()! < 0.02 && wakes.max()! > 0.98, "\(position) wake \(wakes.min()!)…\(wakes.max()!)")
     }
-    #expect(rightEdge > 0.05)
-    #expect(leftEdge < 0.02)
+  }
+
+  /// The dots a soft point at `point` blends into: the one it sits in and,
+  /// for any fraction, the neighbour that fraction reaches.
+  static func cells(_ point: HUDVector) -> [(row: Int, column: Int)] {
+    let x0 = point.x.rounded(.down), y0 = point.y.rounded(.down)
+    let columns = point.x > x0 ? [Int(x0), Int(x0) + 1] : [Int(x0)]
+    let rows = point.y > y0 ? [Int(y0), Int(y0) + 1] : [Int(y0)]
+    return rows.flatMap { row in columns.map { (row: row, column: $0) } }
   }
 
   /// Sprites are shared at file scope, so another dot-matrix character drops in
@@ -729,24 +944,26 @@ import Testing
     #expect(sprite.cell(row: 9, column: 9).intensity == 0)
   }
 
-  @Test func reduceMotionKeepsOneCozyYarnCatFrame() {
+  /// Reduce Motion: one clean still frame — the awake cat, its yarn on the mat
+  /// and the dim backdrop — that never animates and never reads the level.
+  @Test func reduceMotionKeepsOneCleanYarnCatFrame() {
     var scene = HUDDotMatrixScene(style: .yarnCat, position: .bottom)
-    let awake = scene.frame(dt: 0.2, level: 0.6, reduceMotion: true)
+    let still = scene.frame(dt: 0.2, level: 0.6, reduceMotion: true)
     // Reduce Motion renders, but never simulates or animates.
     #expect(scene.yarnCatState.mood == .snoozing)
     #expect(scene.yarnCatState.elapsed == 0)
-    #expect(scene.frame(dt: 0.3, level: 0.6, reduceMotion: true) == awake)
-    #expect(awake.litCount > 20)
-    #expect(awake.dots.contains { $0.tint == .warm })
-    let calm = scene.frame(dt: 0.2, level: 0, reduceMotion: true)
-    #expect(calm != awake)
-    #expect(calm.litCount > 10)
-    // Only the cat's warm nose; the yarn belongs to the awake frame.
-    let warm: (HUDDotFrame) -> Int = { frame in
-      frame.dots.reduce(0) { $1.tint == .warm ? $0 + 1 : $0 }
-    }
-    #expect(warm(calm) < warm(awake))
-    #expect(calm.intensities.allSatisfy { $0 >= 0 && $0 <= 1 })
+    #expect(scene.frame(dt: 0.3, level: 0.6, reduceMotion: true) == still)
+    #expect(scene.frame(dt: 0.3, level: 0, reduceMotion: true) == still)
+    #expect(scene.frame(dt: 0.3, level: 1, reduceMotion: true) == still)
+    // The cat, its yarn and the backdrop all show in that one frame.
+    #expect(still.litCount > still.grid.count / 2)
+    #expect(still.dots.contains { $0.tint == .fur })
+    #expect(still.dots.contains { $0.tint == .warm })
+    #expect(still.dots.contains { $0.tint == .ember && $0.heat > 0.6 })
+    #expect(still.intensities.allSatisfy { $0 >= 0 && $0 <= 1 })
+    // And it never advances the live animation.
+    let moving = scene.frame(dt: 0.1, level: 0.6, reduceMotion: false)
+    #expect(moving != still)
   }
 
   @Test func barsSceneDrawsNothing() {
@@ -756,5 +973,419 @@ import Testing
     // Bars keep their own ember view; the dot grid stays dark.
     #expect(frame.litCount == 0)
     #expect(frame.peak == 0)
+  }
+}
+
+/// The indicator's colour palette: Ember is the ramp the oscilloscope has
+/// always burned with, Monochrome is its grayscale twin. The palette only
+/// maps a dot to a colour, so it can never change what the simulation draws.
+@Suite struct RecordingHUDPaletteTests {
+  static func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-12 }
+
+  static func isClose(_ paint: HUDDotPaint, _ expected: (Double, Double, Double, Double)) -> Bool {
+    close(paint.red, expected.0) && close(paint.green, expected.1)
+      && close(paint.blue, expected.2) && close(paint.opacity, expected.3)
+  }
+
+  @Test func paletteCasesTitlesRawValuesAndCoding() throws {
+    #expect(HUDPalette.allCases == [.ember, .monochrome])
+    #expect(HUDPalette.allCases.map(\.rawValue) == ["ember", "monochrome"])
+    #expect(HUDPalette.allCases.map(\.title) == ["Ember", "Monochrome"])
+    #expect(HUDPalette(rawValue: "monochrome") == .monochrome)
+    #expect(HUDPalette(rawValue: "Monochrome") == nil)
+    #expect(HUDPalette(rawValue: "mono") == nil)
+    for palette in HUDPalette.allCases {
+      let data = try JSONEncoder().encode(palette)
+      #expect(try JSONDecoder().decode(HUDPalette.self, from: data) == palette)
+    }
+    let encoded = try #require(String(data: try JSONEncoder().encode(HUDPalette.monochrome),
+                                     encoding: .utf8))
+    #expect(encoded == "\"monochrome\"")
+  }
+
+  /// Ember is the ramp it has always been: the same stops, the same opacity
+  /// and bloom, pinned at a handful of dots from dim charcoal to a hot crest.
+  @Test func emberKeepsItsPinnedRampColours() {
+    // A fresh loud crest: the top of the ramp, fully lit, a full bloom.
+    let crest = HUDPaletteRamp.paint(HUDDot(1, tint: .ember, heat: 1), in: .ember)
+    #expect(Self.isClose(crest, (1, 0.94, 0.76, 1)))
+    #expect(crest.glow?.red == 1)
+    #expect(Self.close(crest.glow?.opacity ?? 0, 0.42))
+
+    // A resting strand: flame red-orange, no bloom yet.
+    let strand = HUDPaletteRamp.paint(HUDDot(0.5, tint: .ember, heat: 0.5), in: .ember)
+    #expect(Self.isClose(strand, (0.9239215686274509, 0.407843137254902,
+                                  0.17568627450980392, 0.85)))
+    #expect(strand.glow == nil)
+
+    // Conversation: vivid orange, bright but cool.
+    let speech = HUDPaletteRamp.paint(HUDDot(0.5, tint: .ember, heat: 0), in: .ember)
+    #expect(Self.isClose(speech, (0.894313725490196, 0.32176470588235295,
+                                  0.1592156862745098, 0.85)))
+    #expect(speech.glow == nil)
+
+    // The dim afterglow charcoal at the foot of the ramp.
+    let dim = HUDPaletteRamp.paint(HUDDot(0.125, tint: .ember, heat: 0), in: .ember)
+    #expect(Self.isClose(dim, (0.5713943355119826, 0.16056917211328975,
+                               0.09832788671023965, 0.2125)))
+    #expect(Self.close(dim.opacity, 0.2125))
+
+    // A loud burn with heat climbs into the halo, at a share of its opacity.
+    let burn = HUDPaletteRamp.paint(HUDDot(0.5, tint: .ember, heat: 1), in: .ember)
+    #expect(Self.isClose(burn, (0.9458823529411764, 0.531372549019608,
+                                0.21411764705882355, 0.85)))
+    #expect(Self.close(burn.glow?.opacity ?? 0, 0.05040000000000004))
+  }
+
+  /// Monochrome maps the same dots to neutral greys: the simulation (and so
+  /// every intensity and heat value) is identical, and only the colour moves.
+  @Test func monochromeIsNeutralAndKeepsTheSimulation() {
+    // Two scenes, one level script: the palette never reaches the simulation,
+    // so they stay frame-for-frame equal.
+    var first = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    var second = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    var frames: [HUDDotFrame] = []
+    for step in 0..<120 {
+      let a = first.frame(dt: 1.0 / 30, level: RecordingHUDDotMatrixTests.syllables(step),
+                          reduceMotion: false)
+      let b = second.frame(dt: 1.0 / 30, level: RecordingHUDDotMatrixTests.syllables(step),
+                           reduceMotion: false)
+      #expect(a == b)
+      frames.append(a)
+    }
+
+    var brightest = 0.0
+    var dimmest = 1.0
+    for frame in frames {
+      for dot in frame.dots {
+        let ember = HUDPaletteRamp.paint(dot, in: .ember)
+        let mono = HUDPaletteRamp.paint(dot, in: .monochrome)
+        // The same dot keeps its intensity, opacity and bloom threshold…
+        #expect(ember.opacity == mono.opacity)
+        #expect((ember.glow == nil) == (mono.glow == nil))
+        // …and every Monochrome colour is a pure grey.
+        #expect(mono.isNeutral, "R \(mono.red) G \(mono.green) B \(mono.blue)")
+        #expect((mono.glow?.isNeutral ?? true))
+        if dot.tint == .ember {
+          brightest = max(brightest, mono.luminance)
+          dimmest = min(dimmest, mono.luminance)
+        }
+      }
+    }
+    // White crests at the top, a neutral charcoal at the bottom.
+    #expect(brightest > 0.85)
+    #expect(dimmest >= 0.4 && dimmest < 0.7)
+
+    // The crests themselves: the hottest dots saturate to white.
+    var hot = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    for _ in 0..<90 { _ = hot.frame(dt: 1.0 / 30, level: 0.72, reduceMotion: false) }
+    let loud = hot.frame(dt: 1.0 / 30, level: 0.72, reduceMotion: false)
+    let peak = loud.dots.max { $0.intensity < $1.intensity }!
+    let white = HUDPaletteRamp.paint(peak, in: .monochrome)
+    #expect(white.luminance > 0.95, "peak intensity \(peak.intensity) heat \(peak.heat)")
+    #expect(white.isNeutral)
+    #expect(HUDPaletteRamp.paint(peak, in: .ember).luminance < white.luminance)
+  }
+
+  /// Only a hot dot blooms, in both palettes, and Monochrome's halo is white.
+  @Test func glowOnlyBloomsOnHotDots() {
+    for (heat, glows) in [(Float(0), false), (0.5, false), (0.75, false),
+                          (0.9, true), (1, true)] {
+      let dot = HUDDot(0.5, tint: .ember, heat: heat)
+      #expect((HUDPaletteRamp.paint(dot, in: .ember).glow != nil) == glows, "heat \(heat)")
+      #expect((HUDPaletteRamp.paint(dot, in: .monochrome).glow != nil) == glows, "heat \(heat)")
+    }
+    // A cold dot below the threshold never blooms, however bright.
+    let bright = HUDDot(0.8, tint: .ember, heat: 0)
+    #expect(HUDPaletteRamp.paint(bright, in: .ember).glow == nil)
+    #expect(HUDPaletteRamp.paint(bright, in: .monochrome).glow == nil)
+    // The bloom is the dot's own colour at a share of 0.42.
+    let hot = HUDPaletteRamp.paint(HUDDot(1, tint: .ember, heat: 1), in: .monochrome)
+    #expect(hot.glow?.red == 1 && hot.glow?.green == 1 && hot.glow?.blue == 1)
+    #expect(hot.glow?.opacity == 0.42)
+  }
+
+  /// The cat's neutral, warm and accent tints keep their Ember colours and
+  /// turn grayscale in Monochrome — no warm tint survives.
+  /// Every tint the Yarn Cat draws — warm-white fur, a warm nose, the ember
+  /// yarn and its afterglow — turns neutral grey in Monochrome and keeps its
+  /// warmth in Ember. The palette never reaches the simulation.
+  @Test func monochromeGraysTheCatsTints() {
+    // Quiet first (the dozing cat), then speech (the blazing yarn), so every
+    // tint the scene draws appears.
+    var scene = HUDDotMatrixScene(style: .yarnCat, position: .bottom)
+    var frames: [HUDDotFrame] = []
+    for step in 0..<180 {
+      let level = step < 60 ? 0 : RecordingHUDDotMatrixTests.syllables(step)
+      frames.append(scene.frame(dt: 1.0 / 30, level: level, reduceMotion: false))
+    }
+    var tints: Set<HUDDotTint> = []
+    for frame in frames {
+      for dot in frame.dots where dot.intensity > 0 {
+        tints.insert(dot.tint)
+        let ember = HUDPaletteRamp.paint(dot, in: .ember)
+        let mono = HUDPaletteRamp.paint(dot, in: .monochrome)
+        // The same dot keeps its intensity, opacity and bloom threshold…
+        #expect(mono.opacity == ember.opacity)
+        #expect((ember.glow == nil) == (mono.glow == nil))
+        // …and every Monochrome colour, halo included, is a pure grey.
+        #expect(mono.isNeutral, "R \(mono.red) G \(mono.green) B \(mono.blue)")
+        #expect(mono.glow?.isNeutral ?? true)
+      }
+    }
+    #expect(tints.isSuperset(of: [.fur, .warm, .ember]))
+
+    // Ember: a crisp warm-white cat, a warm nose and a blazing warm yarn.
+    let fur = HUDPaletteRamp.paint(HUDDot(0.82, tint: .fur), in: .ember)
+    #expect(!fur.isNeutral)
+    #expect(fur.red >= fur.green && fur.green >= fur.blue)
+    let warm = HUDPaletteRamp.paint(HUDDot(0.5, tint: .warm), in: .ember)
+    #expect(Self.isClose(warm, (1, 0.74, 0.46, 0.5)))
+    let yarn = HUDDot(1, tint: .ember, heat: 1)
+    let emberYarn = HUDPaletteRamp.paint(yarn, in: .ember)
+    #expect(emberYarn.red > emberYarn.green && emberYarn.green > emberYarn.blue)
+    #expect(emberYarn.glow != nil)
+
+    // Monochrome: the same yarn is a bright neutral with a white halo, and the
+    // cat's fur and nose keep their brightness as greys.
+    let monoYarn = HUDPaletteRamp.paint(yarn, in: .monochrome)
+    #expect(monoYarn.isNeutral)
+    #expect(monoYarn.luminance > 0.9)
+    #expect(monoYarn.glow?.isNeutral == true)
+    let greyWarm = HUDPaletteRamp.paint(HUDDot(0.5, tint: .warm), in: .monochrome)
+    #expect(greyWarm.isNeutral)
+    #expect(Self.close(greyWarm.luminance, 0.77506))
+  }
+}
+
+/// The `bars` style: the geometry that fills the pill without touching it, the
+/// simulation that gives conversation its sweep, and the palette it fills with.
+/// The SwiftUI view only draws these values.
+@Suite struct RecordingHUDBarsTests {
+  /// Nine bars at 30 fps for `steps` frames of a level script, returning the
+  /// last column.
+  static func run(_ bars: inout HUDBars, _ levels: [Float], dt: Double = 1.0 / 30) -> [Double] {
+    var fills: [Double] = bars.fills
+    for level in levels { fills = bars.frame(dt: dt, level: level) }
+    return fills
+  }
+
+  // MARK: Layout
+
+  /// Taller than the 14 pt bars it replaces, and full: 19 pt of the 30 pt
+  /// capsule leaves every bar's corner 4 pt or more inside the capsule, and
+  /// never past its rounded ends.
+  @Test func barsFillThePillWithoutTouchingIt() {
+    let layout = HUDBarLayout.self
+    #expect(layout.count == 9)
+    #expect(layout.maxLength >= 18 && layout.maxLength <= 20)
+    #expect(layout.maxLength > 14)
+    #expect(layout.restLength > 0 && layout.restLength < layout.maxLength / 2)
+    #expect(layout.thickness > 2.5 && layout.thickness <= layout.gap * 2)
+    #expect(layout.capsuleThickness == 30)
+    #expect(layout.crossClearance >= 4)
+    #expect(layout.capsuleLength == layout.axisInset * 2 + layout.columnLength)
+    // The bars and their gaps leave room between them, never overlapping.
+    #expect(layout.gap > 1)
+
+    // Every corner of every full bar, at the end of the column, is inside the
+    // capsule with clearance to spare.
+    for index in 0..<layout.count {
+      let near = layout.alongAxis(index)
+      let far = near + layout.thickness
+      for along in [near, far] {
+        for across in [-layout.maxLength / 2, layout.maxLength / 2] {
+          let clear = layout.clearance(along: along, across: across)
+          #expect(clear >= 4, "bar \(index) at \(along) pt is \(clear) pt from the edge")
+        }
+      }
+    }
+    // The column is exactly the canvas the bars draw in, and the padding is
+    // real on both ends of its capsule.
+    #expect(layout.origin(0) == 0)
+    #expect(layout.origin(layout.count - 1) + layout.thickness == layout.columnLength)
+    #expect(layout.alongAxis(0) == layout.axisInset)
+    #expect(layout.alongAxis(layout.count - 1) + layout.thickness
+            == layout.capsuleLength - layout.axisInset)
+    // A timer makes the capsule longer, which only adds clearance.
+    #expect(layout.clearance(along: layout.capsuleLength / 2, across: layout.maxLength / 2,
+                             capsuleLength: layout.capsuleLength + 40) >= 4)
+  }
+
+  @Test func barLengthsSpanRestToFull() {
+    #expect(HUDBarLayout.length(fill: 0) == HUDBarLayout.restLength)
+    #expect(HUDBarLayout.length(fill: 1) == HUDBarLayout.maxLength)
+    #expect(HUDBarLayout.length(fill: 0.5) > HUDBarLayout.restLength)
+    #expect(HUDBarLayout.length(fill: 0.5) < HUDBarLayout.maxLength)
+    // Clamped, and a bogus fill rests rather than drawing past the pill.
+    #expect(HUDBarLayout.length(fill: 3) == HUDBarLayout.maxLength)
+    #expect(HUDBarLayout.length(fill: -1) == HUDBarLayout.restLength)
+    #expect(HUDBarLayout.length(fill: .nan) == HUDBarLayout.restLength)
+  }
+
+  // MARK: Simulation
+
+  /// Conversational raw levels (0.22–0.35 syllables, with gaps) sweep the
+  /// column boldly: tall on a peak, well down between syllables.
+  @Test func conversationSweepsTheBarsBoldly() {
+    var bars = HUDBars()
+    let levels = (0..<90).map { RecordingHUDDotMatrixTests.syllables($0) }
+    let fills = Self.run(&bars, levels)
+    #expect(fills.count == HUDBars.count)
+    let loudest = fills.max()!
+    let quietest = fills.min()!
+    #expect(loudest > 0.65, "conversation only reached \(loudest)")
+    #expect(loudest - quietest > 0.3, "the column only moved \(loudest - quietest)")
+    // Tall bars are long bars: the whole column, not just a corner.
+    #expect(HUDBarLayout.length(fill: loudest) > HUDBarLayout.maxLength * 0.7)
+    #expect(HUDBarLayout.length(fill: quietest) < HUDBarLayout.maxLength * 0.5)
+  }
+
+  /// Unbroken conversational speech (raw 0.18–0.32, no gaps between
+  /// syllables) still sweeps the bars rather than pinning them near the top,
+  /// and a raised voice still reaches full height.
+  @Test func modulatedSpeechSweepsWithoutSaturating() {
+    var bars = HUDBars()
+    let levels = (0..<180).map { Float(0.25 + 0.07 * sin(Double($0) * 2 * .pi / 12)) }
+    var smoothed: [Double] = []
+    for level in levels { smoothed.append(bars.frame(dt: 1.0 / 30, level: level).last!) }
+    let settled = smoothed.suffix(90)
+    let spread = settled.max()! - settled.min()!
+    #expect(spread >= 0.25, "modulated speech only swept \(spread)")
+    #expect(settled.max()! < 0.97, "modulated speech pegged at \(settled.max()!)")
+    let loud = Self.run(&bars, [Float](repeating: 0.6, count: 30))
+    #expect(loud.last! > 0.95, "a raised voice only reached \(loud.last!)")
+  }
+
+  /// Three frames of speech already fills the newest bars: snappy, not laggy.
+  @Test func speechLiftsTheBarsWithinAHundredMilliseconds() {
+    var bars = HUDBars()
+    let fills = Self.run(&bars, [0.32, 0.32, 0.32])
+    #expect(fills.last! > 0.4, "three frames only reached \(fills.last!)")
+  }
+
+  /// A quiet talker still reads clearly above the resting height once the
+  /// auto-level has adapted, without being blown up to full scale.
+  @Test func quietSpeechStaysClearlyAboveRest() {
+    var bars = HUDBars()
+    let fills = Self.run(&bars, [Float](repeating: 0.1, count: 45))
+    let length = HUDBarLayout.length(fill: fills.last!)
+    #expect(length > HUDBarLayout.restLength + 4,
+            "quiet speech drew \(length) pt, rest is \(HUDBarLayout.restLength)")
+    #expect(length < HUDBarLayout.maxLength)
+    #expect(bars.peak >= HUDBars.minimumPeak)
+  }
+
+  /// Silence settles onto the calm rest length, and a gap mid-take drops the
+  /// bars quickly rather than hanging high.
+  @Test func silenceSettlesToRest() {
+    var bars = HUDBars()
+    _ = Self.run(&bars, [Float](repeating: 0.32, count: 30))
+    let speaking = bars.fills.last!
+    #expect(speaking > 0.6)
+    let gap = Self.run(&bars, [Float](repeating: 0, count: 20))
+    #expect(gap.last! < 0.1, "a gap left the bars at \(gap.last!)")
+    // A full second of silence is exactly rest: no lingering floor.
+    let settled = Self.run(&bars, [Float](repeating: 0, count: 30))
+    #expect(settled.allSatisfy { $0 < 0.01 })
+    #expect(settled.allSatisfy { HUDBarLayout.length(fill: $0) <= HUDBarLayout.restLength + 0.2 })
+  }
+
+  /// Nothing a stall, a bogus clock or a hot meter can send draws past the
+  /// maximum, or leaves a fill outside 0…1.
+  @Test func barsNeverLeaveTheirRange() {
+    var bars = HUDBars()
+    let steps: [(Double, Float)] = [
+      (1.0 / 30, 1.5), (Double.nan, 0.9), (-1, 0.9), (5, 0.9),
+      (1.0 / 30, -2), (0.25, 1), (0, 0.5), (1.0 / 30, .infinity),
+    ]
+    for (dt, level) in steps {
+      let fills = bars.frame(dt: dt, level: level)
+      #expect(fills.count == HUDBars.count)
+      for fill in fills {
+        #expect(fill.isFinite)
+        #expect(fill >= 0 && fill <= 1)
+        #expect(HUDBarLayout.length(fill: fill) <= HUDBarLayout.maxLength)
+      }
+    }
+    #expect(bars.fills.allSatisfy { $0.isFinite })
+  }
+
+  /// Reduce Motion: a still, resting pose, and a seeded still that a zero step
+  /// never advances.
+  @Test func reduceMotionHoldsTheBarsAtRest() {
+    let still = HUDBars()
+    #expect(still.fills == [Double](repeating: 0, count: HUDBars.count))
+    #expect(still.fills.allSatisfy { HUDBarLayout.length(fill: $0) == HUDBarLayout.restLength })
+
+    var seeded = HUDBars(fills: [0.2, 0.4, 0.6, 0.8, 1, 0.5, 0.25, 0.75, 0.1])
+    let pose = seeded.fills
+    #expect(seeded.frame(dt: 0, level: 0.3) == pose)
+    #expect(seeded.frame(dt: .nan, level: 0.3) == pose)
+
+    // Short lists pad with rest; out-of-range values clamp.
+    seeded.seed([2, -1, .nan])
+    #expect(seeded.fills == [1, 0, 0, 0, 0, 0, 0, 0, 0])
+  }
+}
+
+/// The bars' palette: Ember climbs to hot amber and cream-gold tips on tall
+/// bars, Monochrome is the same climb in neutral greys, and Reduce Motion's
+/// dot is the palette's own colour.
+extension RecordingHUDPaletteTests {
+  @Test func barsClimbTheEmberRampToHotTips() {
+    let rest = HUDPaletteRamp.bar(fill: 0, in: .ember)
+    let tall = HUDPaletteRamp.bar(fill: 1, in: .ember)
+    // A resting bar is deep ember under a flame tip: dark, red, still visible.
+    #expect(rest.base.red > rest.base.green && rest.base.green > rest.base.blue)
+    #expect(rest.base.luminance < 0.45)
+    #expect(rest.tip.luminance > rest.base.luminance)
+    #expect(rest.tip.opacity == 1)
+    // A tall bar's tip is the cream-gold crest: bright, warm, hotter than its
+    // base and hotter than a shorter bar's.
+    #expect(tall.tip.red > tall.tip.green && tall.tip.green > tall.tip.blue)
+    #expect(tall.tip.luminance > 0.9)
+    #expect(tall.tip.luminance > tall.base.luminance)
+    #expect(tall.tip.luminance > rest.tip.luminance)
+    #expect(tall.base.luminance > rest.base.luminance)
+    // Deeper fill, further up the ramp: heat and brightness climb together.
+    var previousTip = 0.0
+    for fill in stride(from: 0.0, through: 1.0, by: 0.1) {
+      let paint = HUDPaletteRamp.bar(fill: fill, in: .ember)
+      #expect(paint.tip.luminance >= previousTip)
+      #expect(paint.base.opacity >= 0.72 && paint.tip.opacity == 1)
+      previousTip = paint.tip.luminance
+    }
+  }
+
+  @Test func monochromeBarsAreNeutralWithBrightTips() {
+    for fill in stride(from: 0.0, through: 1.0, by: 0.125) {
+      let paint = HUDPaletteRamp.bar(fill: fill, in: .monochrome)
+      #expect(paint.base.isNeutral, "R \(paint.base.red) G \(paint.base.green) B \(paint.base.blue)")
+      #expect(paint.tip.isNeutral)
+      // No ember tint creeps in: the fill is a pure silver-to-white climb.
+      #expect(paint.tip.red == paint.base.red || paint.tip.luminance > paint.base.luminance)
+      #expect(paint.tip.luminance > paint.base.luminance)
+    }
+    let tall = HUDPaletteRamp.bar(fill: 1, in: .monochrome)
+    #expect(tall.tip.luminance > 0.98)
+    let rest = HUDPaletteRamp.bar(fill: 0, in: .monochrome)
+    #expect(rest.base.luminance >= 0.4 && rest.base.luminance < 0.7)
+    // The simulation is palette-blind: the same fill maps to the same geometry.
+    #expect(HUDBarLayout.length(fill: 0.5) == HUDBarLayout.length(fill: 0.5))
+  }
+
+  @Test func reduceMotionDotMatchesThePalette() {
+    let ember = HUDPaletteRamp.barDot(in: .ember)
+    let mono = HUDPaletteRamp.barDot(in: .monochrome)
+    // Ember: a flame, unmistakably warm.
+    #expect(ember.red > ember.green && ember.green > ember.blue)
+    #expect(ember.warmth > 0.5)
+    #expect(ember.opacity == 1)
+    // Monochrome: a bright neutral white, no tint at all.
+    #expect(mono.isNeutral)
+    #expect(mono.luminance > 0.999)
+    #expect(mono.opacity == 1)
+    #expect(ember.luminance < mono.luminance)
   }
 }

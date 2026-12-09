@@ -74,12 +74,12 @@ public struct HUDDotGrid: Hashable, Sendable {
   }
 }
 
-/// What a lit dot means: crisp white/silver for the cat, a soft ember for the
-/// yarn so it pops against the matte-black pill, and Khuluma's ember ramp for
-/// the oscilloscope, its intensity and heat running from deep ember trails to
-/// cream-gold crests.
+/// What a lit dot means: the cat's warm white for its fur and eyes, `.warm`
+/// for its nose, a soft ember for the yarn so it pops against the matte-black
+/// pill, and Khuluma's ember ramp for the oscilloscope, its intensity and heat
+/// running from deep ember trails to cream-gold crests.
 public enum HUDDotTint: String, CaseIterable, Hashable, Sendable {
-  case neutral, warm, accent, ember
+  case neutral, fur, warm, ember
 }
 
 /// One dot in a frame. The intensity is always in 0...1. `heat` (0...1) is how
@@ -120,13 +120,16 @@ public struct HUDDotFrame: Equatable, Sendable {
   }
 
   /// Adds light to one dot (screen-style accumulation, clamped), keeping the
-  /// tint of whichever contribution is brighter.
-  public mutating func add(_ intensity: Float, tint: HUDDotTint = .neutral, row: Int, column: Int) {
+  /// tint of whichever contribution is brighter and the hottest heat it has
+  /// seen.
+  public mutating func add(_ intensity: Float, tint: HUDDotTint = .neutral, heat: Float = 0,
+                           row: Int, column: Int) {
     guard intensity > 0, grid.contains(row: row, column: column) else { return }
     let index = grid.index(row: row, column: column)
     let previous = dots[index]
     let tint = intensity >= previous.intensity ? tint : previous.tint
-    dots[index] = HUDDot(previous.intensity + intensity, tint: tint)
+    dots[index] = HUDDot(previous.intensity + intensity, tint: tint,
+                         heat: max(previous.heat, heat))
   }
 
   public mutating func set(_ dot: HUDDot, at index: Int) {
@@ -140,7 +143,8 @@ public struct HUDDotFrame: Equatable, Sendable {
 
   /// Splats a dot at a continuous point into the four dots around it, so a
   /// character can bob by a fraction of a dot without snapping a whole row.
-  public mutating func blend(_ intensity: Float, tint: HUDDotTint = .neutral, at point: HUDVector) {
+  public mutating func blend(_ intensity: Float, tint: HUDDotTint = .neutral, heat: Float = 0,
+                             at point: HUDVector) {
     guard intensity > 0 else { return }
     let x0 = point.x.rounded(.down)
     let y0 = point.y.rounded(.down)
@@ -153,7 +157,7 @@ public struct HUDDotFrame: Equatable, Sendable {
       (1, 1, fx * fy),
     ]
     for corner in corners where corner.weight > 0 {
-      add(Float(corner.weight) * intensity, tint: tint,
+      add(Float(corner.weight) * intensity, tint: tint, heat: heat,
           row: Int(y0) + corner.dy, column: Int(x0) + corner.dx)
     }
   }
@@ -231,29 +235,31 @@ public struct HUDDotLayout: Equatable, Sendable {
 /// new theme struct in this file and one case in `HUDDotMatrixScene`; the
 /// SwiftUI canvas never changes.
 public enum HUDDotMatrix {
-  /// The cat's wide pill: 9 rows × 44 columns, a sleek Hex homage.
-  public static let wideGrid = HUDDotGrid(rows: 9, columns: 44)
-  /// An upright cat grid: tall enough for the yarn to bounce above the cat
-  /// without stretching the sprite, and 11 dots wide for the 9-dot cat.
-  public static let tallYarnCatGrid = HUDDotGrid(rows: 28, columns: 11)
+  /// The cat's wide pill: the oscilloscope's edge-to-edge 9-row field, long
+  /// enough for a 12-dot cat and the yarn's play pen beside it.
+  public static let wideYarnCatGrid = HUDDotGrid(rows: 9, columns: 40)
+  /// The same field upright: the oscilloscope's 9 columns, so the capsule is
+  /// 30 pt like every other upright pill; a 7-dot cat with its tail beside it.
+  public static let tallYarnCatGrid = HUDDotGrid(rows: 30, columns: 9)
   /// The oscilloscope's wide pill: 9 rows at a 3 pt pitch fill 27 pt of the
   /// 30 pt capsule, 40 columns make 120 pt of strands.
   public static let wideOscilloscopeGrid = HUDDotGrid(rows: 9, columns: 40)
   /// The same field upright, its strands running down the pill.
   public static let tallOscilloscopeGrid = HUDDotGrid(rows: 40, columns: 9)
 
-  /// The oscilloscope's pitch, and the padding that nests the field's rounded
-  /// ends concentrically in the 30 pt capsule's caps: (30 − 27) / 2.
-  static let oscilloscopePitch: Double = 3
-  static let oscilloscopeInset: Double = 1.5
+  /// The dot-matrix pitch, and the padding that nests the field's rounded ends
+  /// concentrically in the 30 pt capsule's caps: (30 − 27) / 2.
+  static let fieldPitch: Double = 3
+  static let fieldInset: Double = 1.5
 
   public static func grid(for style: HUDStyle, position: HUDPosition) -> HUDDotGrid {
     switch style {
     case .bars, .oscilloscope:
-      // The bars keep their own layout; give them the oscilloscope's grid.
+      // The bars draw with `HUDBarLayout` and never read a dot field; they
+      // share the oscilloscope's so the switch stays total.
       return position.isVertical ? tallOscilloscopeGrid : wideOscilloscopeGrid
     case .yarnCat:
-      return position.isVertical ? tallYarnCatGrid : wideGrid
+      return position.isVertical ? tallYarnCatGrid : wideYarnCatGrid
     }
   }
 
@@ -262,27 +268,20 @@ public enum HUDDotMatrix {
                             showTimer: Bool) -> HUDDotLayout {
     let grid = grid(for: style, position: position)
     switch (style, position.isVertical) {
-    case (.yarnCat, false), (.bars, false):
-      // 18 pt of dots centred in the 30 pt capsule, 12 pt clear of its caps.
-      return HUDDotLayout(grid: grid, pitch: 2, top: 6, leading: 12, bottom: 6, trailing: 12,
-                          timerSpacing: 8, timerMaxWidth: nil)
-    case (.yarnCat, true), (.bars, true):
-      return HUDDotLayout(grid: grid, pitch: 2, top: 12, leading: 8, bottom: 12, trailing: 8,
-                          timerSpacing: 6, timerMaxWidth: nil)
-    case (.oscilloscope, false):
+    case (.bars, false), (.oscilloscope, false), (.yarnCat, false):
       // Edge to edge; a timer takes the trailing cap, clear of its curve.
-      let inset = oscilloscopeInset
-      return HUDDotLayout(grid: grid, pitch: oscilloscopePitch, top: inset, leading: inset,
+      let inset = fieldInset
+      return HUDDotLayout(grid: grid, pitch: fieldPitch, top: inset, leading: inset,
                           bottom: inset, trailing: showTimer ? 12 : inset,
                           timerSpacing: 8, timerMaxWidth: nil)
-    case (.oscilloscope, true):
+    case (.bars, true), (.oscilloscope, true), (.yarnCat, true):
       // The timer beneath shrinks to the field's width, so the capsule stays
-      // 30 pt wide and its caps concentric with the field's ends.
-      let inset = oscilloscopeInset
-      return HUDDotLayout(grid: grid, pitch: oscilloscopePitch, top: inset, leading: inset,
+      // as wide as the field and its caps concentric with the field's ends.
+      let inset = fieldInset
+      return HUDDotLayout(grid: grid, pitch: fieldPitch, top: inset, leading: inset,
                           bottom: showTimer ? 12 : inset, trailing: inset,
                           timerSpacing: 6,
-                          timerMaxWidth: Double(grid.columns) * oscilloscopePitch)
+                          timerMaxWidth: Double(grid.columns) * fieldPitch)
     }
   }
 
@@ -647,6 +646,8 @@ public struct HUDYarn: Equatable, Sendable {
     self.velocity = velocity
     self.spin = spin
   }
+
+  public var speed: Double { velocity.length }
 }
 
 /// A dot-matrix sprite: characters in, intensity and tint out. Shared by every
@@ -677,10 +678,12 @@ struct HUDSprite: Sendable {
 
   private static func cell(_ character: Character) -> Cell {
     switch character {
-    case "#": return Cell(intensity: 0.82, tint: .neutral)
-    case "o": return Cell(intensity: 1, tint: .neutral)
+    case "#": return Cell(intensity: 0.82, tint: .fur)
+    // An eye is a hole in the fur: on a white face only a dark gap reads as an
+    // eye, in Ember and Monochrome alike.
+    case "e": return Cell(intensity: 0, tint: .neutral)
     case "w": return Cell(intensity: 0.95, tint: .warm)
-    case "-": return Cell(intensity: 0.5, tint: .neutral)
+    case "-": return Cell(intensity: 0.5, tint: .fur)
     default: return Cell(intensity: 0, tint: .neutral)
     }
   }
@@ -701,7 +704,7 @@ public struct HUDYarnCatState: Equatable, Sendable {
     case snoozing
     /// The voice stopped: the yarn rolls to rest before the cat curls down.
     case settling
-    /// Ears up, eyes bright, batting the ball back.
+    /// Ears up, eyes bright, batting the ball about.
     case playing
 
     public var title: String {
@@ -717,308 +720,650 @@ public struct HUDYarnCatState: Equatable, Sendable {
   /// 0 curled up … 1 fully awake; eased, so ears and head lift smoothly.
   public var wakefulness: Float = 0
   public var elapsed: Double = 0
-  /// Seconds since the voice was last above the speaking threshold. It starts
-  /// already past the sleep threshold, so a fresh cat is genuinely asleep.
+  /// Seconds since the voice was last heard. It starts already past the sleep
+  /// threshold, so a fresh cat is genuinely asleep.
   public var quietTime: Double = HUDYarnCat.sleepAfter
-  /// The smoothed, responsive voice energy that drives the bounce.
+  /// The smoothed, auto-levelled voice drive, 0…1: how lively the scene is.
   public var energy: Float = 0
-  public var yarn: HUDYarn?
-  /// Recent yarn positions, oldest first, drawn as a faint thread.
-  public var trail: [HUDVector] = []
+  /// The ball of yarn, always there: simmering at rest when the room is quiet.
+  public var yarn = HUDYarn(position: .zero)
 
   public init() {}
 }
 
-/// The yarn cat: snoozing when the room is quiet, then perked up and batting a
-/// ball of yarn as soon as someone speaks.
-public struct HUDYarnCat: Sendable, Equatable {
-  /// Above this raw normalised level the cat wakes and the yarn comes out.
-  public static let speakThreshold: Float = 0.16
-  /// Quiet seconds before the cat curls back down.
-  public static let sleepAfter: Double = 1.0
-  /// Quiet seconds before the resting yarn is gone.
-  public static let yarnLifetime: Double = 1.5
+/// The per-grid scratch a dot-matrix character paints into: the stadium mask,
+/// the live light a frame draws and the phosphor afterglow behind it. Allocated
+/// once per grid, so a 30 fps canvas allocates nothing per frame.
+struct HUDDotBuffers: Equatable, Sendable {
+  private(set) var grid: HUDDotGrid?
+  private(set) var mask: [Float] = []
+  /// The live beam of this frame, and the heat it arrives with.
+  private(set) var light: [Float] = []
+  private(set) var heat: [Float] = []
+  /// The afterglow: a hot core, a cooler tail and the heat left in each dot.
+  private(set) var core: [Float] = []
+  private(set) var tail: [Float] = []
+  private(set) var glowHeat: [Float] = []
 
-  static let catWidth = 9
-  static let catHeight = 6
-  static let yarnRadius = 1.6
-  /// The sprite sits one dot in from the pill's edge.
-  static let catOriginX: Double = 1
-
-  public private(set) var state: HUDYarnCatState
-  private var smoother = HUDLevelSmoother(attack: 0.08, release: 0.35)
-
-  public init() {
-    state = HUDYarnCatState()
+  /// Points the buffers at `grid`, clearing the afterglow that belonged to the
+  /// old one. True when the grid changed (a style or edge switch).
+  @discardableResult
+  mutating func adopt(_ grid: HUDDotGrid) -> Bool {
+    guard self.grid != grid else { return false }
+    self.grid = grid
+    mask = HUDDotMatrix.capsuleMask(grid)
+    let empty = [Float](repeating: 0, count: grid.count)
+    light = empty
+    heat = empty
+    core = empty
+    tail = empty
+    glowHeat = empty
+    return true
   }
+
+  mutating func clearLive() {
+    for index in light.indices {
+      light[index] = 0
+      heat[index] = 0
+    }
+  }
+
+  /// Brightens one dot of the live beam to at least this light and heat.
+  mutating func setLive(_ intensity: Float, heat newHeat: Float, at index: Int) {
+    guard light.indices.contains(index) else { return }
+    light[index] = max(light[index], intensity)
+    heat[index] = max(heat[index], newHeat)
+  }
+
+  /// Adds a soft dot's light and heat to the live beam.
+  mutating func addLive(_ intensity: Float, heat newHeat: Float, at point: HUDVector) {
+    guard intensity > 0, let grid else { return }
+    let x0 = point.x.rounded(.down)
+    let y0 = point.y.rounded(.down)
+    let fx = point.x - x0
+    let fy = point.y - y0
+    for dy in 0...1 {
+      for dx in 0...1 {
+        let weight = (dx == 0 ? 1 - fx : fx) * (dy == 0 ? 1 - fy : fy)
+        let row = Int(y0) + dy, column = Int(x0) + dx
+        guard weight > 0, grid.contains(row: row, column: column) else { continue }
+        let index = grid.index(row: row, column: column)
+        light[index] = max(light[index], Float(weight) * intensity)
+        heat[index] = max(heat[index], newHeat)
+      }
+    }
+  }
+
+  /// Fades the afterglow by `dt`, folds in this frame's live beam and leaves
+  /// the light to draw in `light` and its temperature in `glowHeat`.
+  mutating func fade(dt: Double) {
+    let coreFade = Float(exp(-dt / max(HUDYarnCat.coreDecay, 0.001)))
+    let tailFade = Float(exp(-dt / max(HUDYarnCat.tailDecay, 0.001)))
+    let heatFade = Float(exp(-dt / max(HUDYarnCat.heatDecay, 0.001)))
+    for index in light.indices {
+      let lit = light[index]
+      core[index] = max(lit, core[index] * coreFade)
+      let cooled = tail[index] * tailFade
+      tail[index] = max(lit * HUDYarnCat.tailShare,
+                        cooled >= HUDYarnCat.tailFloor ? cooled : 0)
+      glowHeat[index] = max(heat[index], glowHeat[index] * heatFade)
+      light[index] = max(core[index], tail[index])
+    }
+  }
+}
+
+/// One soft dot of the cat's figure, before the stadium mask.
+struct HUDYarnCatStroke: Equatable, Sendable {
+  let point: HUDVector
+  let intensity: Float
+  let tint: HUDDotTint
+
+  init(_ intensity: Float, tint: HUDDotTint, at point: HUDVector) {
+    self.point = point
+    self.intensity = intensity
+    self.tint = tint
+  }
+}
+
+/// The yarn cat: a cat that dozes in the quiet and perks up, batting a blazing
+/// ball of yarn, as soon as someone speaks.
+///
+/// It is a small simulation, not a function of the current level: an
+/// auto-levelled voice envelope (the oscilloscope's adaptive peak, so a quiet
+/// talker still gets a response) drives the cat's wakefulness, its tail and its
+/// paw, and every syllable onset kicks the ball so it bounces. The yarn keeps a
+/// phosphor afterglow — a hot core and a cooler thread — like the oscilloscope's
+/// ember trails. Everything is advanced by `dt`, so it looks the same at any
+/// frame rate and stays deterministic for tests.
+public struct HUDYarnCat: Sendable, Equatable {
+  // MARK: Voice tuning
+
+  /// Responsive level (after `HUDLevelCurve`) treated as room tone.
+  static let noiseFloor: Float = 0.045
+  /// The auto-level never amplifies beyond this peak, so room tone and the odd
+  /// keyboard click stay calm while a murmur still moves the yarn.
+  static let minimumPeak: Float = 0.4
+  /// How fast the tracked peak relaxes back towards `minimumPeak` (s).
+  static let peakRelease: Double = 2.5
+  /// A word lands in one fast attack; the release holds the gaps between
+  /// syllables, so a normal cadence never drops the cat back to sleep.
+  static let attack: Double = 0.03
+  static let release: Double = 0.1
+  /// The slow average a fresh onset has to beat to kick the yarn (s).
+  static let averageTau: Double = 0.25
+  static let onsetGain: Float = 1.6
+  /// Above this normalised envelope the cat hears a voice.
+  static let hearFloor: Float = 0.14
+  /// Quiet seconds before the cat curls back down…
+  static let sleepAfter: Double = 1.1
+  /// …how fast it perks up, and how slowly it dozes off (s).
+  static let wakeTau: Double = 0.12
+  static let dozeTau: Double = 0.4
+  /// The tail, the paw and the hop follow this slow energy (s).
+  static let energyTau: Double = 0.3
+
+  // MARK: Yarn tuning
+
+  /// Dots per second squared, and how much of a bounce the floor gives back.
+  static let gravity: Double = 42
+  static let restitution: Double = 0.45
+  /// A syllable onset near the floor kicks the ball up this hard…
+  static let bounceImpulse: Double = 8
+  static let onsetImpulse: Double = 13
+  /// …and while a voice continues the ball is lifted just enough to float.
+  static let lift: Double = 22
+  static let maxSpeed: Double = 26
+  /// How hard a kick bats the ball along a wide pill, and how it rolls back
+  /// toward the cat once the voice fades (dots/s, dots/s²).
+  static let batImpulse: Double = 16
+  static let rollBack: Double = 6
+  static let impulseCooldown: Double = 0.1
+  static let quietDamping: Double = 3.5
+  static let yarnRadius: Double = 2.2
+
+  // MARK: Phosphor tuning
+
+  /// The hot core of a yarn dot fades in this long (s)…
+  static let coreDecay: Double = 0.07
+  /// …its ember thread glows on longer, at a share of the ball…
+  static let tailDecay: Double = 0.3
+  static let tailShare: Float = 0.6
+  /// …and a thread below this floor goes dark rather than lingering as dust.
+  static let tailFloor: Float = 0.05
+  /// Every dot keeps cooling at this pace (s), so a trail fades to deep ember.
+  static let heatDecay: Double = 0.17
+
+  // MARK: Look
+
+  /// Unlit dots: the oscilloscope's warm ember charcoal, so the cat sits in a
+  /// dim dot-matrix field instead of floating in black.
+  static let backdrop: Float = 0.085
+  /// The Reduce Motion pose: an awake cat with its yarn on the mat.
+  static let stillWakefulness: Float = 1
+  static let stillEnergy: Float = 0.5
+
+  // MARK: State
+
+  public private(set) var state = HUDYarnCatState()
+  /// The auto-level's tracked peak, in responsive units.
+  public private(set) var peak: Float = 0.5
+  private var envelope: Float = 0
+  private var average: Float = 0
+  private var cooldown: Double = 0
+  private var kicks = 0
+  private var buffers = HUDDotBuffers()
+
+  public init() {}
 
   // MARK: Simulation
 
-  public mutating func advance(dt: Double, level: Float, grid: HUDDotGrid) {
-    let step = min(max(dt, 0), 0.25)
-    state.elapsed += step
-    state.energy = smoother.update(HUDLevelCurve.responsive(level), dt: step)
-
-    let speaking = level > Self.speakThreshold
-    state.quietTime = speaking ? 0 : state.quietTime + step
-
-    // Ease toward the mood so a snore becomes a perk-up, not a cut.
-    let target: Float = speaking ? 1 : (state.quietTime < Self.sleepAfter ? 0.6 : 0)
-    let coefficient = Float(1 - exp(-step / 0.18))
-    state.wakefulness = min(max(state.wakefulness + (target - state.wakefulness) * coefficient, 0), 1)
-    state.mood = speaking ? .playing : (state.quietTime < Self.sleepAfter ? .settling : .snoozing)
-
-    if speaking, state.yarn == nil {
-      state.yarn = spawnYarn(grid: grid)
-      state.trail = []
-    }
-    if state.yarn != nil {
-      stepYarn(grid: grid, dt: step)
-    }
-    if state.quietTime > Self.yarnLifetime {
-      state.yarn = nil
-      state.trail = []
-    }
+  /// Advances by `dt` seconds with a raw `InputLevel.normalized` reading and
+  /// renders the frame, fading the yarn's afterglow by the same `dt`.
+  public mutating func frame(dt: Double, level: Float, grid: HUDDotGrid) -> HUDDotFrame {
+    let step = HUDOscilloscope.clamped(dt)
+    if buffers.adopt(grid) { state.yarn = HUDYarn(position: Self.restPosition(grid)) }
+    advance(dt: step, level: level, grid: grid)
+    return render(dt: step, grid: grid)
   }
 
-  /// The ball enters from the far side: across a wide pill, or dropped from
-  /// above the cat in an upright one where there is no room beside it.
-  private func spawnYarn(grid: HUDDotGrid) -> HUDYarn {
-    let energy = Double(min(max(state.energy, 0), 1))
-    if grid.isWide {
-      return HUDYarn(position: HUDVector(x: Double(grid.columns - 3), y: Double(grid.rows - 3)),
-                     velocity: HUDVector(x: -(10 + 16 * energy), y: -(3 + 4 * energy)))
-    }
-    return HUDYarn(position: HUDVector(x: Double(grid.columns) / 2 - 1, y: 2),
-                   velocity: HUDVector(x: 2 + 4 * energy, y: 6 + 6 * energy))
+  /// Reduce Motion: one cozy still frame — the awake cat, its yarn on the mat
+  /// and the dim backdrop — with no simulation, no afterglow and no time.
+  public static func stillFrame(grid: HUDDotGrid) -> HUDDotFrame {
+    var cat = HUDYarnCat()
+    cat.buffers.adopt(grid)
+    cat.state.mood = .settling
+    cat.state.wakefulness = stillWakefulness
+    cat.state.energy = stillEnergy
+    cat.state.yarn = HUDYarn(position: restPosition(grid))
+    return cat.render(dt: 0, grid: grid)
   }
 
-  /// Gravity, wall bounces and the cat's paw. Sub-stepped so a fast ball can't
-  /// tunnel through the cat between two frames.
-  private mutating func stepYarn(grid: HUDDotGrid, dt: Double) {
-    guard var yarn = state.yarn else { return }
-    let energy = Double(min(max(state.energy, 0), 1))
-    let radius = HUDYarnCat.yarnRadius
-    let minX = radius, maxX = Double(grid.columns - 1) - radius
-    let minY = radius, maxY = Double(grid.rows - 1) - radius
-    let cat = Self.catBox(grid: grid)
-    let gravity = 30 * (0.7 + 0.6 * energy)
-    let restitution = 0.55 + 0.3 * energy
-    // Once the voice stops, the ball rolls gently to rest instead of dying.
-    let quiet = state.quietTime > 0.4
+  private mutating func advance(dt: Double, level: Float, grid: HUDDotGrid) {
+    state.elapsed += dt
+    let responsive = HUDLevelCurve.responsive(level)
+
+    // Auto-level: track the speaker's recent peak, never below the minimum, so
+    // a quiet talker is lifted into the same range as a loud one.
+    let peakFade = Float(exp(-dt / Self.peakRelease))
+    peak = max(responsive, Self.minimumPeak + (peak - Self.minimumPeak) * peakFade)
+    let normalized = min(max((responsive - Self.noiseFloor) / (peak - Self.noiseFloor), 0), 1)
+
+    // Fast attack, a short hold on release: words land at once, gaps don't
+    // drop the scene.
+    let rise = Float(1 - exp(-dt / Self.attack))
+    let fall = Float(1 - exp(-dt / Self.release))
+    envelope += (normalized - envelope) * (normalized > envelope ? rise : fall)
+    average += (envelope - average) * Float(1 - exp(-dt / Self.averageTau))
+    let onset = max(0, envelope - average) * Self.onsetGain
+    state.energy += (envelope - state.energy) * Float(1 - exp(-dt / Self.energyTau))
+
+    let speaking = envelope > Self.hearFloor
+    state.quietTime = speaking ? 0 : state.quietTime + dt
+    state.mood = speaking ? .playing
+      : (state.quietTime < Self.sleepAfter ? .settling : .snoozing)
+
+    // Ease toward the mood, quickly awake and slowly asleep, so a snore
+    // becomes a perk-up and a pause becomes a doze rather than a cut.
+    let target: Float = speaking ? 1 : (state.quietTime < Self.sleepAfter ? 0.55 : 0)
+    let tau = target > state.wakefulness ? Self.wakeTau : Self.dozeTau
+    state.wakefulness += (target - state.wakefulness) * Float(1 - exp(-dt / tau))
+
+    stepYarn(dt: dt, grid: grid, onset: onset)
+  }
+
+  /// Gravity, the pill's floor and walls, and the cat's paws: sub-stepped so a
+  /// fast ball can never tunnel out of its box between two frames.
+  private mutating func stepYarn(dt: Double, grid: HUDDotGrid, onset: Float) {
+    let box = Self.yarnBox(grid)
+    var yarn = state.yarn
+    cooldown = max(0, cooldown - dt)
+    let lift = Double(state.energy)
+
+    // A syllable onset near the floor kicks the ball up and to one side; the
+    // same onset while it is already flying is left alone, so the bounce keeps
+    // its own rhythm instead of being pinned.
+    if onset > 0.08, cooldown == 0, yarn.position.y > box.maxY - 1.2 {
+      let strength = Double(min(onset, 1))
+      kicks += 1
+      yarn.velocity.y = min(yarn.velocity.y, 0) - (Self.bounceImpulse + Self.onsetImpulse * strength)
+      if grid.isWide {
+        // Batted away from the cat across the whole pen; once it is far out,
+        // every few kicks send it bouncing back toward the paws.
+        let reach = (yarn.position.x - box.minX) / max(box.maxX - box.minX, 1)
+        let away = reach < 0.7 && !kicks.isMultiple(of: 4)
+        yarn.velocity.x = (away ? 1 : -1) * (Self.batImpulse * (0.5 + 0.5 * strength))
+      } else {
+        yarn.velocity.x += (kicks.isMultiple(of: 2) ? 1 : -1) * (1.5 + 3.5 * strength)
+      }
+      cooldown = Self.impulseCooldown
+    }
+
+    let gravity = Self.gravity * (0.75 + 0.5 * lift)
+    let quiet = state.quietTime > 0.35
     let steps = max(1, Int((dt / 0.02).rounded(.up)))
     let h = dt / Double(steps)
 
     for _ in 0..<steps {
-      yarn.velocity.y += gravity * h
-      if quiet {
-        let damping = exp(-4 * h)
-        yarn.velocity = yarn.velocity * damping
+      if state.mood == .playing {
+        // Speech lifts the ball: a light float rather than a dead weight.
+        yarn.velocity.y -= Self.lift * lift * h
+      } else if quiet {
+        // Silence: roll gently to rest instead of dying mid-air.
+        yarn.velocity = yarn.velocity * exp(-Self.quietDamping * h)
       }
+      if state.mood != .playing, grid.isWide {
+        // Speech fading: the ball rolls back down the pen to the cat's paws.
+        yarn.velocity.x -= Self.rollBack * h
+      }
+      yarn.velocity.y += gravity * h
+      let speed = yarn.speed
+      if speed > Self.maxSpeed { yarn.velocity = yarn.velocity * (Self.maxSpeed / speed) }
       yarn.position = yarn.position + yarn.velocity * h
 
-      // Pill walls.
-      if yarn.position.x < minX {
-        yarn.position.x = minX
-        yarn.velocity.x = abs(yarn.velocity.x) * restitution
-      } else if yarn.position.x > maxX {
-        yarn.position.x = maxX
-        yarn.velocity.x = -abs(yarn.velocity.x) * restitution
+      if yarn.position.x < box.minX {
+        yarn.position.x = box.minX
+        yarn.velocity.x = abs(yarn.velocity.x) * Self.restitution
+      } else if yarn.position.x > box.maxX {
+        yarn.position.x = box.maxX
+        yarn.velocity.x = -abs(yarn.velocity.x) * Self.restitution
       }
-      if yarn.position.y < minY {
-        yarn.position.y = minY
-        yarn.velocity.y = abs(yarn.velocity.y) * restitution
-      } else if yarn.position.y > maxY {
-        yarn.position.y = maxY
-        yarn.velocity.y = -abs(yarn.velocity.y) * restitution
+      if yarn.position.y < box.minY {
+        yarn.position.y = box.minY
+        yarn.velocity.y = abs(yarn.velocity.y) * Self.restitution
+      } else if yarn.position.y > box.maxY {
+        yarn.position.y = box.maxY
+        yarn.velocity.y = -abs(yarn.velocity.y) * Self.restitution
       }
-
-      // The cat: bat the ball away through the face it came in by. The energy
-      // sets how hard the paw swats, so louder speech is livelier play.
-      let overlaps = yarn.position.x + radius > cat.minX && yarn.position.x - radius < cat.maxX
-        && yarn.position.y + radius > cat.minY && yarn.position.y - radius < cat.maxY
-      if overlaps {
-        let top = (yarn.position.y + radius) - cat.minY
-        let left = (yarn.position.x + radius) - cat.minX
-        let right = cat.maxX - (yarn.position.x - radius)
-        let bottom = cat.maxY - (yarn.position.y - radius)
-        let smallest = min(min(top, left), min(right, bottom))
-        if smallest == top {
-          yarn.position.y = cat.minY - radius
-          yarn.velocity.y = -max(abs(yarn.velocity.y) * restitution, 6 + 8 * energy)
-          if abs(yarn.velocity.x) < 3 {
-            yarn.velocity.x = (yarn.position.x < (cat.minX + cat.maxX) / 2 ? -1 : 1) * (5 + 8 * energy)
-          }
-        } else if smallest == right {
-          yarn.position.x = cat.maxX + radius
-          yarn.velocity.x = max(abs(yarn.velocity.x) * restitution, 10 + 14 * energy)
-          yarn.velocity.y = min(yarn.velocity.y, -(3 + 4 * energy))
-        } else if smallest == left {
-          yarn.position.x = cat.minX - radius
-          yarn.velocity.x = -max(abs(yarn.velocity.x) * restitution, 10 + 14 * energy)
-        } else {
-          yarn.position.y = cat.maxY + radius
-          yarn.velocity.y = abs(yarn.velocity.y) * restitution
-        }
-      }
-
-      yarn.spin += yarn.velocity.length * h
-      if yarn.velocity.length > 4 || !quiet {
-        state.trail.append(yarn.position)
-        if state.trail.count > 10 { state.trail.removeFirst() }
-      }
+      yarn.spin += yarn.speed * h
     }
-
     state.yarn = yarn
-  }
-
-  /// The cat's sprite box in dot space: bottom-left of a wide pill, bottom of
-  /// an upright one, always 9 dots wide and 6 tall.
-  static func catBox(grid: HUDDotGrid) -> (minX: Double, maxX: Double, minY: Double, maxY: Double) {
-    let minY = Double(grid.rows - catHeight)
-    return (catOriginX, catOriginX + Double(catWidth - 1), minY, minY + Double(catHeight - 1))
   }
 
   // MARK: Rendering
 
-  /// Reduce Motion: one cozy still frame, no simulation.
-  public func stillFrame(grid: HUDDotGrid, level: Float) -> HUDDotFrame {
-    let awake = level > Self.speakThreshold
-    var still = HUDYarnCatState()
-    still.wakefulness = awake ? 1 : 0
-    still.mood = awake ? .playing : .snoozing
-    still.energy = HUDLevelCurve.responsive(level)
-    if awake {
-      // The yarn is mid-play, not resting: no fade-out in a still frame.
-      still.quietTime = 0
-      still.yarn = HUDYarn(position: HUDVector(
-        x: Double(grid.columns) * (grid.isWide ? 0.55 : 0.5),
-        y: Double(grid.rows - Self.catHeight - 2)))
-    }
-    return render(grid: grid, state: still)
-  }
-
-  public func frame(grid: HUDDotGrid, level: Float, reduceMotion: Bool) -> HUDDotFrame {
-    reduceMotion ? stillFrame(grid: grid, level: level) : render(grid: grid, state: state)
-  }
-
-  private func render(grid: HUDDotGrid, state: HUDYarnCatState) -> HUDDotFrame {
+  private mutating func render(dt: Double, grid: HUDDotGrid) -> HUDDotFrame {
     var frame = HUDDotFrame(grid: grid)
-    let wake = Double(min(max(state.wakefulness, 0), 1))
-    // Breathing: a slow rise and fall, deeper asleep than awake.
-    let breath = sin(state.elapsed * 2 * .pi / 2.6)
-    let bob = -breath * (0.3 * (1 - wake) + 0.05)
-    let origin = HUDVector(
-      x: Self.catOriginX,
-      y: Double(grid.rows - Self.catHeight) + (1 - wake) * 0.45 + bob)
+    // The dim dot-matrix backdrop: the same warm ember charcoal the
+    // oscilloscope rests on (a neutral charcoal in Monochrome, which maps the
+    // ember tint through its own ramp).
+    for index in grid.indices { frame.set(HUDDot(Self.backdrop, tint: .ember), at: index) }
+    for stroke in figureStrokes(grid: grid) {
+      frame.blend(stroke.intensity, tint: stroke.tint, at: stroke.point)
+    }
+    drawYarn(dt: dt, grid: grid, into: &frame)
 
-    for row in 0..<Self.catHeight {
-      for column in 0..<Self.catWidth {
-        let sleeping = Self.sleepingCat.cell(row: row, column: column)
-        let awake = Self.awakeCat.cell(row: row, column: column)
-        let intensity = sleeping.intensity + (awake.intensity - sleeping.intensity) * Float(wake)
-        guard intensity > 0.02 else { continue }
-        let tint = awake.intensity >= sleeping.intensity ? awake.tint : sleeping.tint
-        frame.blend(intensity, tint: tint,
-                    at: HUDVector(x: origin.x + Double(column), y: origin.y + Double(row)))
-      }
-    }
-
-    if let yarn = state.yarn {
-      // Fade the resting ball out rather than popping it off.
-      let fade = Float(min(max(1 - (state.quietTime - 1.0) / 0.5, 0), 1))
-      draw(yarn, fade: fade, trail: state.trail, grid: grid, into: &frame)
-    }
-    if state.wakefulness < 0.5 {
-      drawSleepZ(grid: grid, state: state, into: &frame)
-    }
-    if state.wakefulness > 0.4 {
-      drawPaw(grid: grid, state: state, into: &frame)
+    // The stadium mask: nothing leaves the capsule's rounded ends, and every
+    // dot dims with the capsule's own curve.
+    for index in grid.indices {
+      let dot = frame[index]
+      guard dot.intensity > 0 else { continue }
+      frame.set(HUDDot(dot.intensity * buffers.mask[index], tint: dot.tint, heat: dot.heat),
+                at: index)
     }
     return frame
   }
 
-  private func draw(_ yarn: HUDYarn, fade: Float, trail: [HUDVector],
-                    grid: HUDDotGrid, into frame: inout HUDDotFrame) {
-    guard fade > 0 else { return }
-    for (index, point) in trail.enumerated() {
-      let along = Float(index + 1) / Float(trail.count + 1)
-      frame.blend(0.3 * along * fade, tint: .warm, at: point)
-    }
-    let radius = Self.yarnRadius
-    for row in 0..<grid.rows {
-      for column in 0..<grid.columns {
-        let dx = Double(column) - yarn.position.x
-        let dy = Double(row) - yarn.position.y
-        let distance = (dx * dx + dy * dy).squareRoot()
-        guard distance < radius else { continue }
-        frame.add(Float(1 - distance / radius) * 0.95 * fade, tint: .warm,
-                  row: row, column: column)
+  /// Every soft dot the cat, its tail, the sleeping z and the paw would blend
+  /// this frame, before the stadium mask: the tests check these coordinates
+  /// against the grid and the mask directly.
+  func figureStrokes(grid: HUDDotGrid) -> [HUDYarnCatStroke] {
+    var strokes: [HUDYarnCatStroke] = []
+    strokes.reserveCapacity(160)
+    drawCat(grid: grid, into: &strokes)
+    drawTail(grid: grid, into: &strokes)
+    if state.wakefulness < 0.5 { drawSleepZ(grid: grid, into: &strokes) }
+    if state.wakefulness > 0.4 { drawPaw(grid: grid, into: &strokes) }
+    return strokes
+  }
+
+  /// The sprite, cross-faded from the curled pose to the awake one by
+  /// `wakefulness`, sitting on the floor and breathing.
+  private func drawCat(grid: HUDDotGrid, into strokes: inout [HUDYarnCatStroke]) {
+    let sprites = Self.sprites(for: grid)
+    let origin = Self.catOrigin(grid)
+    let wake = Double(min(max(state.wakefulness, 0), 1))
+    let breath = sin(state.elapsed * 2 * .pi / 2.6)
+    // Breathing lifts the cat off its floor row and never sinks it through:
+    // on a 9-row wide pill the sprite's bottom row is the field's last row.
+    let lift = (1 + breath) / 2 * (0.3 * (1 - wake) + 0.06)
+    let top = HUDVector(x: origin.x, y: origin.y - lift)
+    for row in 0..<sprites.awake.height {
+      for column in 0..<sprites.awake.width {
+        let sleeping = sprites.sleeping.cell(row: row, column: column)
+        let awake = sprites.awake.cell(row: row, column: column)
+        let intensity = sleeping.intensity + (awake.intensity - sleeping.intensity) * Float(wake)
+        guard intensity > 0.02 else { continue }
+        // Whichever pose contributes the light decides its tint, so a dozing
+        // cat's closed eyes never inherit the awake pose's amber.
+        let awakeShare = awake.intensity * Float(wake)
+        let sleepingShare = sleeping.intensity * Float(1 - wake)
+        let tint = awakeShare >= sleepingShare ? awake.tint : sleeping.tint
+        strokes.append(HUDYarnCatStroke(intensity, tint: tint,
+                    at: HUDVector(x: top.x + Double(column), y: top.y + Double(row))))
       }
+    }
+  }
+
+  /// The tail, drawn beside the body and swishing with the cat's energy.
+  private func drawTail(grid: HUDDotGrid, into strokes: inout [HUDYarnCatStroke]) {
+    let sprites = Self.sprites(for: grid)
+    let origin = Self.catOrigin(grid)
+    let wake = Double(state.wakefulness)
+    let energy = Double(state.energy)
+    let swish = sin(state.elapsed * 2.3) * (0.3 + 1.1 * max(wake, energy))
+    let points: [HUDVector]
+    if grid.isWide {
+      // Behind the rump (the leading end): curling up when awake, laid flat
+      // along the floor when the cat is lying down.
+      let up: [HUDVector] = [
+        HUDVector(x: origin.x + 1, y: origin.y + 4),
+        HUDVector(x: origin.x + 0.2, y: origin.y + 3),
+        HUDVector(x: origin.x + 0.1 + swish * 0.25, y: origin.y + 2),
+        HUDVector(x: origin.x + 0.6 + swish * 0.5, y: origin.y + 1),
+      ]
+      // Lying down, it trails back from the rump and curls its tip up, inside
+      // the field's last full rows rather than off the bottom edge.
+      let down: [HUDVector] = [
+        HUDVector(x: origin.x + 2, y: origin.y + 5),
+        HUDVector(x: origin.x + 1, y: origin.y + 5.6),
+        HUDVector(x: origin.x + 0.2, y: origin.y + 6),
+        HUDVector(x: origin.x - 0.5 + swish * 0.2, y: origin.y + 5.4),
+      ]
+      // Snapped to whole dots: a tail split across two dots reads as dust.
+      points = zip(up, down).map { pair in
+        let point = pair.1 + (pair.0 - pair.1) * wake
+        return HUDVector(x: point.x.rounded(), y: point.y.rounded())
+      }
+    } else {
+      // Up the last column beside the haunch: the 9-column pill has one
+      // column free to the cat's side, and the tail flicks within it.
+      let base = HUDVector(x: origin.x + Double(sprites.awake.width),
+                           y: origin.y + Double(sprites.awake.height) - 2)
+      points = [
+        HUDVector(x: base.x, y: base.y),
+        HUDVector(x: base.x, y: base.y - 1),
+        HUDVector(x: base.x, y: (base.y - 2 + swish * 0.4).rounded()),
+      ]
+    }
+    for (index, point) in points.enumerated() {
+      // Full strength: a blend across two dots halves each one, and a dim tail
+      // reads as dust beside a crisp cat.
+      strokes.append(HUDYarnCatStroke(index == 0 ? 1 : 0.92 - 0.06 * Float(index), tint: .fur, at: point))
     }
   }
 
   /// A drifting `z` while the cat is down: up and to the right, fading.
-  private func drawSleepZ(grid: HUDDotGrid, state: HUDYarnCatState, into frame: inout HUDDotFrame) {
-    let cycle = state.elapsed.truncatingRemainder(dividingBy: 2.8) / 2.8
-    let fade = Float(min(max(1 - Double(state.wakefulness) * 2, 0), 1) * (1 - cycle))
+  private func drawSleepZ(grid: HUDDotGrid, into strokes: inout [HUDYarnCatStroke]) {
+    let fade = Float(min(max(1 - Double(state.wakefulness) * 2, 0), 1))
     guard fade > 0.02 else { return }
-    let origin = HUDVector(
-      x: min(Double(grid.columns - 2),
-             Self.catOriginX + Double(Self.catWidth) - 1 + cycle * 1.5),
-      y: Double(grid.rows - Self.catHeight) - 1 - cycle * 2.4)
+    let cycle = state.elapsed.truncatingRemainder(dividingBy: 2.8) / 2.8
+    let sprites = Self.sprites(for: grid)
+    let origin = Self.catOrigin(grid)
+    let start: HUDVector
+    if grid.isWide {
+      // Above the resting ball, clear of the ears: the 9-row field leaves two
+      // rows beside a 7-dot cat, so the z drifts up in the empty corner.
+      start = HUDVector(x: origin.x + Double(sprites.awake.width) - 1 + cycle * 1.5,
+                        y: 1.2 - cycle)
+    } else {
+      // Beside the ball rather than behind it: the 9-column pill has no room
+      // above the cat, and the yarn rests just over its head.
+      start = HUDVector(x: Double(grid.columns - 3),
+                        y: origin.y - 2 - cycle * 2)
+    }
+    let strength = Float(1 - cycle) * fade
     for row in 0..<Self.sleepZ.height {
       for column in 0..<Self.sleepZ.width {
         let cell = Self.sleepZ.cell(row: row, column: column)
         guard cell.intensity > 0 else { continue }
-        frame.blend(cell.intensity * fade, at: HUDVector(x: origin.x + Double(column),
-                                                        y: origin.y + Double(row)))
+        strokes.append(HUDYarnCatStroke(cell.intensity * strength, tint: .fur,
+                    at: HUDVector(x: start.x + Double(column), y: start.y + Double(row))))
       }
     }
   }
 
-  /// A paw batting in time with the yarn: out to the side on a wide pill, up
-  /// above the head on an upright one.
-  private func drawPaw(grid: HUDDotGrid, state: HUDYarnCatState, into frame: inout HUDDotFrame) {
-    guard state.energy > 0.15 else { return }
-    let swing = sin(state.elapsed * 8)
+  /// A paw batting at the yarn: out to the side on a wide pill, up above the
+  /// head on an upright one.
+  private func drawPaw(grid: HUDDotGrid, into strokes: inout [HUDYarnCatStroke]) {
+    guard state.energy > 0.2 else { return }
+    let sprites = Self.sprites(for: grid)
+    let origin = Self.catOrigin(grid)
+    let swing = sin(state.elapsed * 9)
     let point: HUDVector
     if grid.isWide {
-      point = HUDVector(x: Self.catOriginX + Double(Self.catWidth) + 0.2 + swing * 0.5,
-                        y: Double(grid.rows - 3) - swing * 1.2)
+      // A front paw reaching forward from the chest toward the ball.
+      point = HUDVector(x: origin.x + Double(sprites.awake.width) - 4 + swing * 0.8,
+                        y: origin.y + 5 - swing * 0.9)
     } else {
-      point = HUDVector(x: Double(grid.columns) / 2 + swing * 0.6,
-                        y: Double(grid.rows - Self.catHeight) - 1 + swing * 0.4)
+      point = HUDVector(x: Double(grid.columns) / 2 + swing * 0.7,
+                        y: origin.y - 0.8 - swing * 0.5)
     }
-    frame.blend(0.9, at: point)
+    strokes.append(HUDYarnCatStroke(0.95, tint: .fur, at: point))
+  }
+
+  /// The yarn: a blazing ball with a trailing thread, both phosphorescent.
+  private mutating func drawYarn(dt: Double, grid: HUDDotGrid, into frame: inout HUDDotFrame) {
+    buffers.clearLive()
+    let yarn = state.yarn
+    let radius = Self.yarnRadius
+    let blaze = Float(0.65 + 0.35 * min(max(state.wakefulness, 0), 1))
+    let low = (row: max(0, Int((yarn.position.y - radius).rounded(.down))),
+               end: min(grid.rows - 1, Int((yarn.position.y + radius).rounded(.up))),
+               column: max(0, Int((yarn.position.x - radius).rounded(.down))),
+               endColumn: min(grid.columns - 1, Int((yarn.position.x + radius).rounded(.up))))
+    if low.row <= low.end, low.column <= low.endColumn {
+      for row in low.row...low.end {
+        for column in low.column...low.endColumn {
+          let dx = Double(column) - yarn.position.x
+          let dy = Double(row) - yarn.position.y
+          let distance = (dx * dx + dy * dy).squareRoot()
+          guard distance < radius else { continue }
+          let core = Float(1 - distance / radius)
+          let index = grid.index(row: row, column: column)
+          buffers.setLive(max(buffers.light[index], (0.5 + 0.5 * core) * blaze),
+                          heat: max(buffers.heat[index], 0.5 + 0.5 * core), at: index)
+        }
+      }
+    }
+    let speed = yarn.speed
+    if speed > 2.5 {
+      for step in 0..<Self.trailSteps {
+        // A glowing ember thread, not dust: bright enough to climb the ramp to
+        // amber, and hot so it carries a little halo of its own.
+        let strength = (0.5 + 0.3 * Float(min(speed / 10, 1))) * (1 - 0.2 * Float(step))
+        buffers.addLive(strength * blaze, heat: 0.72 - 0.1 * Float(step),
+                        at: trailPoint(step, grid: grid))
+      }
+    }
+    buffers.fade(dt: dt)
+    for index in grid.indices {
+      let glow = buffers.light[index]
+      guard glow > 0.02 else { continue }
+      let previous = frame[index]
+      frame.set(HUDDot(previous.intensity + glow,
+                       tint: glow >= previous.intensity ? .ember : previous.tint,
+                       heat: max(previous.heat, buffers.glowHeat[index])), at: index)
+    }
+  }
+
+  static let trailSteps = 4
+
+  /// One dot of the yarn's trailing thread, behind the ball and clamped into
+  /// the box the ball plays in, so a thread that has just bounced off a wall
+  /// never reaches past it into the capsule's caps or off the grid.
+  func trailPoint(_ step: Int, grid: HUDDotGrid) -> HUDVector {
+    let yarn = state.yarn
+    let speed = yarn.speed
+    guard speed > 0 else { return yarn.position }
+    let behind = yarn.position - (yarn.velocity / speed) * (Self.yarnRadius * 1.3 + Double(step) * 1.1)
+    let box = Self.yarnBox(grid)
+    return HUDVector(x: min(max(behind.x, box.minX), box.maxX),
+                     y: min(max(behind.y, box.minY), box.maxY))
+  }
+
+  // MARK: Geometry
+
+  /// The two poses of the cat, each drawn for its own pill: a 16 × 8 profile
+  /// on a 9-row wide pill, and 7 wide by 10 tall on a 9-column upright one,
+  /// leaving the last column for its tail.
+  static func sprites(for grid: HUDDotGrid) -> (awake: HUDSprite, sleeping: HUDSprite) {
+    grid.isWide ? (wideAwakeCat, wideSleepingCat) : (tallAwakeCat, tallSleepingCat)
+  }
+
+  /// The sprite's top-left dot: clear of the leading curve on a wide pill, and
+  /// just above the bottom cap's fade on an upright one, so the paws never sit
+  /// in a dot the mask has already dimmed.
+  static func catOrigin(_ grid: HUDDotGrid) -> HUDVector {
+    let sprite = sprites(for: grid).awake
+    if grid.isWide {
+      return HUDVector(x: 3, y: Double(grid.rows - sprite.height))
+    }
+    return HUDVector(x: 1, y: Double(grid.rows - 4 - sprite.height))
+  }
+
+  /// The box the ball's centre plays in: beside the cat on a wide pill, and
+  /// above its head on an upright one, whose 30 pt width has no room beside
+  /// the cat.
+  static func yarnBox(_ grid: HUDDotGrid) -> (minX: Double, maxX: Double,
+                                              minY: Double, maxY: Double) {
+    let radius = yarnRadius
+    let sprite = sprites(for: grid).awake
+    let origin = catOrigin(grid)
+    if grid.isWide {
+      return (origin.x + Double(sprite.width) + 0.6 + radius,
+              Double(grid.columns - 4) - radius,
+              radius + 0.2,
+              Double(grid.rows - 1) - radius)
+    }
+    return (radius + 1, Double(grid.columns - 2) - radius,
+            radius + 1.5, origin.y - radius)
+  }
+
+  static func restPosition(_ grid: HUDDotGrid) -> HUDVector {
+    let box = yarnBox(grid)
+    return HUDVector(x: grid.isWide ? box.minX : (box.minX + box.maxX) / 2, y: box.maxY)
   }
 
   // MARK: Sprites
 
-  /// A sitting cat, ears up, eyes bright, warm nose: 9 × 6 dots.
-  static let awakeCat = HUDSprite(rows: [
-    "..#...#..",
-    ".#######.",
-    ".#o###o#.",
-    ".###w###.",
-    "-########",
-    "--#####--",
+  /// A side-profile cat facing the yarn: pointed ears, a dark eye, a warm
+  /// nose, a body on four legs. 16 × 8 dots on the 9-row wide pill; the tail
+  /// is drawn behind it so it can curl up and swish.
+  static let wideAwakeCat = HUDSprite(rows: [
+    "..........#..#..",
+    "..........####..",
+    "..........##e##.",
+    "..........#####w",
+    "..#########.....",
+    ".###########....",
+    "..##.....##.....",
+    "..##.....##.....",
   ])
 
-  /// The same cat curled down, ears lowered and eyes closed.
-  static let sleepingCat = HUDSprite(rows: [
-    ".........",
-    "..#...#..",
-    ".#######.",
-    ".#-###-#.",
-    "-########",
-    "--#####--",
+  /// The same cat lying down: head low on its paws, ears relaxed, eye shut.
+  static let wideSleepingCat = HUDSprite(rows: [
+    "................",
+    "................",
+    "................",
+    "...........#..#.",
+    "...........####.",
+    "...#########-##w",
+    "..#############.",
+    ".##############.",
+  ])
+
+  /// The upright pill's cat: 7 × 10 dots, front-facing, two-dot-tall dark
+  /// eyes framed by fur so they read at 3 pt, and a warm nose beneath.
+  static let tallAwakeCat = HUDSprite(rows: [
+    "#.....#",
+    "##...##",
+    "#######",
+    "#e###e#",
+    "#e###e#",
+    "###w###",
+    ".#####.",
+    "#######",
+    "#######",
+    "##...##",
+  ])
+
+  static let tallSleepingCat = HUDSprite(rows: [
+    ".......",
+    ".......",
+    ".......",
+    "#.....#",
+    "##...##",
+    "#######",
+    "#-###-#",
+    "###w###",
+    "#######",
+    "#######",
   ])
 
   static let sleepZ = HUDSprite(rows: [
-    "##",
-    ".#",
-    "##",
+    "###",
+    ".#.",
+    "###",
   ])
 }
 
@@ -1065,8 +1410,9 @@ public struct HUDDotMatrixScene: Sendable {
       guard !reduceMotion else { return HUDOscilloscope.stillFrame(grid: grid) }
       return oscilloscope.frame(dt: step, level: level, grid: grid)
     case .yarnCat:
-      if !reduceMotion { yarnCat.advance(dt: step, level: level, grid: grid) }
-      return yarnCat.frame(grid: grid, level: level, reduceMotion: reduceMotion)
+      // One cozy still pose under Reduce Motion: no time, no afterglow.
+      guard !reduceMotion else { return HUDYarnCat.stillFrame(grid: grid) }
+      return yarnCat.frame(dt: step, level: level, grid: grid)
     }
   }
 }

@@ -222,16 +222,42 @@ import Testing
     let root = try Root(); defer { root.cleanup() }
     let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
     var settings = AppSettings()
-    settings.hud = AppSettings.HUD(position: .right, showTimer: false, style: .yarnCat)
+    settings.hud = AppSettings.HUD(position: .right, showTimer: false, style: .yarnCat,
+                                   palette: .monochrome)
     try store.save(settings)
     #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false,
-                                                         style: .yarnCat))
+                                                         style: .yarnCat,
+                                                         palette: .monochrome))
     // The file carries the documented keys.
     let object = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as! [String: Any]
     let hud = object["hud"] as! [String: Any]
     #expect(hud["position"] as? String == "right")
     #expect(hud["show_timer"] as? Bool == false)
     #expect(hud["style"] as? String == "yarn_cat")
+    #expect(hud["palette"] as? String == "monochrome")
+  }
+
+  /// The colour palette decodes leniently like the style: a missing key, an
+  /// unknown name or no `hud` at all falls back to Ember, and a bad value only
+  /// costs its own key.
+  @Test func hudPaletteDecodesLeniently() throws {
+    let plain = try SettingsStore.decode(Data(#"{"schema_version":1}"#.utf8))
+    #expect(plain.hud.palette == .ember)
+    let noPalette = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"style":"oscilloscope"}}"#.utf8))
+    #expect(noPalette.hud.palette == .ember)
+    let unknown = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"palette":"sepia"}}"#.utf8))
+    #expect(unknown.hud.palette == .ember)
+    let mono = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"palette":"monochrome"}}"#.utf8))
+    #expect(mono.hud.palette == .monochrome)
+    // A bad palette doesn't cost its neighbours, and vice versa.
+    let mixed = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"style":"oscilloscope","palette":"Monochrome"}}"#.utf8))
+    #expect(mixed.hud == AppSettings.HUD(style: .oscilloscope))
+    let typed = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"style":"bars","palette":2}}"#.utf8))
+    #expect(typed.hud == AppSettings.HUD())
+    // And it round-trips through Codable, key included.
+    let stored = AppSettings.HUD(palette: .monochrome)
+    let data = try JSONEncoder().encode(stored)
+    #expect(try JSONDecoder().decode(AppSettings.HUD.self, from: data) == stored)
   }
 
   @Test func hudSettingValidation() throws {
@@ -249,20 +275,27 @@ import Testing
       #expect(throws: Never.self) { try store.set("hud.style", value: style.rawValue) }
       #expect(store.load().settings.hud.style == style)
     }
+    for palette in HUDPalette.allCases {
+      #expect(throws: Never.self) { try store.set("hud.palette", value: palette.rawValue) }
+      #expect(store.load().settings.hud.palette == palette)
+    }
     let bad: [(String, String)] = [
       ("hud.position", "centre"), ("hud.position", "Bottom"), ("hud.position", ""),
       ("hud.position", "left "), ("hud.show_timer", "yes"), ("hud.show_timer", ""),
       ("hud.style", "Bars"), ("hud.style", "yarn cat"), ("hud.style", "yarnCat"),
       ("hud.style", "oscilloscope "), ("hud.style", ""),
+      ("hud.palette", "Monochrome"), ("hud.palette", "mono"), ("hud.palette", "ember "),
+      ("hud.palette", ""),
     ]
     for (key, value) in bad {
       #expect(throws: SettingsStore.InvalidSetting.self, "\(key)=\(value)") {
         try store.set(key, value: value)
       }
     }
-    // The refusals changed nothing.
+    // The refusals changed nothing: the last valid palette was monochrome.
     #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false,
-                                                         style: .yarnCat))
+                                                         style: .yarnCat,
+                                                         palette: .monochrome))
   }
 
   // MARK: Cohere Transcribe 2.0 Nano

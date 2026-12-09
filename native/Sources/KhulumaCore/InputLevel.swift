@@ -9,17 +9,3 @@ public enum InputLevel {
     return min(max((db + 50) / 38, 0), 1)
   }
 }
-
-/// The last N levels, oldest first, for the indicator's bars.
-public struct LevelHistory {
-  public private(set) var levels: [Float]
-
-  public init(count: Int) {
-    levels = [Float](repeating: 0, count: count)
-  }
-
-  public mutating func push(_ level: Float) {
-    levels.removeFirst()
-    levels.append(level)
-  }
-}
