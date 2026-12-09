@@ -1390,14 +1390,15 @@ extension RecordingHUDPaletteTests {
   }
 }
 
-/// The transcribing pill: TRANSCRIBING spelled in a 5-row dot font that
-/// breathes inside a matte-black stadium capsule, and a breathing dot column
-/// when the indicator stands upright. The simulation is a pure function of
-/// time, so every frame here is exact rather than accumulated.
+/// The transcribing pill: TRANSCRIBING spelled in a proportional 7-row micro
+/// font that breathes inside the recording dot-matrix pill's own capsule, and a
+/// breathing dot diamond when the indicator stands upright. The simulation is a
+/// pure function of time, so every frame here is exact rather than accumulated.
 @Suite struct RecordingHUDTranscribingTests {
   static let wide = HUDTranscribing.wideGrid
   static let tall = HUDTranscribing.tallGrid
   static let glyphs = HUDTranscribing.glyphDots(in: HUDTranscribing.wideGrid)
+  static let letters = Set("TRANSCRIBING").sorted()
 
   /// The column of the hottest dot along a wide pill (or the row of a tall one).
   static func hottest(_ frame: HUDDotFrame) -> Int {
@@ -1406,125 +1407,170 @@ extension RecordingHUDPaletteTests {
     return grid.isWide ? grid.column(of: hottest) : grid.row(of: hottest)
   }
 
-  static func lit(_ frame: HUDDotFrame, above threshold: Float) -> Int {
-    frame.dots.reduce(0) { $1.intensity > threshold ? $0 + 1 : $0 }
+  static func bright(_ frame: HUDDotFrame, above threshold: Float = 0.6) -> Int {
+    frame.dots.filter { $0.intensity > threshold }.count
+  }
+
+  // MARK: The capsule
+
+  /// No size jump when recording becomes transcribing: the two pills' outer
+  /// capsules are identical, dot for dot, on every edge.
+  @Test func thePillIsTheRecordingPillsOwnCapsule() {
+    for position in HUDPosition.allCases {
+      let mine = HUDTranscribing.layout(position: position)
+      let recording = HUDDotMatrix.layout(for: .oscilloscope, position: position,
+                                         showTimer: false)
+      #expect(mine.capsuleWidth == recording.capsuleWidth, "\(position)")
+      #expect(mine.capsuleHeight == recording.capsuleHeight, "\(position)")
+      #expect(mine.fieldWidth + mine.leading + mine.trailing == recording.capsuleWidth)
+      #expect(mine.fieldHeight + mine.top + mine.bottom == recording.capsuleHeight)
+    }
+
+    // Horizontal: a 120 × 26 pt micro field in 2 pt above and below and 1.5 pt
+    // beside, inside the oscilloscope's 123 × 30 pt capsule.
+    for position in [HUDPosition.bottom, .top] {
+      let wide = HUDTranscribing.layout(position: position)
+      #expect(wide.grid == HUDDotGrid(rows: 13, columns: 60))
+      #expect(wide.pitch == 2)
+      #expect(wide.fieldWidth == 120)
+      #expect(wide.fieldHeight == 26)
+      #expect([wide.top, wide.leading, wide.bottom, wide.trailing] == [2, 1.5, 2, 1.5])
+      #expect(wide.capsuleWidth == 123)
+      #expect(wide.capsuleHeight == 30)
+      #expect(wide.timerMaxWidth == nil)
+    }
+
+    // Upright: the oscilloscope's own 40 × 9 dots at 3 pt, so the capsule is
+    // the recording pill's 30 × 123 pt exactly.
+    for position in [HUDPosition.left, .right] {
+      let tall = HUDTranscribing.layout(position: position)
+      #expect(tall.grid == HUDDotMatrix.grid(for: .oscilloscope, position: position))
+      #expect(tall.grid == HUDDotGrid(rows: 40, columns: 9))
+      #expect(tall.pitch == 3)
+      #expect(tall.fieldWidth == 27)
+      #expect(tall.fieldHeight == 120)
+      #expect([tall.top, tall.leading, tall.bottom, tall.trailing] == [1.5, 1.5, 1.5, 1.5])
+      #expect(tall.capsuleWidth == 30)
+      #expect(tall.capsuleHeight == 123)
+    }
   }
 
   // MARK: The word
 
-  @Test func wordIsSpelledInADistinctFiveRowFont() {
+  @Test func theWordIsProportionalAndLegible() {
     #expect(HUDTranscribing.word == "TRANSCRIBING")
     #expect(HUDTranscribing.word.count == 12)
-    #expect(HUDTranscribing.glyphWidth == 5)
-    #expect(HUDTranscribing.glyphHeight == 5)
+    #expect(HUDTranscribing.glyphHeight == 7)
     #expect(HUDTranscribing.letterSpacing == 1)
-    // 12 five-dot glyphs and the 11 one-dot gaps between them, plus the blank
-    // columns that keep the word clear of the capsule's rounded ends.
-    #expect(HUDTranscribing.wordColumns == 12 * 5 + 11)
-    #expect(Self.wide == HUDDotGrid(rows: 9, columns: 71 + 2 * HUDTranscribing.sideInset))
-    #expect(HUDTranscribing.wordTop == 2)
+    #expect(HUDTranscribing.maxGlyphWidth == 4)
 
-    // Every letter is a 5 × 5 bitmap with lit dots.
-    for letter in Set("TRANSCRIBING") {
+    // Proportional letters: a bare one-dot I, three-dot T/S/C, four-dot
+    // N/R/B/G/A — 39 glyph columns and the 11 one-dot gaps make 50 of the
+    // field's 60 columns, centred with five blank columns at each end.
+    #expect(HUDTranscribing.glyphWidth("I") == 1)
+    for letter in ["T", "S", "C"] {
+      #expect(HUDTranscribing.glyphWidth(Character(letter)) == 3, "\(letter)")
+    }
+    for letter in ["R", "A", "N", "B", "G"] {
+      #expect(HUDTranscribing.glyphWidth(Character(letter)) == 4, "\(letter)")
+    }
+    #expect(HUDTranscribing.wordColumns == 39 + 11)
+    #expect(HUDTranscribing.wordColumns >= 47 && HUDTranscribing.wordColumns <= 50)
+    #expect(HUDTranscribing.sideInset == 5)
+    #expect(HUDTranscribing.wordTop == 3)
+    #expect(HUDTranscribing.wordTop + HUDTranscribing.glyphHeight
+              < HUDTranscribing.wideGrid.rows)
+
+    // Every letter is a full 7-row, proportional bitmap with no blank row and
+    // real ink, so nothing reads as a stray dot at 2 pt.
+    var shapes: Set<String> = []
+    for letter in Self.letters {
       let glyph = HUDTranscribing.glyph(letter)
-      #expect(glyph.count == 5, "\(letter)")
-      #expect(glyph.allSatisfy { $0.count == 5 }, "\(letter)")
-      #expect(glyph.flatMap { $0 }.contains(true), "\(letter)")
+      #expect(glyph.count == HUDTranscribing.glyphHeight, "\(letter)")
+      #expect(glyph.allSatisfy { $0.count == HUDTranscribing.glyphWidth(letter) },
+              "\(letter)")
+      #expect(glyph.allSatisfy { $0.contains(true) }, "\(letter) has a blank row")
+      // At least a full-height bar of ink: a one-dot-wide I lights all seven
+      // of its rows, and every wider glyph lights more.
+      #expect(glyph.flatMap { $0 }.filter { $0 }.count >= HUDTranscribing.glyphHeight,
+              "\(letter) is too thin")
+      shapes.insert(glyph.map { $0.map { $0 ? "1" : "0" }.joined() }.joined(separator: "/"))
     }
-    // Every letter is a different shape, so a word can be read…
-    let shapes = Set("TRANSCRIBING").map { letter in
-      HUDTranscribing.glyph(letter).flatMap { $0 }.map { $0 ? "1" : "0" }.joined()
-    }
-    #expect(Set(shapes).count == 9)
-    // …and the pairs the pill must never confuse are not.
+    #expect(shapes.count == 9)
+    // …and the pairs the pill must never confuse are not each other.
     #expect(HUDTranscribing.glyph("R") != HUDTranscribing.glyph("A"))
     #expect(HUDTranscribing.glyph("C") != HUDTranscribing.glyph("G"))
     #expect(HUDTranscribing.glyph("B") != HUDTranscribing.glyph("R"))
+    #expect(HUDTranscribing.glyph("B") != HUDTranscribing.glyph("G"))
     // An unknown letter is blank rather than a crash.
     #expect(HUDTranscribing.glyph("Q").flatMap { $0 }.allSatisfy { !$0 })
 
-    // The whole word's lit dots, and the empty column between each pair.
-    #expect(Self.glyphs.count == 157)
-    for letter in 0..<12 {
-      let left = HUDTranscribing.sideInset + letter * (HUDTranscribing.glyphWidth
-                                                       + HUDTranscribing.letterSpacing)
-      for column in left..<(left + HUDTranscribing.glyphWidth) {
+    // Each letter starts on its own column and every gap between letters is a
+    // clean one-dot space.
+    for (index, letter) in HUDTranscribing.word.enumerated() {
+      let left = HUDTranscribing.letterColumn(index)
+      #expect(left == HUDTranscribing.sideInset + HUDTranscribing.letterStarts[index])
+      let width = HUDTranscribing.glyphWidth(letter)
+      for column in left..<(left + width) {
         let lit = (0..<HUDTranscribing.glyphHeight).contains { row in
           HUDTranscribing.isGlyphDot(row: HUDTranscribing.wordTop + row, column: column)
         }
-        #expect(lit, "letter \(letter) column \(column) is blank")
+        #expect(lit, "letter \(index) column \(column) is blank")
       }
-      if letter < 11 {
-        let gap = left + HUDTranscribing.glyphWidth
+      if index < HUDTranscribing.word.count - 1 {
+        let gap = left + width
         let blank = !(0..<HUDTranscribing.glyphHeight).contains { row in
           HUDTranscribing.isGlyphDot(row: HUDTranscribing.wordTop + row, column: gap)
         }
-        #expect(blank, "gap after letter \(letter) is lit")
+        #expect(blank, "gap after letter \(index) is lit")
       }
     }
-    // An upright pill spells nothing.
+
+    // The whole word's ink, and no stray dots outside its own rows and columns.
+    #expect(Self.glyphs.count == 158)
+    #expect(Self.wide.column(of: Self.glyphs.min() ?? 0) == HUDTranscribing.sideInset)
+    #expect(Self.wide.column(of: Self.glyphs.max() ?? 0)
+              == Self.wide.columns - 1 - HUDTranscribing.sideInset)
     #expect(HUDTranscribing.glyphDots(in: Self.tall).isEmpty)
   }
 
-  // MARK: Layout
-
-  @Test func pillFillsItsCapsuleOnBothEdges() {
-    let wide = HUDTranscribing.layout(position: .bottom)
-    #expect(wide.pitch == 3)
-    #expect(wide.grid == Self.wide)
-    #expect(wide.fieldWidth == 231)
-    #expect(wide.fieldHeight == 27)
-    #expect(wide.capsuleWidth == 234)
-    #expect(wide.capsuleHeight == 30)
-    #expect([wide.top, wide.leading, wide.bottom, wide.trailing] == [1.5, 1.5, 1.5, 1.5])
-    #expect(wide.timerMaxWidth == nil)
-    // Top spells the same word; the panel's own placement handles the edge.
-    #expect(HUDTranscribing.layout(position: .top).grid == wide.grid)
-
-    let tall = HUDTranscribing.layout(position: .left)
-    #expect(tall.grid == Self.tall)
-    #expect(tall.grid == HUDDotGrid(rows: 15, columns: 9))
-    #expect(tall.pitch == 3)
-    #expect(tall.fieldWidth == 27)
-    #expect(tall.fieldHeight == 45)
-    // A 30 pt wide stadium pill, 42–54 pt long, under the recording pill.
-    #expect(tall.capsuleWidth == 30)
-    #expect(tall.capsuleHeight == 48)
-    #expect(tall.capsuleHeight >= 42 && tall.capsuleHeight <= 54)
-    #expect(HUDTranscribing.layout(position: .right).grid == tall.grid)
-  }
-
   /// Zero clipping: every letter dot sits in the capsule's full body, never in
-  /// a rounded end the mask dims; the upright column keeps clear of its caps.
+  /// a rounded end the mask dims; the upright diamond keeps clear of its caps.
   @Test func everyLetterSitsClearOfTheCapsuleCaps() {
     let mask = HUDDotMatrix.capsuleMask(Self.wide)
     #expect(!Self.glyphs.isEmpty)
     for index in Self.glyphs {
       #expect(mask[index] == 1, "column \(Self.wide.column(of: index)) is dimmed")
-      #expect(Self.wide.row(of: index) >= 1 && Self.wide.row(of: index) <= Self.wide.rows - 2)
-      #expect(Self.wide.column(of: index) >= HUDTranscribing.sideInset)
     }
-    // And the rendered word never loses a dot to the mask, at any moment.
-    for step in 0..<30 {
-      let frame = HUDTranscribing.frame(at: Double(step) / 30, position: .bottom)
+    // And the rendered word never loses a dot, at any moment.
+    for step in 0..<40 {
+      let frame = HUDTranscribing.frame(at: Double(step) / 40, position: .bottom)
       for index in Self.glyphs {
         #expect(frame[index].intensity > HUDTranscribing.backdrop * 5)
       }
     }
+    // The rows above and below the word carry only the backdrop, so the pill
+    // breathes without a stray dot outside the letters.
+    for step in 0..<10 {
+      let frame = HUDTranscribing.frame(at: Double(step) / 10, position: .bottom)
+      for row in 0..<Self.wide.rows
+      where row < HUDTranscribing.wordTop
+        || row >= HUDTranscribing.wordTop + HUDTranscribing.glyphHeight {
+        for column in 0..<Self.wide.columns {
+          #expect(frame.intensity(row: row, column: column)
+                    <= HUDTranscribing.backdrop + 0.001)
+        }
+      }
+    }
 
+    // The upright diamond's rim is inside the mask's full body too: no bright
+    // dot is left half-clipped in a rounded end.
     let tallMask = HUDDotMatrix.capsuleMask(Self.tall)
-    for step in 0..<30 {
-      let frame = HUDTranscribing.frame(at: Double(step) / 30, position: .left)
-      // Nothing bright is left half-clipped in a rounded end, and the cap rows
-      // themselves carry no more than the backdrop.
+    for step in 0..<40 {
+      let frame = HUDTranscribing.frame(at: Double(step) / 40, position: .left)
       for index in Self.tall.indices where frame[index].intensity > 0.35 {
         #expect(tallMask[index] > 0.75,
                 "row \(Self.tall.row(of: index)) column \(Self.tall.column(of: index)) is clipped")
-      }
-      for column in 0..<Self.tall.columns {
-        #expect(frame.intensity(row: 0, column: column) <= HUDTranscribing.backdrop + 0.001)
-        #expect(frame.intensity(row: Self.tall.rows - 1, column: column)
-                  <= HUDTranscribing.backdrop + 0.001)
       }
     }
   }
@@ -1573,23 +1619,29 @@ extension RecordingHUDPaletteTests {
     }
   }
 
-  @Test func theUprightPillBreathesDownItsColumn() {
+  @Test func theUprightDiamondBreathesDownItsColumn() {
     #expect(HUDTranscribing.frame(at: 0.2, position: .left)
               != HUDTranscribing.frame(at: 0.45, position: .left))
-    // The band of light travels down the column…
+    // The band of light travels down the diamond…
     for (earlier, later) in [(0.1, 0.3), (0.4, 0.6), (0.7, 0.9)] {
       let first = HUDTranscribing.frame(at: earlier, position: .left)
       let second = HUDTranscribing.frame(at: later, position: .left)
       #expect(Self.hottest(first) < Self.hottest(second),
               "the band did not travel from \(earlier) to \(later)")
     }
-    // …and the column expands and contracts with the breath.
+    // …and the diamond swells and shrinks with the breath: its rim reaches rows
+    // the trough leaves dark, and it burns brighter at the crest.
     let peak = HUDTranscribing.frame(at: 1.5, position: .left)
     let trough = HUDTranscribing.frame(at: 0.75, position: .left)
-    #expect(Self.lit(peak, above: HUDTranscribing.backdrop * 2)
-              > Self.lit(trough, above: HUDTranscribing.backdrop * 2))
     #expect(peak.peak > trough.peak)
-    // Left and right are the same column.
+    #expect(Self.bright(peak) > Self.bright(trough))
+    let reached = { (frame: HUDDotFrame) in
+      frame.grid.indices.filter { frame[$0].intensity > 0.6 }
+        .map { frame.grid.row(of: $0) }
+    }
+    #expect(reached(peak).count > reached(trough).count)
+    #expect((reached(peak).max() ?? 0) > (reached(trough).max() ?? 0))
+    // Left and right are the same diamond.
     #expect(HUDTranscribing.frame(at: 0.4, position: .left)
               == HUDTranscribing.frame(at: 0.4, position: .right))
   }

@@ -1,9 +1,16 @@
 import Foundation
 
-// The transcribing pill: the word TRANSCRIBING spelled in a 5-row dot-matrix
-// font on a bottom or top edge, and a breathing dot column on a left or right
-// one. Foundation only, like `HUDDotMatrix`, so every frame is deterministic
-// and unit-testable.
+// The transcribing pill: the word TRANSCRIBING spelled in a 7-row micro-dot
+// font on a bottom or top edge, and a breathing dot-matrix diamond on a left or
+// right one. Foundation only, like `HUDDotMatrix`, so every frame is
+// deterministic and unit-testable.
+//
+// The pill's capsule is exactly the recording dot-matrix pill's — 123 × 30 pt
+// horizontal, 30 × 123 pt upright — so the switch from recording to
+// transcribing swaps the dot matrix inside the stadium and never resizes it.
+// The horizontal word simply runs at a finer 2 pt pitch (13 × 60 dots) than the
+// oscilloscope's 3 pt (9 × 40): the field is 120 × 26 pt in a 123 × 30 pt
+// capsule, the same capsule the oscilloscope's 120 × 27 pt field sits in.
 //
 // The breathing is a *pure function of time* — no simulation state, no `dt` —
 // because the pill only lives for the 0.4–1.5 s a transcription takes: whatever
@@ -12,77 +19,121 @@ import Foundation
 // involved; this pill marks work in progress, not speech.
 
 public enum HUDTranscribing {
-  // MARK: The word
+  // MARK: The fields
 
-  /// The word the pill spells, one glyph per letter.
-  public static let word = "TRANSCRIBING"
-  /// Every glyph is 5 dots wide and 5 rows tall.
-  public static let glyphWidth = 5
-  public static let glyphHeight = 5
-  /// One empty dot column between two letters.
-  public static let letterSpacing = 1
-  /// Blank dot columns before the first and after the last letter: wide enough
-  /// that no glyph dot lands in the stadium mask's dimmed rounded end.
-  public static let sideInset = 3
+  /// The horizontal field: 60 columns at a 2 pt pitch fill 120 pt of the pill's
+  /// 123 pt length, 13 rows fill 26 pt of its 30 pt height, and 2 pt above and
+  /// 1.5 pt beside nest it concentrically, so the capsule is exactly 123 × 30 pt
+  /// — the recording pill's own.
+  public static let wideGrid = HUDDotGrid(rows: 13, columns: 60)
+  /// The upright field: the oscilloscope's own 40 × 9 dots at 3 pt (120 × 27 pt)
+  /// in a 1.5 pt inset, so the capsule is exactly 30 × 123 pt.
+  public static let tallGrid = HUDDotGrid(rows: 40, columns: 9)
 
-  /// The dot columns the word itself occupies: 11 glyphs and the 10 gaps.
-  public static var wordColumns: Int {
-    word.count * glyphWidth + max(word.count - 1, 0) * letterSpacing
-  }
-
-  /// The wide field: 9 rows at a 3 pt pitch fill 27 pt of the 30 pt capsule,
-  /// and the word plus its insets fill the length.
-  public static let wideGrid = HUDDotGrid(rows: 9, columns: wordColumns + 2 * sideInset)
-  /// The upright field: the same 9 columns across a 30 pt capsule, 15 rows
-  /// (45 pt) down it.
-  public static let tallGrid = HUDDotGrid(rows: 15, columns: 9)
-
-  /// The dot-matrix pitch, the same 3 pt the other styles use, and the padding
-  /// that nests the field's rounded ends concentrically in the capsule's caps.
-  public static let pitch: Double = 3
+  /// The micro pitch the word is set in, and the coarser one the upright field
+  /// keeps so it matches the upright recording pill dot for dot.
+  public static let widePitch: Double = 2
+  public static let tallPitch: Double = 3
+  /// The padding that nests a field in its capsule: 1.5 pt beside every field,
+  /// and 2 pt above and below the shallower micro field, so both capsules come
+  /// out 30 pt tall (or wide, upright).
   static let fieldInset: Double = 1.5
+  static let wideFieldInset: Double = 2
 
-  /// The word's top row: 5 rows centred in the 9-row wide field.
-  public static var wordTop: Int { (wideGrid.rows - glyphHeight) / 2 }
+  public static func pitch(position: HUDPosition) -> Double {
+    position.isVertical ? tallPitch : widePitch
+  }
 
   public static func grid(position: HUDPosition) -> HUDDotGrid {
     position.isVertical ? tallGrid : wideGrid
   }
 
-  /// The 30 pt capsule's field and insets: edge to edge, like every other
-  /// dot-matrix pill. The horizontal capsule is wider than the recording
-  /// pill's because it spells a word; the upright one is a slim 30 × 48 pt.
+  /// The capsule's field and insets — identical in every dimension to
+  /// `HUDDotMatrix.layout(for: .oscilloscope, position: position, showTimer: false)`.
   public static func layout(position: HUDPosition) -> HUDDotLayout {
-    HUDDotLayout(grid: grid(position: position), pitch: pitch,
-                 top: fieldInset, leading: fieldInset,
-                 bottom: fieldInset, trailing: fieldInset,
-                 timerSpacing: 0, timerMaxWidth: nil)
+    let vertical = position.isVertical
+    return HUDDotLayout(grid: grid(position: position), pitch: pitch(position: position),
+                        top: vertical ? fieldInset : wideFieldInset, leading: fieldInset,
+                        bottom: vertical ? fieldInset : wideFieldInset, trailing: fieldInset,
+                        timerSpacing: 0, timerMaxWidth: nil)
+  }
+
+  // MARK: The word
+
+  /// The word the pill spells, one glyph per letter.
+  public static let word = "TRANSCRIBING"
+  /// How tall a glyph draws, in dots: 7 of the field's 13 rows, so the word
+  /// carries a real x-height at 2 pt and clears the capsule's caps by 3 dots.
+  public static let glyphHeight = 7
+  /// The widest a glyph draws (R, A, N, B, G). Letters are proportional, so a
+  /// bare I is a single dot column.
+  public static let maxGlyphWidth = 4
+  /// One empty dot column between two letters.
+  public static let letterSpacing = 1
+
+  public static func glyphWidth(_ letter: Character) -> Int {
+    font[letter]?.first?.count ?? 0
+  }
+
+  /// The dot columns the word itself occupies: 39 glyph columns and the 11
+  /// one-dot gaps between its letters.
+  public static var wordColumns: Int {
+    word.reduce(0) { $0 + glyphWidth($1) } + max(word.count - 1, 0) * letterSpacing
+  }
+
+  /// Where each letter starts inside the word, in dot columns: proportional, so
+  /// the I after the first R takes one column where that R takes four.
+  public static let letterStarts: [Int] = {
+    var starts: [Int] = []
+    var column = 0
+    for letter in word {
+      starts.append(column)
+      column += glyphWidth(letter) + letterSpacing
+    }
+    return starts
+  }()
+
+  /// The blank dot columns before the first and after the last letter, centring
+  /// the word in the field: wide enough that no glyph dot lands in the stadium
+  /// mask's dimmed rounded end.
+  public static var sideInset: Int { (wideGrid.columns - wordColumns) / 2 }
+
+  /// The word's top row: its 7 rows centred in the 13-row wide field.
+  public static var wordTop: Int { (wideGrid.rows - glyphHeight) / 2 }
+
+  /// The wide field's column where letter `index` begins, insets included.
+  public static func letterColumn(_ index: Int) -> Int {
+    guard letterStarts.indices.contains(index) else { return sideInset }
+    return sideInset + letterStarts[index]
   }
 
   // MARK: Font
 
-  /// The 5 × 5 dot-matrix font: one string per row, `#` lit. Each letter is a
-  /// distinct silhouette at 3 pt — R keeps its leg, A its crossbar, C stays
-  /// open on the right where G closes it, B a closed lower bowl where R opens.
+  /// The 7-row dot-matrix font: one string per row, `#` lit, rows the same
+  /// width so a glyph is proportional but rectangular. Each letter is a distinct
+  /// silhouette at 2 pt — R keeps its open leg and B its closed lower bowl, C
+  /// stays open on the right where G closes it, A has its crossbar and apex, N
+  /// its thick diagonal, and a one-dot I reads as a bright bar.
   static let font: [Character: [String]] = [
-    "T": ["#####", "..#..", "..#..", "..#..", "..#.."],
-    "R": ["####.", "#...#", "####.", "#..#.", "#...#"],
-    "A": [".###.", "#...#", "#####", "#...#", "#...#"],
-    "N": ["#...#", "##..#", "#.#.#", "#..##", "#...#"],
-    "S": [".####", "#....", ".###.", "....#", "####."],
-    "C": [".####", "#....", "#....", "#....", ".####"],
-    "I": ["#####", "..#..", "..#..", "..#..", "#####"],
-    "B": ["####.", "#...#", "####.", "#...#", "####."],
-    "G": [".####", "#....", "#.###", "#...#", ".###."],
+    "T": ["###", ".#.", ".#.", ".#.", ".#.", ".#.", ".#."],
+    "R": ["###.", "#..#", "#..#", "###.", "#.#.", "#.#.", "#..#"],
+    "A": [".##.", "#..#", "#..#", "####", "#..#", "#..#", "#..#"],
+    "N": ["#..#", "##.#", "##.#", "#.##", "#.##", "#..#", "#..#"],
+    "S": [".##", "#..", "#..", ".##", "..#", "..#", "##."],
+    "C": [".##", "#..", "#..", "#..", "#..", "#..", ".##"],
+    "I": ["#", "#", "#", "#", "#", "#", "#"],
+    "B": ["###.", "#..#", "#..#", "###.", "#..#", "#..#", "###."],
+    "G": [".###", "#...", "#...", "#.##", "#..#", "#..#", ".###"],
   ]
 
-  /// One letter's bitmap, row-major, `glyphHeight` rows of `glyphWidth` dots.
-  /// An unknown letter is blank rather than a crash.
+  /// One letter's bitmap, row-major, `glyphHeight` rows of `glyphWidth(letter)`
+  /// dots. An unknown letter is blank rather than a crash.
   public static func glyph(_ letter: Character) -> [[Bool]] {
     let rows = font[letter] ?? []
+    let width = glyphWidth(letter)
     return (0..<glyphHeight).map { row in
       let characters = row < rows.count ? Array(rows[row]) : []
-      return (0..<glyphWidth).map { column in
+      return (0..<width).map { column in
         column < characters.count && characters[column] == "#"
       }
     }
@@ -94,9 +145,9 @@ public enum HUDTranscribing {
     var bitmap = [Bool](repeating: false, count: wordColumns * glyphHeight)
     for (index, letter) in word.enumerated() {
       let cells = glyph(letter)
-      let left = index * (glyphWidth + letterSpacing)
+      let left = letterStarts[index]
       for row in 0..<glyphHeight {
-        for column in 0..<glyphWidth where cells[row][column] {
+        for column in 0..<glyphWidth(letter) where cells[row][column] {
           bitmap[row * wordColumns + left + column] = true
         }
       }
@@ -136,9 +187,12 @@ public enum HUDTranscribing {
   /// on (a neutral charcoal in Monochrome, which maps the ember tint through
   /// its own ramp).
   public static let backdrop: Float = 0.085
-  /// The dimmest a letter dot ever draws: far above the backdrop, and at full
-  /// opacity once the ramp paints it.
-  public static let letterFloor: Float = 0.76
+  /// The dimmest a letter dot ever draws: far above the backdrop, and always at
+  /// full opacity once the ramp paints it, so 2 pt dots shine rather than dim.
+  public static let letterFloor: Float = 0.94
+  /// The coolest a letter dot ever burns: deep ember at the trough, cream-gold
+  /// at the wave's crest.
+  public static let heatFloor: Float = 0.42
   /// The Reduce Motion pose: every letter bright, the whole word warm.
   public static let stillHeat: Float = 0.9
 
@@ -166,7 +220,7 @@ public enum HUDTranscribing {
   // MARK: Frames
 
   /// One frame at `time` seconds: the word breathing in its 30 pt capsule
-  /// (bottom/top), or the breathing dot column (left/right).
+  /// (bottom/top), or the breathing diamond (left/right).
   public static func frame(at time: Double, position: HUDPosition) -> HUDDotFrame {
     position.isVertical ? tallFrame(at: time) : wideFrame(at: time)
   }
@@ -193,9 +247,11 @@ public enum HUDTranscribing {
     for row in 0..<grid.rows {
       for column in 0..<grid.columns where isGlyphDot(row: row, column: column) {
         let u = (Double(column) + 0.5) / Double(grid.columns)
-        let glow = still ? Double(stillHeat) : wave(at: u, origin: origin)
-        let intensity = brightness * (Double(letterFloor) + (1 - Double(letterFloor)) * glow)
-        let heat = still ? Double(stillHeat) : 0.08 + 0.92 * glow * brightness
+        let shimmer = still ? Double(stillHeat) : wave(at: u, origin: origin)
+        let intensity = brightness * (Double(letterFloor) + (1 - Double(letterFloor)) * shimmer)
+        let heat = still
+          ? Double(stillHeat)
+          : Double(heatFloor) + (1 - Double(heatFloor)) * shimmer * brightness
         let index = grid.index(row: row, column: column)
         frame.set(HUDDot(Float(intensity) * mask[index], tint: .ember, heat: Float(heat)),
                   at: index)
@@ -204,9 +260,11 @@ public enum HUDTranscribing {
     return frame
   }
 
-  /// The upright pill: a mirrored dot column that breathes wider and narrower,
-  /// with a band of light travelling down it. Bars rather than a word — a 30 pt
-  /// wide capsule has no room for 12 letters at this pitch.
+  /// The upright pill: a diamond of dots breathing long and short down the
+  /// capsule, its rim the brightest line in the field, with a band of light
+  /// travelling through it. Drawn over the same stadium-masked backdrop, in the
+  /// same 40 × 9 field the upright recording pill uses, so the switch swaps the
+  /// dots and never the capsule.
   static func tallFrame(at time: Double, still: Bool = false) -> HUDDotFrame {
     let grid = tallGrid
     let mask = HUDDotMatrix.capsuleMask(grid)
@@ -216,48 +274,61 @@ public enum HUDTranscribing {
     }
     let t = sanitised(time)
     let brightness = still ? 1 : breath(at: t)
-    let length = grid.length
-    let thickness = grid.thickness
-    let centreColumn = Double(thickness - 1) / 2
-    let centreRow = Double(length - 1) / 2
     let pulse = still ? 0.5 : bandStart + bandSpan * fractional(t / wavePeriod)
-    for column in 0..<thickness {
-      // A soft dome across the capsule: the middle column reaches furthest.
-      let reach = 1 - abs(Double(column) - centreColumn) / (centreColumn + 0.5)
-      let profile = pow(max(reach, 0), columnProfile)
-      let half = minHalfLength + (maxHalfLength - minHalfLength) * profile * brightness
-      for row in 0..<length {
-        let distance = abs(Double(row) - centreRow)
-        guard distance <= half else { continue }
-        // A dot at the tip of its bar is dimmer than one at the middle, so the
-        // column's edge stays soft instead of ending on a hard row.
-        let core = 1 - distance / half
-        let u = (Double(row) + 0.5) / Double(length)
+    let centreRow = Double(grid.rows - 1) / 2
+    let centreColumn = Double(grid.columns - 1) / 2
+    // The diamond's half-length in rows: it swells from 10 rows (30 pt) at the
+    // breath's trough to 19 (57 pt, the stadium's own ends) at its crest.
+    let half = minHalfLength + (maxHalfLength - minHalfLength) * brightness
+    for row in 0..<grid.rows {
+      let distance = abs(Double(row) - centreRow)
+      guard distance <= half else { continue }
+      // 1 at the waist, 0 at a tip: the diamond's point.
+      let taper = max(1 - distance / half, 1e-6)
+      let reach = diamondHalfWidth * taper
+      for column in 0..<grid.columns {
+        let across = abs(Double(column) - centreColumn)
+        guard across <= reach else { continue }
+        // The rim is where the diamond's edge passes this row, so a bright line
+        // draws the rhombus while the inside stays a dim, breathing fill.
+        let edge = across / diamondHalfWidth
+        let rim = exp(-pow((edge - taper) / rimWidth, 2))
+        let fill = max(1 - edge / taper, 0)
+        let intensity = brightness * min(1, rim + rimFill * fill)
+        // The travelling band mostly decides how hot the dots burn, so a whole
+        // slice of the diamond flares gold as the band passes.
+        let u = (Double(row) + 0.5) / Double(grid.rows)
         let band = travellingBand(at: u, position: pulse)
-        // The dome decides how bright a dot is, the travelling band mostly how
-        // hot: the whole row of dots the band passes burns gold together.
-        let intensity = Float(min(1, brightness * (0.52 + 0.48 * core) * (0.86 + 0.14 * band)))
-        let heat = Float(min(1, brightness * (0.08 + 0.92 * band)))
+        let heat = still
+          ? Double(stillHeat)
+          : min(1, brightness * (Double(heatFloor) + (1 - Double(heatFloor)) * band))
         let index = grid.index(row: row, column: column)
-        frame.set(HUDDot((backdrop + (1 - backdrop) * intensity) * mask[index],
-                         tint: .ember, heat: heat), at: index)
+        frame.set(HUDDot(Float(intensity) * mask[index], tint: .ember, heat: Float(heat)),
+                  at: index)
       }
     }
     return frame
   }
 
-  // MARK: Upright column
+  // MARK: Upright diamond
 
-  /// The shortest and longest half-column, in dots: the edge columns' 1.4 dots
-  /// keep clear of the capsule's rounded ends, the middle column's 5.2 fill it.
-  static let minHalfLength: Double = 1.4
-  static let maxHalfLength: Double = 5.2
-  /// How sharply the column domes from its middle out to its edges.
-  static let columnProfile: Double = 1.3
+  /// The diamond's shortest and longest half-length, in dots: 30 pt at the
+  /// trough, the stadium's full 57 pt at the crest. Every lit dot still sits in
+  /// the mask's full body — the caps dim only what the diamond's own taper has
+  /// already left dark.
+  static let minHalfLength: Double = 10
+  static let maxHalfLength: Double = 19
+  /// The diamond's half-width at its waist, in dots: the full 9-column field.
+  static let diamondHalfWidth: Double = 4
+  /// How wide the bright rim is, in shares of the waist's half-width: about
+  /// 1.4 dots, so the rhombus reads as a clean line rather than a smear.
+  static let rimWidth: Double = 0.35
+  /// How much light the diamond's inside carries behind its rim.
+  static let rimFill: Double = 0.30
   /// The travelling band's half-width, as a share of the pill's length.
   static let bandWidth: Double = 0.24
   /// Where the band starts and how far it travels along the pill: inside the
-  /// bars' own ends, so it is always seen against lit dots, never the caps.
+  /// diamond's own tips, so it is always seen against lit dots, never the caps.
   static let bandStart: Double = 0.1
   static let bandSpan: Double = 0.8
 

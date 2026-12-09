@@ -65,13 +65,22 @@ final class DotMatrixSceneBox {
 /// (and comparable in tests) and this painter only draws them over the pill's
 /// matte black.
 enum DotMatrixPainter {
+  /// The dot radius as a share of the pitch: the 3 pt styles' 0.31, or the
+  /// Transcribing pill's bolder 0.40 so its 2 pt micro dots read as solid,
+  /// bright strokes at 1x without merging into their neighbours.
+  static let standardDotScale: CGFloat = 0.31
+  static let microDotScale: CGFloat = 0.40
+
   static func draw(_ frame: HUDDotFrame, palette: HUDPalette,
-                   in context: inout GraphicsContext, size: CGSize, pitch: CGFloat) {
+                   in context: inout GraphicsContext, size: CGSize, pitch: CGFloat,
+                   dotScale: CGFloat = standardDotScale) {
     let grid = frame.grid
     // Keep the grid's aspect ratio inside whatever room the capsule gives it.
     let pitch = min(pitch, min(size.width / CGFloat(grid.columns),
                               size.height / CGFloat(grid.rows)))
-    let radius = max(0.35, pitch * 0.31)
+    let radius = max(0.35, pitch * dotScale)
+    // The bloom stays proportionate to the pitch, so a bolder core never
+    // swallows the white space between the letters.
     let glowRadius = pitch * 0.62
     let originX = (size.width - CGFloat(grid.columns) * pitch) / 2
     let originY = (size.height - CGFloat(grid.rows) * pitch) / 2
