@@ -435,27 +435,12 @@ struct RecordingHUDView: View {
 
   // MARK: Processing
 
-  @ViewBuilder
+  /// Transcribing: the dot-matrix word pill (see
+  /// `RecordingHUDTranscribingView`), which draws itself in its own stadium
+  /// capsule in the palette chosen in settings.
   private var processing: some View {
-    if vertical {
-      // Upright: a compact round pill with just the spinner.
-      pill {
-        SpinnerArc()
-          .padding(8)
-      }
+    RecordingHUDTranscribingView(position: model.position, palette: model.palette)
       .accessibilityLabel("Transcribing")
-    } else {
-      pill {
-        HStack(spacing: 8) {
-          SpinnerArc()
-          Text("Transcribing")
-            .font(.system(size: 12.5, weight: .medium))
-            .foregroundStyle(.white.opacity(0.92))
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 30)
-      }
-    }
   }
 
   // MARK: Error
@@ -489,30 +474,6 @@ struct RecordingHUDView: View {
       .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
       .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
       .environment(\.colorScheme, .dark)
-  }
-
-  /// The processing arc: a white trim spinning once every 0.9 s, still
-  /// under Reduce Motion.
-  private struct SpinnerArc: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-      if reduceMotion {
-        arc(angle: 0)
-      } else {
-        TimelineView(.animation) { context in
-          arc(angle: context.date.timeIntervalSinceReferenceDate * 400)
-        }
-      }
-    }
-
-    private func arc(angle: Double) -> some View {
-      Circle()
-        .trim(from: 0, to: 0.7)
-        .stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-        .frame(width: 12, height: 12)
-        .rotationEffect(.degrees(angle.truncatingRemainder(dividingBy: 360)))
-    }
   }
 
   private struct FitIf: ViewModifier {

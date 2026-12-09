@@ -211,7 +211,10 @@ enum StatsSnapshot {
       save("hud-recording", view: AnyView(RecordingHUDView(model: hudRecording).padding(20)), width: 200)
       let hudProcessing = RecordingHUD.Model()
       hudProcessing.state = .processing
-      save("hud-processing", view: AnyView(RecordingHUDView(model: hudProcessing).padding(20)), width: 200)
+      // The transcribing pill spells a wider word than the recording one: 234 pt
+      // of capsule inside the 20 pt padding, so its frame leaves room for the
+      // whole capsule and its shadow.
+      save("hud-processing", view: AnyView(RecordingHUDView(model: hudProcessing).padding(20)), width: 280)
       // A long message truncates instead of stretching the capsule.
       let hudError = RecordingHUD.Model()
       hudError.state = .error("Couldn't save 2 recordings for quitting; Quit retries, or use Discard unsaved recordings")
