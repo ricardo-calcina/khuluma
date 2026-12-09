@@ -76,19 +76,24 @@ public struct HUDDotGrid: Hashable, Sendable {
 
 /// What a lit dot means: crisp white/silver for the cat, a soft ember for the
 /// yarn so it pops against the matte-black pill, and Khuluma's ember ramp for
-/// the oscilloscope, its intensity running from red embers to amber-gold crests.
+/// the oscilloscope, its intensity and heat running from deep ember trails to
+/// cream-gold crests.
 public enum HUDDotTint: String, CaseIterable, Hashable, Sendable {
   case neutral, warm, accent, ember
 }
 
-/// One dot in a frame. The intensity is always in 0...1.
+/// One dot in a frame. The intensity is always in 0...1. `heat` (0...1) is how
+/// hot an ember dot burns: fresh crests and syllable onsets run hot towards
+/// cream-gold, afterglow trails cool to deep ember. Other tints leave it 0.
 public struct HUDDot: Equatable, Sendable {
   public var intensity: Float
   public var tint: HUDDotTint
+  public var heat: Float
 
-  public init(_ intensity: Float = 0, tint: HUDDotTint = .neutral) {
+  public init(_ intensity: Float = 0, tint: HUDDotTint = .neutral, heat: Float = 0) {
     self.intensity = min(max(intensity, 0), 1)
     self.tint = tint
+    self.heat = min(max(heat, 0), 1)
   }
 }
 
@@ -122,6 +127,11 @@ public struct HUDDotFrame: Equatable, Sendable {
     let previous = dots[index]
     let tint = intensity >= previous.intensity ? tint : previous.tint
     dots[index] = HUDDot(previous.intensity + intensity, tint: tint)
+  }
+
+  public mutating func set(_ dot: HUDDot, at index: Int) {
+    guard dots.indices.contains(index) else { return }
+    dots[index] = dot
   }
 
   public mutating func fill(_ intensity: Float, tint: HUDDotTint = .neutral) {
@@ -299,76 +309,323 @@ public enum HUDDotMatrix {
 
 // MARK: - Oscilloscope
 
-/// Three phase-shifted braided strands in Khuluma's ember, swept boldly across
-/// the pill by the voice and tapered to the centre line only near its ends.
-public struct HUDOscilloscopeTheme: Sendable {
-  public init() {}
+/// The oscilloscope: three braided ember strands whose height travels outward
+/// from the pill's centre with the voice, burning hot on fresh crests and
+/// leaving phosphor trails as they whip about.
+///
+/// It is a small simulation, not a function of the current level: a spring
+/// follows an auto-levelled voice envelope, its recent history is replayed
+/// along the pill by distance from the centre (each syllable erupts in the
+/// middle and ripples out to both ends), and every dot keeps a two-layer
+/// afterglow. Everything is advanced by `dt`, so it looks the same at any
+/// frame rate.
+public struct HUDOscilloscope: Sendable {
+  // MARK: Voice tuning
 
-  /// Spatial frequency, phase speed and phase offset per strand, so the three
-  /// drift in and out of one another like a braid instead of marching in step.
-  /// Low frequencies keep each sweep long and legible across the pill.
+  /// Responsive level (after `HUDLevelCurve`) treated as room tone.
+  static let noiseFloor: Double = 0.06
+  /// The auto-level never amplifies beyond this peak, so a quiet room or a
+  /// murmur is not blown up to a shout.
+  static let minimumPeak: Double = 0.45
+  /// How fast the tracked peak relaxes back towards `minimumPeak` (s).
+  static let peakRelease: Double = 2.5
+  /// The envelope holds a syllable briefly before letting go (s).
+  static let envelopeRelease: Double = 0.11
+  /// A fresh onset (envelope above its slow average) kicks the spring harder.
+  static let onsetGain: Double = 0.7
+  static let onsetAverage: Double = 0.22
+  /// A snappy, slightly lively spring: 5.5 Hz, damping ratio 0.5.
+  static let springFrequency: Double = 5.5
+  static let springDamping: Double = 0.5
+  /// A metering poll with no audio since the last one reads exactly 0: hold
+  /// the last reading this long so tap-buffer timing never flickers the pill.
+  static let pollHold: Double = 0.12
+  /// Raw loudness past ordinary conversation (responsive level above this)
+  /// is overdrive: the auto-level can't hide a raised voice, which burns
+  /// thicker and hotter. It falls away over `overdriveRelease` (s).
+  static let overdriveFrom: Double = 0.55
+  static let overdriveRelease: Double = 0.25
+  /// The pace of the braid follows this slow voice energy (s).
+  static let energyAverage: Double = 0.35
+
+  // MARK: History tuning
+
+  /// Spring samples per second in the history ring.
+  static let historyRate: Double = 120
+  static let historyCount = 128
+  /// How fast a syllable travels from the centre to the ends, in dots/s: a
+  /// 40-dot pill's half-length takes ≈ 0.75 s.
+  static let historySpeed: Double = 26
+
+  // MARK: Phosphor tuning
+
+  /// The hot core of a lit dot fades in this long (s)…
+  static let coreDecay: Double = 0.07
+  /// …and its ember tail glows on much longer at a share of the beam.
+  static let tailDecay: Double = 0.3
+  static let tailShare: Float = 0.55
+  /// Loud speech trims the tail's share by up to this much, so fast strands
+  /// leave legible fire trails instead of washing the pill red…
+  static let loudTailTrim: Float = 0.2
+  /// …and a tail below this floor goes dark rather than lingering as dust.
+  static let tailFloor: Float = 0.08
+
+  // MARK: Look
+
+  /// Spatial frequency, pace and phase offset per strand. The harmonics in
+  /// `wave` run at incommensurate ratios, so the braid never visibly repeats.
   static let strands: [(frequency: Double, speed: Double, phase: Double)] = [
     (0.95, 0.46, 0.0),
     (1.35, -0.38, 0.33),
     (1.8, 0.55, 0.71),
   ]
-
-  /// Unlit dots stay a subtle warm ember, never black-on-black.
-  static let baseline: Float = 0.11
-  /// A quiet centre line still glows, so the pill never looks off.
-  static let quietGain: Float = 0.3
+  /// Unlit dots: a subtle warm ember charcoal on the matte-black pill.
+  static let baseline: Float = 0.085
+  /// The resting centre line's glow, breathing gently around this.
+  static let quietGain: Double = 0.5
+  static let breathDepth: Double = 0.06
+  static let breathPeriod: Double = 3.4
   /// How far a dot reaches for a strand, in dots.
   static let falloff: Double = 1.25
-  /// Lifts the responsive level so normal speech (≈0.5) nearly fills the
-  /// field and a raised voice reaches its edge.
-  static let reach: Double = 1.8
-  /// The share of the pill at each end over which the braid tapers in; the
-  /// middle stays flat at full sweep.
+  /// The share of the pill at each end over which the braid tapers in.
   static let taperLength: Double = 0.2
+  /// A whisper of sway even in silence, so the line is never dead.
+  static let idleTravel: Double = 0.03
+  /// The Reduce Motion pose: a calm, clearly visible braid.
+  static let stillAmplitude: Double = 0.5
 
-  public func frame(grid: HUDDotGrid, level: Float, time: Double) -> HUDDotFrame {
+  // MARK: State
+
+  /// The spring's position: the voice amplitude now, about 0…1.
+  public private(set) var spring: Double = 0
+  /// The slow voice energy driving the braid's pace, 0…1.
+  public private(set) var energy: Double = 0
+  /// The auto-level's tracked peak, in responsive units.
+  public private(set) var peak: Double = 0.6
+  private var velocity: Double = 0
+  private var envelope: Double = 0
+  private var average: Double = 0
+  private var held: Double = 0
+  private var heldFor: Double = .infinity
+  private var history = [Float](repeating: 0, count: HUDOscilloscope.historyCount)
+  /// Overdrive, replayed along the pill beside the spring.
+  private var overdriveHistory = [Float](repeating: 0, count: HUDOscilloscope.historyCount)
+  private var overdrive: Double = 0
+  private var head = 0
+  private var pending: Double = 0
+  private var phases: [Double] = HUDOscilloscope.strands.map(\.phase)
+  private var elapsed: Double = 0
+  private var core: [Float] = []
+  private var tail: [Float] = []
+  /// The grid the afterglow and the cached mask belong to: a flip between a
+  /// wide and an upright pill (same dot count) starts them afresh.
+  private var phosphorGrid: HUDDotGrid?
+  private var mask: [Float] = []
+
+  public init() {}
+
+  /// The spring amplitude a dot `distance` dots from the centre shows now:
+  /// what the voice did `distance / historySpeed` seconds ago, softly saturated.
+  public func amplitude(atDistance distance: Double) -> Double {
+    guard distance.isFinite else { return 0 }
+    return Self.saturate(historyValue(delay: max(distance, 0) / Self.historySpeed))
+  }
+
+  // MARK: Simulation
+
+  /// Advances by `dt` seconds with a raw `InputLevel.normalized` reading and
+  /// renders the frame, fading each dot's afterglow by the same `dt`.
+  public mutating func frame(dt: Double, level: Float, grid: HUDDotGrid) -> HUDDotFrame {
+    let dt = Self.clamped(dt)
+    advance(dt: dt, level: level)
+    if phosphorGrid != grid {
+      phosphorGrid = grid
+      mask = HUDDotMatrix.capsuleMask(grid)
+      core = Array(repeating: 0, count: grid.count)
+      tail = Array(repeating: 0, count: grid.count)
+    }
+    let beam = render(grid: grid, amplitude: { amplitude(atDistance: $0) },
+                      overdrive: { overdrive(atDistance: $0) }, phases: phases, gain: breathingGain)
+    let coreFade = Float(exp(-dt / Self.coreDecay))
+    let tailFade = Float(exp(-dt / Self.tailDecay))
+    let share = Self.tailShare - Self.loudTailTrim * Float(min(energy, 1))
     var frame = HUDDotFrame(grid: grid)
+    for index in grid.indices {
+      let lit = beam.light[index]
+      core[index] = max(lit, core[index] * coreFade)
+      let faded = tail[index] * tailFade
+      tail[index] = max(lit * share, faded >= Self.tailFloor ? faded : 0)
+      let glow = max(core[index], tail[index])
+      // Freshness: how much of the dot's light is the live beam, not afterglow.
+      let fresh = glow > 0.001 ? min(lit / glow, 1) : 0
+      frame.set(Self.dot(glow, heat: beam.heat[index] * fresh, mask: mask[index]), at: index)
+    }
+    return frame
+  }
+
+  /// A frame step a simulation can take: finite, never backwards, and at most
+  /// a quarter second, so a stalled or bogus clock can't freeze or hang it.
+  static func clamped(_ dt: Double) -> Double {
+    dt.isFinite ? min(max(dt, 0), 0.25) : 0
+  }
+
+  /// Reduce Motion: one calm braided pose, no history, no afterglow, no time.
+  public static func stillFrame(grid: HUDDotGrid) -> HUDDotFrame {
+    let beam = HUDOscilloscope().render(grid: grid, amplitude: { _ in stillAmplitude },
+                                        overdrive: { _ in 0 }, phases: strands.map(\.phase), gain: quietGain)
     let mask = HUDDotMatrix.capsuleMask(grid)
+    var frame = HUDDotFrame(grid: grid)
+    for index in grid.indices {
+      frame.set(dot(beam.light[index], heat: beam.heat[index], mask: mask[index]), at: index)
+    }
+    return frame
+  }
+
+  private static func dot(_ light: Float, heat: Float, mask: Float) -> HUDDot {
+    HUDDot((baseline + (1 - baseline) * light) * mask, tint: .ember, heat: heat)
+  }
+
+  private var breathingGain: Double {
+    Self.quietGain + Self.breathDepth * sin(2 * .pi * elapsed / Self.breathPeriod)
+  }
+
+  private mutating func advance(dt: Double, level: Float) {
+    elapsed += dt
+    var responsive = Double(HUDLevelCurve.responsive(level))
+    if level > 0 {
+      held = responsive
+      heldFor = 0
+    } else {
+      heldFor += dt
+      if heldFor < Self.pollHold { responsive = held }
+    }
+
+    // Auto-level: track the speaker's recent peak, never below the minimum.
+    let peakFade = exp(-dt / Self.peakRelease)
+    peak = max(responsive, Self.minimumPeak + (peak - Self.minimumPeak) * peakFade)
+    let normalized = min(max((responsive - Self.noiseFloor) / (peak - Self.noiseFloor), 0), 1)
+    // Fast attack, a short hold on release, and a kick on each onset.
+    envelope = normalized > envelope
+      ? normalized : normalized + (envelope - normalized) * exp(-dt / Self.envelopeRelease)
+    average += (envelope - average) * (1 - exp(-dt / Self.onsetAverage))
+    let target = min(envelope + Self.onsetGain * max(0, envelope - average), 1.25)
+    let drive = min(max((responsive - Self.overdriveFrom) / (1 - Self.overdriveFrom), 0), 1)
+    overdrive = drive > overdrive
+      ? drive : drive + (overdrive - drive) * exp(-dt / Self.overdriveRelease)
+
+    // Fixed sub-steps: a stable spring and one history sample per step.
+    let h = 1 / Self.historyRate
+    let omega = 2 * .pi * Self.springFrequency
+    let energyStep = 1 - exp(-h / Self.energyAverage)
+    pending += dt
+    while pending >= h {
+      pending -= h
+      velocity += (omega * omega * (target - spring) - 2 * Self.springDamping * omega * velocity) * h
+      spring = min(max(spring + velocity * h, 0), 1.3)
+      energy += (min(spring, 1) - energy) * energyStep
+      head = (head + 1) % Self.historyCount
+      history[head] = Float(spring)
+      overdriveHistory[head] = Float(overdrive)
+      // Calm drift when quiet, livelier as the voice carries.
+      let pace = 0.1 + 0.65 * energy
+      for strand in phases.indices {
+        phases[strand] += Self.strands[strand].speed * pace * h
+      }
+    }
+  }
+
+  /// How far past conversation the voice was `distance / historySpeed` ago.
+  func overdrive(atDistance distance: Double) -> Double {
+    guard distance.isFinite else { return 0 }
+    return historyValue(delay: max(distance, 0) / Self.historySpeed, in: overdriveHistory)
+  }
+
+  private func historyValue(delay: Double) -> Double {
+    historyValue(delay: delay, in: history)
+  }
+
+  private func historyValue(delay: Double, in history: [Float]) -> Double {
+    let position = min(max(delay * Self.historyRate, 0), Double(Self.historyCount - 2))
+    let step = Int(position)
+    let fraction = position - Double(step)
+    func sample(_ back: Int) -> Double {
+      Double(history[(head - back + Self.historyCount * 2) % Self.historyCount])
+    }
+    return sample(step) + (sample(step + 1) - sample(step)) * fraction
+  }
+
+  // MARK: Rendering
+
+  /// The live beam: each dot's light (0…1) and heat (how hot its colour runs,
+  /// 0…1), before the stadium mask.
+  private func render(grid: HUDDotGrid, amplitude: (Double) -> Double,
+                      overdrive: (Double) -> Double, phases: [Double], gain quiet: Double) -> (light: [Float], heat: [Float]) {
+    var light = [Float](repeating: 0, count: grid.count)
+    var heat = [Float](repeating: 0, count: grid.count)
     let length = grid.length
     let thickness = grid.thickness
-    guard length > 1, thickness > 1 else { return frame }
-
-    let amplitude = Double(min(max(level, 0), 1))
-    let gain = Self.quietGain + (1 - Self.quietGain) * Float(amplitude)
+    guard length > 1, thickness > 1 else { return (light, heat) }
+    var offsets = [Double](repeating: 0, count: Self.strands.count)
     let centre = Double(thickness - 1) / 2
     // At full sweep a crest grazes the outermost row.
     let span = max(0.5, centre - 0.35)
-    // A whisper of idle life: full silence is almost flat, never dead.
-    let travel = min(1, max(amplitude, 0.02) * Self.reach)
+    let middle = Double(length) / 2
 
-    for index in grid.indices {
-      let row = grid.row(of: index)
-      let column = grid.column(of: index)
-      let along = grid.isWide ? column : row
-      let across = grid.isWide ? row : column
+    for along in 0..<length {
       let u = (Double(along) + 0.5) / Double(length)
-      // Flat through the middle, easing to the centre line in the end caps.
-      let envelope = Self.smoothstep(u / Self.taperLength)
-        * Self.smoothstep((1 - u) / Self.taperLength)
-      // And its glow dims toward the ends without vanishing.
-      let taper = Float(0.35 + 0.65 * envelope.squareRoot())
-
-      var lit: Float = 0
-      for strand in Self.strands {
-        // One dominant sweep with a light ripple, so strands never cancel flat.
-        let wave = sin(2 * .pi * (strand.frequency * u + strand.speed * time + strand.phase)) * 0.82
-          + sin(2 * .pi * (strand.frequency * 2.1 * u - strand.speed * 1.5 * time
-            + strand.phase * 1.7)) * 0.18
-        let y = centre + span * travel * envelope * wave
-        let distance = abs(y - Double(across))
-        let brightness = max(0, 1 - distance / Self.falloff)
-        // Screen-blend the strands so a crest or a crossing stays crisp.
-        lit = 1 - (1 - lit) * (1 - Float(brightness * brightness))
+      let distance = abs(Double(along) + 0.5 - middle)
+      let voice = amplitude(distance)
+      // A rising front (newer louder than just older) burns hottest.
+      let rise = max(0, voice - amplitude(distance + 2))
+      // Flat through the middle, easing to the centre line in the end caps,
+      // whose glow dims without vanishing.
+      let envelope = Self.smoothstep(u / Self.taperLength) * Self.smoothstep((1 - u) / Self.taperLength)
+      let taper = 0.35 + 0.65 * envelope.squareRoot()
+      let travel = Self.idleTravel + (1 - Self.idleTravel) * voice
+      // A raised voice burns thicker, brighter strands and hotter colour.
+      let drive = overdrive(distance)
+      let gain = (quiet + (1 - quiet) * min(voice, 1)) * (1 + 0.25 * drive)
+      for strand in offsets.indices {
+        offsets[strand] = span * travel * envelope
+          * Self.wave(u: u, strand: strand, phase: phases[strand])
       }
-      let intensity = Self.baseline + gain * taper * lit * (1 - Self.baseline)
-      frame.add(intensity * mask[index], tint: .ember, row: row, column: column)
+      let falloff = Self.falloff + 0.6 * drive
+      let baseHeat = 0.3 + 0.55 * min(voice, 1) + 2.5 * rise + 0.7 * drive
+
+      for across in 0..<thickness {
+        var lit = 0.0, sum = 0.0
+        for offset in offsets {
+          let reach = max(0, 1 - abs(centre + offset - Double(across)) / falloff)
+          let brightness = reach * reach
+          // Screen-blend the strands so a crest or a crossing stays crisp.
+          lit = 1 - (1 - lit) * (1 - brightness)
+          sum += brightness
+        }
+        guard lit > 0 else { continue }
+        let crossing = max(0, sum - lit)
+        let index = grid.isWide
+          ? grid.index(row: across, column: along) : grid.index(row: along, column: across)
+        light[index] = Float(min(gain * taper * lit, 1))
+        heat[index] = Float(min(max(baseHeat + 1.2 * crossing * voice, 0), 1) * lit)
+      }
     }
-    return frame
+    return (light, heat)
+  }
+
+  /// One strand's shape along the pill: a dominant sweep and two
+  /// incommensurate harmonics, softly saturated so crests stay round.
+  private static func wave(u: Double, strand: Int, phase: Double) -> Double {
+    let f = strands[strand].frequency
+    let mixed = 0.75 * sin(2 * .pi * (f * u + phase))
+      + 0.3 * sin(2 * .pi * (f * 1.618 * u - 1.37 * phase + 0.21 * Double(strand)))
+      + 0.15 * sin(2 * .pi * (f * 2.718 * u + 0.61 * phase))
+    return tanh(1.4 * mixed) / tanh(1.4)
+  }
+
+  /// Soft saturation of the spring: loud speech still reads as louder, but
+  /// overshoot rounds off instead of clipping.
+  static func saturate(_ x: Double) -> Double {
+    tanh(1.3 * max(x, 0)) / tanh(1.3)
   }
 
   private static func smoothstep(_ x: Double) -> Double {
@@ -774,16 +1031,13 @@ public struct HUDDotMatrixScene: Sendable {
   public private(set) var style: HUDStyle
   public private(set) var position: HUDPosition
   public private(set) var yarnCat: HUDYarnCat
-
-  private var smoother: HUDLevelSmoother
-  private var time: Double
+  public private(set) var oscilloscope: HUDOscilloscope
 
   public init(style: HUDStyle = .bars, position: HUDPosition = .bottom) {
     self.style = style
     self.position = position
     self.yarnCat = HUDYarnCat()
-    self.smoother = HUDLevelSmoother()
-    self.time = 0
+    self.oscilloscope = HUDOscilloscope()
   }
 
   public var grid: HUDDotGrid { HUDDotMatrix.grid(for: style, position: position) }
@@ -795,27 +1049,21 @@ public struct HUDDotMatrixScene: Sendable {
     self.style = style
     self.position = position
     yarnCat = HUDYarnCat()
-    smoother = HUDLevelSmoother()
-    time = 0
+    oscilloscope = HUDOscilloscope()
   }
 
   /// Advances the simulation by `dt` seconds and renders the grid. `level` is
   /// the raw `InputLevel.normalized(rms:)` reading, 0…1.
   public mutating func frame(dt: Double, level: Float, reduceMotion: Bool) -> HUDDotFrame {
-    let step = min(max(dt, 0), 0.25)
+    let step = HUDOscilloscope.clamped(dt)
     let grid = self.grid
     switch style {
     case .bars:
       return HUDDotFrame(grid: grid)
     case .oscilloscope:
-      let responsive = HUDLevelCurve.responsive(level)
-      guard !reduceMotion else {
-        // One clean braided snapshot, no timer, no state.
-        return HUDOscilloscopeTheme().frame(grid: grid, level: responsive, time: 0)
-      }
-      time += step
-      let smoothed = smoother.update(responsive, dt: step)
-      return HUDOscilloscopeTheme().frame(grid: grid, level: smoothed, time: time)
+      // One clean braided pose under Reduce Motion: no time, no afterglow.
+      guard !reduceMotion else { return HUDOscilloscope.stillFrame(grid: grid) }
+      return oscilloscope.frame(dt: step, level: level, grid: grid)
     case .yarnCat:
       if !reduceMotion { yarnCat.advance(dt: step, level: level, grid: grid) }
       return yarnCat.frame(grid: grid, level: level, reduceMotion: reduceMotion)

@@ -283,8 +283,9 @@ import Testing
       #expect(mask[grid.isWide ? grid.index(row: 0, column: 20) : grid.index(row: 20, column: 0)] == 1)
     }
     // Even at full voice no lit dot sits in a corner of the field.
-    for time in stride(from: 0.0, through: 3, by: 0.25) {
-      let frame = HUDOscilloscopeTheme().frame(grid: Self.wide, level: 1, time: time)
+    var scene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    for step in 0..<90 {
+      let frame = scene.frame(dt: 1.0 / 30, level: Self.syllables(step), reduceMotion: false)
       for (row, column) in [(0, 0), (0, 39), (8, 0), (8, 39), (0, 1), (1, 0), (7, 39)] {
         #expect(frame.intensity(row: row, column: column) == 0)
       }
@@ -335,86 +336,241 @@ import Testing
 
   // MARK: Oscilloscope
 
-  @Test func oscilloscopeRestsOnADimCentreLine() {
-    let frame = HUDOscilloscopeTheme().frame(grid: Self.wide, level: 0, time: 0)
-    #expect(frame.dots.count == Self.wide.count)
+  /// Conversational speech at 30 Hz: syllables of raw 0.22–0.35 about every
+  /// 0.2 s, each a fast rise and a ~0.1 s fall, with short gaps between words.
+  static func syllables(_ step: Int) -> Float {
+    let peaks: [Float] = [0.3, 0.24, 0.35, 0.27, 0.32, 0.22]
+    let phase = step % 6
+    let peak = peaks[(step / 6) % peaks.count]
+    return [peak * 0.6, peak, peak * 0.7, peak * 0.4, 0.05, 0.02][phase]
+  }
+
+  /// Runs the oscilloscope at 30 fps through \`levels\` and returns the frames.
+  static func run(_ scene: inout HUDDotMatrixScene, _ levels: [Float],
+                  dt: Double = 1.0 / 30) -> [HUDDotFrame] {
+    levels.map { scene.frame(dt: dt, level: $0, reduceMotion: false) }
+  }
+
+  /// How far from the centre line a lit strand reaches in one column (or one
+  /// row of an upright pill), in dots.
+  static func spread(_ frame: HUDDotFrame, at along: Int, threshold: Float = 0.35) -> Double {
+    let grid = frame.grid
+    let centre = Double(grid.thickness - 1) / 2
+    return (0..<grid.thickness).reduce(0) { best, across in
+      let intensity = grid.isWide
+        ? frame.intensity(row: across, column: along) : frame.intensity(row: along, column: across)
+      return intensity > threshold ? max(best, abs(Double(across) - centre)) : best
+    }
+  }
+
+  @Test func oscilloscopeRestsOnAVisibleBreathingCentreLine() {
+    var scene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    let frames = Self.run(&scene, Array(repeating: 0, count: 120))
     let centre = Self.wide.rows / 2
     let middle = Self.wide.columns / 2
-    // A calm, dim ember line at the centre…
-    #expect(frame.intensity(row: centre, column: middle) > 0.2)
-    // …and faint warm baseline dots either side of it.
-    #expect(frame.intensity(row: 0, column: middle) < 0.15)
-    #expect(frame.intensity(row: Self.wide.rows - 1, column: middle) < 0.15)
-    #expect(frame.intensity(row: 0, column: middle) >= 0.1)
-    #expect(frame.peak < 0.5)
-    // Silence stays a still centre line: nothing strays a row off it.
-    let strays = (0..<Self.wide.count).contains { index in
-      abs(Self.wide.row(of: index) - centre) > 1 && frame[index].intensity > 0.2
+    for frame in frames.suffix(60) {
+      // A clearly visible, warm resting line (old build: ≈ 0.3, too dim)…
+      #expect(frame.intensity(row: centre, column: middle) > 0.45)
+      #expect(frame[Self.wide.index(row: centre, column: middle)].heat > 0.2)
+      // …over subtle ember-charcoal dots…
+      #expect(frame.intensity(row: 0, column: middle) >= 0.07)
+      #expect(frame.intensity(row: 0, column: middle) < 0.12)
+      // …calmer than talking: no hot crest, nothing strays off the line.
+      #expect(frame.peak < 0.65)
+      #expect(frame.dots.allSatisfy { $0.heat < 0.6 })
+      let strays = Self.wide.indices.contains { index in
+        abs(Self.wide.row(of: index) - centre) > 1 && frame[index].intensity > 0.2
+      }
+      #expect(!strays)
+      #expect(frame.dots.allSatisfy { $0.intensity == 0 || $0.tint == .ember })
     }
-    #expect(!strays)
-    #expect(frame.dots.allSatisfy { $0.intensity == 0 || $0.tint == .ember })
-    #expect(frame.intensities.allSatisfy { $0 >= 0 && $0 <= 1 })
+    // It breathes: gently, never off.
+    let line = frames.suffix(120).map { $0.intensity(row: centre, column: middle) }
+    #expect(line.max()! - line.min()! > 0.02)
+    #expect(line.max()! - line.min()! < 0.15)
   }
 
-  @Test func oscilloscopeBraidsBrightlyWithTaperedEnds() {
-    let frame = HUDOscilloscopeTheme().frame(grid: Self.wide, level: 1, time: 1.7)
-    #expect(frame.peak > 0.7)
-    // Edges taper to the centre line, the middle carries the braid.
-    func columnTotal(_ column: Int) -> Float {
-      (0..<Self.wide.rows).reduce(0) { $0 + frame.intensity(row: $1, column: column) }
+  @Test func oscilloscopeSpeechEruptsAtTheCentreAndTravelsOut() {
+    for position in [HUDPosition.bottom, .left] {
+      var scene = HUDDotMatrixScene(style: .oscilloscope, position: position)
+      _ = Self.run(&scene, Array(repeating: 0, count: 30))
+      // Three frames into a syllable the centre has risen, the ends not yet.
+      let onset = Self.run(&scene, [0.35, 0.35, 0.35]).last!
+      let length = scene.grid.length
+      let centre = scene.oscilloscope.amplitude(atDistance: 0)
+      let end = scene.oscilloscope.amplitude(atDistance: Double(length) / 2 - 2)
+      #expect(centre > 0.3, "\(position)")
+      #expect(end < 0.02, "\(position)")
+      let middleSpread = (length / 2 - 2...length / 2 + 1).map { Self.spread(onset, at: $0) }.max()!
+      let endSpread = [5, 6, length - 7, length - 6].map { Self.spread(onset, at: $0) }.max()!
+      #expect(middleSpread >= 1, "\(position)")
+      #expect(endSpread == 0, "\(position)")
+      // The same syllable reaches the ends about 0.75 s later.
+      _ = Self.run(&scene, Array(repeating: 0.35, count: 24))
+      #expect(scene.oscilloscope.amplitude(atDistance: Double(length) / 2 - 2) > 0.3, "\(position)")
     }
-    let middle = columnTotal(Self.wide.columns / 2)
-    #expect(columnTotal(0) < middle * 0.75)
-    #expect(columnTotal(Self.wide.columns - 1) < middle * 0.75)
-    // The strands reach off the centre line across the middle of the pill.
-    let centre = Self.wide.rows / 2
-    let spread = (0..<Self.wide.count).contains { index in
-      let row = Self.wide.row(of: index)
-      let column = Self.wide.column(of: index)
-      return abs(row - centre) > 1 && column > 12 && column < Self.wide.columns - 12
-        && frame.intensity(row: row, column: column) > 0.4
-    }
-    #expect(spread)
-    #expect(frame.intensities.allSatisfy { $0 >= 0 && $0 <= 1 })
-    // The braid moves over time.
-    let later = HUDOscilloscopeTheme().frame(grid: Self.wide, level: 1, time: 1.9)
-    #expect(later != frame)
   }
 
-  @Test func oscilloscopeSweepsBoldlyAtConversationalLevel() {
-    // A raw 0.3, normal speech, through the curve and settled by the smoother.
-    var smoother = HUDLevelSmoother()
-    for _ in 0..<30 { smoother.update(HUDLevelCurve.responsive(0.3), dt: 1.0 / 30) }
-    let level = smoother.value
-    let centre = Double(Self.wide.rows - 1) / 2
-    func reach(_ frame: HUDDotFrame) -> Double {
-      Self.wide.indices.reduce(0) { best, index in
-        frame[index].intensity > 0.4 ? max(best, abs(Double(Self.wide.row(of: index)) - centre)) : best
+  @Test func oscilloscopeShapesFollowTheCadenceNotALoop() {
+    var scene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    let frames = Self.run(&scene, (0..<240).map(Self.syllables))
+    // The voice's own history sits along the pill: different syllables at
+    // different distances, not one scalar scaling the whole field.
+    let profile = (0..<20).map { scene.oscilloscope.amplitude(atDistance: Double($0)) }
+    #expect(profile.max()! - profile.min()! > 0.15)
+    // No frame repeats, even with the speech pattern looping every 1.2 s.
+    let late = frames.suffix(120)
+    #expect(Set(late.map { $0.intensities.map { Int($0 * 1000) } }).count == late.count)
+    #expect(frames[120] != frames[156])
+  }
+
+  @Test func oscilloscopeAutoLevelFillsTheRangeAndKeepsSilenceCalm() {
+    var scene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    var springs: [Double] = []
+    for step in 0..<90 {
+      _ = scene.frame(dt: 1.0 / 30, level: Self.syllables(step), reduceMotion: false)
+      springs.append(scene.oscilloscope.spring)
+    }
+    // Normal conversational levels (raw ≈ 0.3) swing the voice to full range,
+    // and it falls between syllables instead of sitting high.
+    #expect(springs.suffix(60).max()! > 0.85)
+    #expect(springs.suffix(60).min()! < 0.5)
+    #expect(springs.allSatisfy { $0 >= 0 && $0 <= 1.3 })
+    // Bold sweeps across the middle of the pill at that level.
+    let frame = scene.frame(dt: 1.0 / 30, level: 0.3, reduceMotion: false)
+    #expect((14..<26).map { Self.spread(frame, at: $0) }.max()! >= 2.5)
+
+    // A room's noise floor (raw ≈ 0.02–0.05) stays calm.
+    var quiet = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    let noise: [Float] = (0..<90).map { $0 % 3 == 0 ? 0.05 : 0.02 }
+    let calm = Self.run(&quiet, noise).last!
+    #expect(quiet.oscilloscope.spring < 0.05)
+    #expect((0..<40).map { Self.spread(calm, at: $0) }.max()! < 1)
+  }
+
+  @Test func oscilloscopeBridgesEmptyMeteringPolls() {
+    // A tap buffer longer than the poll reads exactly 0 in between: the pill
+    // must not flicker down on those.
+    var steady = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    var gappy = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    _ = Self.run(&steady, Array(repeating: 0.3, count: 45))
+    _ = Self.run(&gappy, (0..<45).map { $0 % 3 == 0 ? 0.3 : 0 })
+    #expect(abs(steady.oscilloscope.spring - gappy.oscilloscope.spring) < 0.1)
+    // A real silence still lets go.
+    _ = Self.run(&gappy, Array(repeating: 0, count: 30))
+    #expect(gappy.oscilloscope.spring < 0.1)
+  }
+
+  @Test func oscilloscopeLeavesCoolingEmberTrails() {
+    var scene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    let talking = Self.run(&scene, (0..<90).map { Self.syllables($0) * 2 })
+    // Speaking: hot cores on the live beam.
+    #expect(talking.contains { $0.dots.contains { $0.heat > 0.9 && $0.intensity > 0.85 } })
+    // Where a strand has just whipped away, its dots glow on, off the live
+    // beam (no heat, so they burn deep ember), and only ever fade.
+    var trailing = 0
+    for (now, next) in zip(talking, talking.dropFirst()) {
+      for index in Self.wide.indices where now[index].heat == 0 && now[index].intensity > 0.3 {
+        trailing += 1
+        if next[index].heat == 0 { #expect(next[index].intensity < now[index].intensity) }
       }
     }
-    for time in stride(from: 0.0, through: 2, by: 0.4) {
-      let frame = HUDOscilloscopeTheme().frame(grid: Self.wide, level: level, time: time)
-      // Some strand reaches ≥ 75 % of the half-thickness somewhere along it.
-      #expect(reach(frame) >= 0.75 * centre, "time \(time)")
-      let quiet = HUDOscilloscopeTheme().frame(grid: Self.wide, level: 0, time: time)
-      #expect(reach(quiet) < 1)
+    #expect(trailing > 20)
+    // Within about a second and a half of silence the field is calm again.
+    let centre = Self.wide.rows / 2
+    func trails(_ frame: HUDDotFrame) -> [HUDDot] {
+      Self.wide.indices.filter { abs(Self.wide.row(of: $0) - centre) > 1 }.map { frame[$0] }
     }
+    let settled = Self.run(&scene, Array(repeating: 0, count: 45)).last!
+    #expect(trails(settled).allSatisfy { $0.intensity < 0.2 })
+  }
+
+  @Test func oscilloscopeAfterglowIsFrameRateIndependent() {
+    let levels: (Double) -> Float = { time in time < 0.5 ? 0.4 : 0 }
+    var at30 = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    var at60 = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    var lit30: [Float] = [], lit60: [Float] = []
+    for step in 1...27 {
+      let frame = at30.frame(dt: 1.0 / 30, level: levels(Double(step) / 30), reduceMotion: false)
+      lit30.append(frame.intensities.reduce(0, +))
+    }
+    for step in 1...54 {
+      let frame = at60.frame(dt: 1.0 / 60, level: levels(Double(step) / 60), reduceMotion: false)
+      if step % 2 == 0 { lit60.append(frame.intensities.reduce(0, +)) }
+    }
+    #expect(abs(at30.oscilloscope.spring - at60.oscilloscope.spring) < 0.05)
+    for (a, b) in zip(lit30, lit60) {
+      #expect(abs(a - b) / max(a, b) < 0.12, "\(a) vs \(b)")
+    }
+  }
+
+  @Test func oscilloscopeLoudSpeechBurnsHotterThanConversation() {
+    /// Total heat-weighted light and the widest sweep over a window of frames.
+    func fire(_ frames: ArraySlice<HUDDotFrame>) -> (burn: Float, reach: Double) {
+      let burn = frames.reduce(Float(0)) { total, frame in
+        total + frame.dots.reduce(0) { $0 + $1.heat * $1.intensity }
+      }
+      let reach = frames.map { frame in (0..<40).map { Self.spread(frame, at: $0) }.max()! }.max()!
+      return (burn, reach)
+    }
+    let phrase = (0..<60).map(Self.syllables)
+    // The same calm phrase, then either more of it or an emphatic word whose
+    // raw level outruns the auto-level: compare only that final window.
+    var calmScene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    var loudScene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    let calm = Self.run(&calmScene, phrase + (60..<72).map(Self.syllables))
+    let loud = Self.run(&loudScene, phrase + [0.8, 0.8, 0.78, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35])
+    let speech = fire(calm.suffix(12)), emphatic = fire(loud.suffix(12))
+    #expect(emphatic.burn > speech.burn * 1.15, "\(emphatic.burn) vs \(speech.burn)")
+    #expect(emphatic.reach >= speech.reach)
+    #expect(loud.suffix(12).contains { $0.dots.contains { $0.heat > 0.9 && $0.intensity > 0.9 } })
+    // Silence burns cool and stays on the line.
+    var quietScene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+    let quiet = Self.run(&quietScene, Array(repeating: 0, count: 12))
+    #expect(fire(quiet[...]).burn < speech.burn * 0.5)
+    #expect(fire(quiet[...]).reach < 1)
+  }
+
+  @Test func oscilloscopeSurvivesBogusFrameSteps() {
+    for bogus in [Double.nan, .infinity, -.infinity, -1, 1e9] {
+      var scene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
+      _ = Self.run(&scene, (0..<10).map(Self.syllables))
+      let odd = scene.frame(dt: bogus, level: 0.3, reduceMotion: false)
+      #expect(odd.intensities.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 }, "\(bogus)")
+      // The simulation carries on normally afterwards.
+      let next = Self.run(&scene, (10..<20).map(Self.syllables))
+      #expect(next.allSatisfy { $0.intensities.allSatisfy { $0.isFinite } }, "\(bogus)")
+      #expect(scene.oscilloscope.spring.isFinite, "\(bogus)")
+      #expect(next.first != next.last, "\(bogus)")
+      // The raw simulation is just as safe on its own.
+      var oscilloscope = HUDOscilloscope()
+      let raw = oscilloscope.frame(dt: bogus, level: 0.3, grid: Self.wide)
+      #expect(raw.intensities.allSatisfy { $0.isFinite }, "\(bogus)")
+      #expect(oscilloscope.amplitude(atDistance: bogus).isFinite, "\(bogus)")
+    }
+    #expect(HUDOscilloscope().amplitude(atDistance: .nan) == 0)
+  }
+
+  @Test func oscilloscopeFlipsOrientationWithoutCarryingItsGlow() {
+    // 9 × 40 and 40 × 9 have the same dot count: the afterglow must not be
+    // carried across a flip into the wrong dots.
+    var oscilloscope = HUDOscilloscope()
+    for step in 0..<60 {
+      _ = oscilloscope.frame(dt: 1.0 / 30, level: Self.syllables(step) * 2, grid: Self.wide)
+    }
+    let flipped = oscilloscope.frame(dt: 0, level: 0.6, grid: Self.tall)
+    #expect(flipped.dots.count == Self.tall.count)
+    // Fresh phosphor: every glowing dot is on the live beam (some heat).
+    #expect(flipped.dots.allSatisfy { $0.heat > 0 || $0.intensity < 0.09 })
+    #expect(flipped.intensity(row: 0, column: 0) == 0)
   }
 
   @Test func oscilloscopeTapersOnlyNearItsEnds() {
-    let centre = Double(Self.wide.rows - 1) / 2
-    func spread(_ column: Int, _ frame: HUDDotFrame) -> Double {
-      (0..<Self.wide.rows).reduce(0) { best, row in
-        frame.intensity(row: row, column: column) > 0.4 ? max(best, abs(Double(row) - centre)) : best
-      }
-    }
-    // Over time the middle third sweeps the full field; the end columns stay
-    // on the centre line.
+    var scene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
     var middle = 0.0, ends = 0.0
-    for time in stride(from: 0.0, through: 4, by: 0.1) {
-      let frame = HUDOscilloscopeTheme().frame(grid: Self.wide, level: 1, time: time)
-      for column in 14..<26 { middle = max(middle, spread(column, frame)) }
-      for column in [1, 2, 37, 38] { ends = max(ends, spread(column, frame)) }
+    for frame in Self.run(&scene, (0..<150).map(Self.syllables)) {
+      for column in 14..<26 { middle = max(middle, Self.spread(frame, at: column)) }
+      for column in [1, 2, 37, 38] { ends = max(ends, Self.spread(frame, at: column)) }
     }
     #expect(middle >= 3)
     #expect(ends <= 1)
@@ -422,26 +578,34 @@ import Testing
 
   @Test func oscilloscopeFlowsDownTheUprightPill() {
     #expect(Self.tall.rows == 40)
-    let frame = HUDOscilloscopeTheme().frame(grid: Self.tall, level: 0.9, time: 0.4)
-    #expect(frame.dots.count == Self.tall.count)
-    #expect(frame.peak > 0.6)
-    #expect(frame.intensities.allSatisfy { $0 >= 0 && $0 <= 1 })
-    // The quiet line still runs down the pill's centre column.
-    let quiet = HUDOscilloscopeTheme().frame(grid: Self.tall, level: 0, time: 0)
-    #expect(quiet.intensity(row: 20, column: Self.tall.columns / 2) > 0.2)
-    #expect(quiet.intensity(row: 20, column: 0) < 0.15)
+    var scene = HUDDotMatrixScene(style: .oscilloscope, position: .left)
+    let quiet = Self.run(&scene, Array(repeating: 0, count: 30)).last!
+    #expect(quiet.dots.count == Self.tall.count)
+    // The resting line runs down the pill's centre column.
+    #expect(quiet.intensity(row: 20, column: Self.tall.columns / 2) > 0.45)
+    #expect(quiet.intensity(row: 20, column: 0) < 0.12)
+    let talking = Self.run(&scene, (0..<60).map(Self.syllables))
+    #expect(talking.map(\.peak).max()! > 0.9)
+    let reach = talking.map { frame in (14..<26).map { Self.spread(frame, at: $0) }.max()! }.max()!
+    #expect(reach >= 3)
+    #expect(talking.allSatisfy { $0.intensities.allSatisfy { $0 >= 0 && $0 <= 1 } })
   }
 
   @Test func reduceMotionHoldsOneStillOscilloscopeFrame() {
-    var scene = HUDDotMatrixScene(style: .oscilloscope, position: .bottom)
-    let first = scene.frame(dt: 0.1, level: 0.6, reduceMotion: true)
-    let second = scene.frame(dt: 0.5, level: 0.6, reduceMotion: true)
-    #expect(first == second)
-    #expect(first.litCount > 20)
-    // And it never advances the live animation under Reduce Motion.
-    let moving = scene.frame(dt: 0.1, level: 0.6, reduceMotion: false)
-    #expect(moving != first)
-    #expect(scene.frame(dt: 0, level: 0.6, reduceMotion: false) == moving)
+    for position in [HUDPosition.bottom, .left] {
+      var scene = HUDDotMatrixScene(style: .oscilloscope, position: position)
+      let first = scene.frame(dt: 0.1, level: 0.6, reduceMotion: true)
+      let second = scene.frame(dt: 0.5, level: 0.1, reduceMotion: true)
+      #expect(first == second)
+      // Clearly visible: a calm braid off the centre line, warm but not hot.
+      #expect(first.litCount > 20)
+      #expect(first.peak > 0.5)
+      #expect(scene.grid.indices.contains { Self.spread(first, at: $0 % scene.grid.length) >= 1 })
+      // And it never advances the live animation under Reduce Motion.
+      let moving = scene.frame(dt: 0.1, level: 0.6, reduceMotion: false)
+      #expect(moving != first)
+      #expect(scene.frame(dt: 0, level: 0.6, reduceMotion: false) == moving)
+    }
   }
 
   // MARK: Yarn cat
@@ -457,6 +621,8 @@ import Testing
     // The curled cat is still drawn: ears, body, a floating sleeping z.
     #expect(frame.litCount > 10)
     #expect(frame.peak > 0.3)
+    // The oscilloscope's heat channel never reaches the cat.
+    #expect(frame.dots.allSatisfy { $0.heat == 0 })
     #expect(frame.intensities.allSatisfy { $0 >= 0 && $0 <= 1 })
     // Sitting on the floor of the pill, not floating in it.
     let floorRows = (Self.wideCat.rows - 2)..<Self.wideCat.rows

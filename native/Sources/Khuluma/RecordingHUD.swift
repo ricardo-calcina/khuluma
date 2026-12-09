@@ -29,7 +29,7 @@ final class RecordingHUD {
     /// dot-matrix themes (Settings › Recording › Indicator style).
     @Published var style: HUDStyle = .bars
     /// The freshest level, read by the dot-matrix canvas. Deliberately not
-    /// `@Published`: 15 Hz metering must not invalidate the view tree that the
+    /// `@Published`: 30 Hz metering must not invalidate the view tree that the
     /// canvas animates itself at 30 fps.
     let liveLevel = LiveLevel()
     /// The dot-matrix simulations, held beside `liveLevel` for the same
@@ -84,7 +84,7 @@ final class RecordingHUD {
         model.dotMatrixScene.reset()
       }
       tick()
-      // 15 Hz while metering (common modes, so an open menu can't stall it);
+      // 15 Hz while metering (30 Hz for the dot-matrix styles; common modes, so an open menu can't stall it);
       // 0.5 s for the elapsed time alone; none at all when neither the bars
       // nor the timer can change (Reduce Motion with the timer off).
       if ticker == nil || ticker?.timeInterval != recordingInterval {
@@ -145,7 +145,10 @@ final class RecordingHUD {
 
   /// How often the recording capsule must be redrawn, nil when it can't change.
   private var recordingInterval: TimeInterval? {
-    if metering { return 1.0 / 15 }
+    // The dot-matrix canvas draws at 30 fps and replays the voice along the
+    // pill, so it meters at 30 Hz to catch each syllable's onset; the bars
+    // keep their 15 Hz cadence.
+    if metering { return model.style.isDotMatrix ? 1.0 / 30 : 1.0 / 15 }
     return model.showTimer ? 0.5 : nil
   }
 
@@ -170,7 +173,7 @@ final class RecordingHUD {
       model.liveLevel.value = 0
     }
     // A dot-matrix style animates itself and reads `liveLevel`, so metering
-    // must not publish a new state 15 times a second: only entry, a changed
+    // must not publish a new state 30 times a second: only entry, a changed
     // timer or the bars (which do need every level) republish the model.
     if !model.style.isDotMatrix || entering || elapsedChanged {
       // The dot-matrix styles don't read the history, so they don't carry it.
