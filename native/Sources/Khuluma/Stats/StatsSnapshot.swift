@@ -219,6 +219,31 @@ enum StatsSnapshot {
       let hudError = RecordingHUD.Model()
       hudError.state = .error("Couldn't save 2 recordings for quitting; Quit retries, or use Discard unsaved recordings")
       save("hud-error", view: AnyView(RecordingHUDView(model: hudError).padding(20)), width: 400)
+      // The Sine Wave style: a calm travelling strand, and the same strand
+      // with the hold-to-talk padlock in its leading cap.
+      let hudSine = RecordingHUD.Model()
+      hudSine.state = .recording(elapsed: "0:07")
+      hudSine.style = .sineWave
+      save("hud-sine", view: AnyView(RecordingHUDView(model: hudSine).padding(20)), width: 240)
+      let hudLocked = RecordingHUD.Model()
+      hudLocked.state = .recording(elapsed: "0:07")
+      hudLocked.style = .sineWave
+      hudLocked.locked = true
+      save("hud-locked", view: AnyView(RecordingHUDView(model: hudLocked).padding(20)), width: 240)
+      // The two short-lived answers, and a saved recording's warning triangle
+      // on the Monochrome palette.
+      let hudCancelled = RecordingHUD.Model()
+      hudCancelled.state = .outcome(.cancelled)
+      hudCancelled.outcomeScene.start(.cancelled)
+      save("hud-cancelled", view: AnyView(RecordingHUDView(model: hudCancelled).padding(20)), width: 200)
+      let hudNoSpeech = RecordingHUD.Model()
+      hudNoSpeech.state = .outcome(.noSpeech)
+      hudNoSpeech.outcomeScene.start(.noSpeech)
+      save("hud-no-speech", view: AnyView(RecordingHUDView(model: hudNoSpeech).padding(20)), width: 200)
+      let hudSaved = RecordingHUD.Model()
+      hudSaved.palette = .monochrome
+      hudSaved.state = .error("Transcription timed out (recording saved)")
+      save("hud-error-saved", view: AnyView(RecordingHUDView(model: hudSaved).padding(20)), width: 340)
       let navigation = AppNavigation()
       save("app-stats", view: AnyView(AppView(stats: full, settings: local, navigation: navigation, vocabulary: VocabularyModel(settings: local))),
            width: 560, height: 634)
@@ -364,7 +389,8 @@ private struct UISettingsFixture {
       // Not part of AppConfig: kept so the preview can edit the indicator's
       // settings in memory (see `hud`).
       "hud": ["position": "bottom", "show_timer": true, "style": "bars", "palette": "ember",
-              "transcribing_casing": "title"],
+              "transcribing_casing": "title", "cancel_style": "pulse_x",
+              "no_speech_style": "flatline"],
     ]
   }
 
@@ -376,8 +402,13 @@ private struct UISettingsFixture {
     let palette = (object["palette"] as? String).flatMap(HUDPalette.init(rawValue:)) ?? .ember
     let casing = (object["transcribing_casing"] as? String)
       .flatMap(HUDTranscribingCasing.init(rawValue:)) ?? .title
+    let cancel = (object["cancel_style"] as? String)
+      .flatMap(HUDCancelStyle.init(rawValue:)) ?? .pulseX
+    let noSpeech = (object["no_speech_style"] as? String)
+      .flatMap(HUDNoSpeechStyle.init(rawValue:)) ?? .flatline
     return AppSettings.HUD(position: position, showTimer: object["show_timer"] as? Bool ?? true,
-                           style: style, palette: palette, transcribingCasing: casing)
+                           style: style, palette: palette, transcribingCasing: casing,
+                           cancelStyle: cancel, noSpeechStyle: noSpeech)
   }
 
   func config() throws -> AppConfig {
@@ -423,6 +454,12 @@ private struct UISettingsFixture {
     case "hud.transcribing_casing":
       guard HUDTranscribingCasing(rawValue: value) != nil else { return }
       set("hud", key: "transcribing_casing", value: value)
+    case "hud.cancel_style":
+      guard HUDCancelStyle(rawValue: value) != nil else { return }
+      set("hud", key: "cancel_style", value: value)
+    case "hud.no_speech_style":
+      guard HUDNoSpeechStyle(rawValue: value) != nil else { return }
+      set("hud", key: "no_speech_style", value: value)
     case "debug.keep_logs": set("transcription", key: "keep_logs", value: value == "true")
     case "clean.enabled": set("cleanup", key: "clean", value: value == "true" ? "1" : "0")
     case "clean.repeats_level": set("cleanup", key: "repeats_level", value: value)

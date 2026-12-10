@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khuluma · Missing HUD states (round 3 · locked spec)</title>
+<meta name="claude:search" content="Round 3 locked design reference for Khuluma HUD additions: Cancelled (bright centred X pulse default + cross-strike X + wipe-back, horizontal & upright), No Speech (flatline settle default + bold multi-dot anime ellipsis, horizontal & upright), Dot-Matrix Sine Wave 4th recording style, Hold-to-talk padlock across all styles, and Error pill variants.">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#F4F2EF,#1C1C1C);
+  --card:light-dark(#FFFFFF,#262626);
+  --ink:light-dark(rgba(0,0,0,.87),rgba(255,255,255,.9));
+  --ink2:light-dark(rgba(0,0,0,.56),rgba(255,255,255,.6));
+  --ink3:light-dark(rgba(0,0,0,.42),rgba(255,255,255,.44));
+  --rule:light-dark(#E5E2E0,rgba(255,255,255,.11));
+  --acc:light-dark(#B8401A,#EA5F2A);
+  --sel:light-dark(rgba(227,88,30,.13),rgba(234,95,42,.2));
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);overflow-x:clip}
+body{color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1500px;margin:0 auto;padding:0 max(16px,3vw)}
+
+/* header & sticky bar */
+.top{padding-top:26px}
+.eyebrow{font:600 11px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--acc);margin:0 0 10px}
+h1{font:600 32px/1.08 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+.lede{max-width:82ch;margin:0 0 6px;color:var(--ink2);text-wrap:pretty}
+.lede b{color:var(--ink);font-weight:600}
+.lede code,h3 code,p code,td code{font:12px var(--mono);color:var(--ink);background:light-dark(rgba(0,0,0,.045),rgba(255,255,255,.07));padding:1px 5px;border-radius:5px;white-space:nowrap}
+.bar{position:sticky;top:0;z-index:20;margin-top:18px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:saturate(180%) blur(14px)}
+.barin{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;padding:9px 0}
+.bar .wrap{width:100%}
+.ctl{display:flex;align-items:center;gap:9px}
+.ctl-label{font:600 10px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink3)}
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:9px;background:light-dark(rgba(0,0,0,.055),rgba(255,255,255,.07));box-shadow:inset 0 0 0 1px var(--rule)}
+.seg button{appearance:none;border:0;background:transparent;color:var(--ink2);font:500 12.5px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;padding:6px 11px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--sel);color:var(--acc);font-weight:600;box-shadow:inset 0 0 0 1px light-dark(rgba(227,88,30,.28),rgba(234,95,42,.36))}
+.seg button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.barhint{margin-left:auto;color:var(--ink3);font-size:12px}
+
+/* sections */
+main{padding-bottom:80px}
+section{padding-top:34px}
+section+section{border-top:1px solid var(--rule);margin-top:34px}
+.sec-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 6px}
+h2{font:600 19px/1.2 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;letter-spacing:-.01em;margin:0}
+.badge{font:600 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:4px 7px;border-radius:999px;border:1px solid var(--rule)}
+.badge.new{color:var(--acc);background:var(--sel);border-color:light-dark(rgba(227,88,30,.28),rgba(234,95,42,.36))}
+.badge.ok{color:light-dark(#1D6F42,#5AD48A);background:light-dark(rgba(29,111,66,.1),rgba(90,212,138,.14));border-color:light-dark(rgba(29,111,66,.24),rgba(90,212,138,.28))}
+.badge.code{color:var(--ink2);background:light-dark(rgba(0,0,0,.04),rgba(255,255,255,.06))}
+.round{max-width:88ch;margin:0 0 4px;color:var(--ink2);font-size:14px;text-wrap:pretty}
+h3.group{display:flex;align-items:baseline;gap:10px;margin:24px 0 12px;font:600 10.5px/1 var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--ink3)}
+h3.group .gdim{font:400 11px/1 var(--mono);letter-spacing:0;text-transform:none;color:var(--ink2)}
+
+/* grids & stages */
+.grid{display:grid;--col:225;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--col)*var(--s)*1px)),1fr));gap:18px 16px;align-items:start}
+.grid.tall{--col:152}
+.grid.wide{--col:380}
+.spec{margin:0;display:flex;flex-direction:column}
+.stage{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(12px*var(--s));padding:calc(22px*var(--s));background:var(--stage);border-radius:10px;box-shadow:inset 0 0 0 1px var(--stage-rule);overflow:hidden}
+.spec.tall .stage{flex-direction:row}
+.pillcell{display:flex;flex-direction:column;align-items:center}
+.ptag{display:none;margin-top:calc(4px*var(--s) + 2px);font:500 8.5px/1.2 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--stage-ink)}
+body[data-palette=both] .ptag{display:block}
+body[data-palette=ember] .pillcell[data-palette=monochrome],
+body[data-palette=monochrome] .pillcell[data-palette=ember]{display:none}
+figcaption{padding:9px 2px 0}
+.sname{display:block;font-size:13px;font-weight:500;color:var(--ink)}
+.dims{display:block;margin-top:1px;font:11px/1.4 var(--mono);color:var(--ink3)}
+
+/* real capsule shell matching RecordingHUD.swift */
+.capsule-wrap{transform:scale(var(--s));transform-origin:center center;display:flex;align-items:center;justify-content:center}
+.capsule{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:999px;
+  background:rgba(15,15,17,.96);
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.12), 0 3px 12px rgba(0,0,0,.35);
+}
+.capsule.dot{background:rgba(13,13,15,.97)}
+.capsule.err{
+  background:rgba(28,28,31,.94);
+  height:30px;
+  padding:0 12px;
+  gap:8px;
+  max-width:360px;
+}
+.capsule.err svg{width:12px;height:12px;flex:0 0 auto}
+.capsule.err .msg{
+  font:500 12.5px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+  color:rgba(255,255,255,.92);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  max-width:320px;
+  padding:1px 0;
+}
+.capsule.err.ember-icon svg{color:#EA5F2A}
+.capsule.err.mono-icon svg{color:rgba(255,255,255,.82)}
+.capsule.err.saved-icon svg{color:#F6B44B}
+
+.slot{display:flex;align-items:center;justify-content:center;width:calc(var(--w)*1px*var(--s));height:calc(var(--h)*1px*var(--s))}
+.slot.auto{width:auto;min-height:calc(30px*var(--s))}
+canvas.hud{display:block;border-radius:999px}
+
+/* stage colours */
+body[data-stage=dark]{--stage:#1C1C1C;--stage-ink:rgba(255,255,255,.5);--stage-rule:rgba(255,255,255,.09)}
+body[data-stage=mid]{--stage:#3A3A3C;--stage-ink:rgba(255,255,255,.58);--stage-rule:rgba(255,255,255,.13)}
+body[data-stage=light]{--stage:#F4F2EF;--stage-ink:rgba(0,0,0,.45);--stage-rule:rgba(0,0,0,.1)}
+body[data-scale="1"]{--s:1}
+body[data-scale="2"]{--s:2}
+body[data-scale="3"]{--s:3}
+
+footer{border-top:1px solid var(--rule);padding:22px 0 44px;color:var(--ink3);font-size:12.5px}
+footer code{font:11.5px var(--mono)}
+</style>
+</head>
+<body data-stage="dark" data-scale="1" data-palette="both" data-motion="live">
+<header class="top wrap">
+  <p class="eyebrow">Khuluma · HUD missing states · round 3</p>
+  <h1>Locked HUD spec: Cancelled, No Speech, Sine Wave, Locked &amp; Errors</h1>
+  <p class="lede">Companion board to <a href="./index.html" style="color:var(--acc);text-decoration:none;border-bottom:1px solid currentColor">index.html</a>. Round 3 locks in your picks: <b>bright centred <code>×</code> pulse</b> (default for Cancelled, horizontal &amp; upright) with a more visible ember/mono ripple, <b>two-stroke cross-strike <code>×</code></b> over the wave, <b>wipe-back extinguish</b>, <b>Flatline settle</b> + <b>multi-dot anime ellipsis (<code>···</code>)</b> for No Speech, and the approved <b>Dot-Matrix Sine Wave</b> + <b>Hold-to-talk padlock</b>.</p>
+</header>
+
+<div class="bar">
+  <div class="wrap"><div class="barin">
+    <div class="ctl"><span class="ctl-label">Stage</span>
+      <div class="seg" data-key="stage">
+        <button data-value="dark" aria-pressed="true">Dark</button>
+        <button data-value="mid" aria-pressed="false">Mid</button>
+        <button data-value="light" aria-pressed="false">Light</button>
+      </div>
+    </div>
+    <div class="ctl"><span class="ctl-label">Scale</span>
+      <div class="seg" data-key="scale">
+        <button data-value="1" aria-pressed="true">1× Actual</button>
+        <button data-value="2" aria-pressed="false">2×</button>
+        <button data-value="3" aria-pressed="false">3×</button>
+      </div>
+    </div>
+    <div class="ctl"><span class="ctl-label">Palette</span>
+      <div class="seg" data-key="palette">
+        <button data-value="both" aria-pressed="true">Both</button>
+        <button data-value="ember" aria-pressed="false">Ember</button>
+        <button data-value="monochrome" aria-pressed="false">Monochrome</button>
+      </div>
+    </div>
+    <div class="ctl"><span class="ctl-label">Motion</span>
+      <div class="seg" data-key="motion">
+        <button data-value="live" aria-pressed="true">Live</button>
+        <button data-value="still" aria-pressed="false">Reduce Motion</button>
+      </div>
+    </div>
+    <span class="barhint">Open in Live mode to judge the brighter × pulse, two-stroke cross-strike, and anime ellipsis.</span>
+  </div></div>
+</div>
+
+<main class="wrap">
+
+<!-- 1. CANCELLED -->
+<section>
+  <div class="sec-head">
+    <h2>1. Cancelled</h2>
+    <span class="badge ok">Default: Glyph A (Centred × pulse)</span>
+  </div>
+  <p class="round">Slashed mic dropped. Core <code>×</code> dots now burn bright near the top of the Ember/Monochrome ramps so the expanding pulse ring reads clearly on dark desktops. Glyph B now draws a <b>two-stroke cross-strike</b> (first diagonal, then counter-diagonal to form an <code>×</code> across the dimmed wave). Every glyph translates cleanly to the <code>30 × 123 pt</code> upright pill.</p>
+
+  <h3 class="group">Horizontal <span class="gdim">123 × 30 pt · holds ~1.0 s then fades</span></h3>
+  <div class="grid">
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="cancel-x-center" data-palette="ember" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="cancel-x-center" data-palette="monochrome" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Default · Glyph A · Centred <code>×</code> pulse</span><code class="dims">bright core × + clearly visible ripple</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="cancel-wipe" data-palette="ember" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="cancel-wipe" data-palette="monochrome" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Runner-up · Glyph C · Wipe-back extinguish</span><code class="dims">bright sweep erases the wave right-to-left</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="cancel-cross-wave" data-palette="ember" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="cancel-cross-wave" data-palette="monochrome" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Alt · Glyph B · Two-stroke cross-strike <code>×</code></span><code class="dims">slash 1 then slash 2 cross out the wave</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="word" data-word="Cancelled" data-tone="cancel" data-palette="ember" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="word" data-word="Cancelled" data-tone="cancel" data-palette="monochrome" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Word · Cancelled (Title case)</span><code class="dims">brightened Ember/Mono reference</code></figcaption>
+    </figure>
+  </div>
+
+  <h3 class="group">Upright <span class="gdim">30 × 123 pt · matching animated glyphs for side edges</span></h3>
+  <div class="grid tall">
+    <figure class="spec tall">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:30;--h:123"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="upright-x-pulse" data-palette="ember" data-w="30" data-h="123"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:30;--h:123"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="upright-x-pulse" data-palette="monochrome" data-w="30" data-h="123"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Default · Upright <code>×</code> pulse</span><code class="dims">30 × 123 pt · bright core + ripple</code></figcaption>
+    </figure>
+
+    <figure class="spec tall">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:30;--h:123"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="upright-wipe" data-palette="ember" data-w="30" data-h="123"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:30;--h:123"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="upright-wipe" data-palette="monochrome" data-w="30" data-h="123"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Upright · Wipe extinguish</span><code class="dims">30 × 123 pt · sweeps bottom-to-top</code></figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 2. NO SPEECH -->
+<section>
+  <div class="sec-head">
+    <h2>2. No Speech / Silent take skipped</h2>
+    <span class="badge ok">Default: Flatline settle + Anime ellipsis option</span>
+  </div>
+  <p class="round"><b>Flatline settle</b> is the primary cue (a reactive wave settling to a quiet flat line when nothing was heard). Beside it, <b>Anime ellipsis (<code>···</code>)</b> now uses bold <b>2×2 multi-dot clusters</b> that sequentially light up one by one — like a classic anime pause — in both horizontal and upright orientations.</p>
+
+  <h3 class="group">Horizontal <span class="gdim">123 × 30 pt</span></h3>
+  <div class="grid">
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="nospeech-flatline" data-palette="ember" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="nospeech-flatline" data-palette="monochrome" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Default · Flatline settle</span><code class="dims">reactive wave damps to a flat horizon</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="nospeech-anime-dots" data-palette="ember" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="nospeech-anime-dots" data-palette="monochrome" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Alt · Anime ellipsis (2×2 dot clusters)</span><code class="dims">bold · · · sequential highlight pause</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="word" data-word="No Speech" data-tone="muted" data-palette="ember" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="word" data-word="No Speech" data-tone="muted" data-palette="monochrome" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Word · No Speech (Title Case)</span><code class="dims">123 × 30 pt · capital S</code></figcaption>
+    </figure>
+  </div>
+
+  <h3 class="group">Upright <span class="gdim">30 × 123 pt · flatline dash &amp; vertical anime ellipsis</span></h3>
+  <div class="grid tall">
+    <figure class="spec tall">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:30;--h:123"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="upright-dash" data-tone="muted" data-palette="ember" data-w="30" data-h="123"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:30;--h:123"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="upright-dash" data-tone="muted" data-palette="monochrome" data-w="30" data-h="123"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Default · Upright flatline</span><code class="dims">30 × 123 pt</code></figcaption>
+    </figure>
+
+    <figure class="spec tall">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:30;--h:123"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="upright-anime-dots" data-palette="ember" data-w="30" data-h="123"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:30;--h:123"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="upright-anime-dots" data-palette="monochrome" data-w="30" data-h="123"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Alt · Upright anime ellipsis</span><code class="dims">30 × 123 pt · 2×2 clusters stacked</code></figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 3. DOT-MATRIX SINE WAVE RECORDING STYLE -->
+<section>
+  <div class="sec-head">
+    <h2>3. Dot-Matrix Sine Wave (4th recording style)</h2>
+    <span class="badge ok">Approved</span>
+  </div>
+  <p class="round">Voice-reactive single-strand travelling sine wave in the <code>9 × 40</code> @ 3 pt dot-matrix stadium (and <code>40 × 9</code> upright), sitting cleanly between Bars and Oscilloscope.</p>
+
+  <h3 class="group">Horizontal &amp; Upright <span class="gdim">123 × 30 pt · 159 × 30 pt with timer · 30 × 123 pt upright</span></h3>
+  <div class="grid">
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="sine" data-amp="0.18" data-timer="0" data-palette="ember" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="sine" data-amp="0.18" data-timer="0" data-palette="monochrome" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Sine Wave · Quiet</span><code class="dims">123 × 30 pt</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="sine" data-amp="0.65" data-timer="0" data-palette="ember" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="sine" data-amp="0.65" data-timer="0" data-palette="monochrome" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Sine Wave · Active speech</span><code class="dims">123 × 30 pt</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="sine" data-amp="1.0" data-timer="0" data-palette="ember" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:123;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="sine" data-amp="1.0" data-timer="0" data-palette="monochrome" data-w="123" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Sine Wave · Loud peak</span><code class="dims">123 × 30 pt</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:159;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="sine" data-amp="0.7" data-timer="1" data-palette="ember" data-w="159" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:159;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="sine" data-amp="0.7" data-timer="1" data-palette="monochrome" data-w="159" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Sine Wave · Active + timer <code>0:42</code></span><code class="dims">159 × 30 pt</code></figcaption>
+    </figure>
+
+    <figure class="spec tall">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:30;--h:123"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="sine-upright" data-palette="ember" data-w="30" data-h="123"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:30;--h:123"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="sine-upright" data-palette="monochrome" data-w="30" data-h="123"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Sine Wave · Upright</span><code class="dims">30 × 123 pt</code></figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 4. HOLD-TO-TALK LOCKED -->
+<section>
+  <div class="sec-head">
+    <h2>4. Hold-to-talk locked (hands-free)</h2>
+    <span class="badge ok">Approved · works with every recording style</span>
+  </div>
+  <p class="round">The 5×7 dot-matrix padlock sits in the leading/top cap beside whichever recording style is active (Bars, Oscilloscope, Sine Wave, or Yarn Cat) whenever <code>take.locked == true</code>.</p>
+
+  <h3 class="group">Horizontal &amp; Upright</h3>
+  <div class="grid">
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:141;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="locked-osc" data-timer="0" data-palette="ember" data-w="141" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:141;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="locked-osc" data-timer="0" data-palette="monochrome" data-w="141" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Locked · Sine Wave</span><code class="dims">141 × 30 pt</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:177;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="locked-osc" data-timer="1" data-palette="ember" data-w="177" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:177;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="locked-osc" data-timer="1" data-palette="monochrome" data-w="177" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Locked · Sine Wave + timer <code>0:42</code></span><code class="dims">177 × 30 pt</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:91;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="locked-bars" data-timer="0" data-palette="ember" data-w="91" data-h="30"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:91;--h:30"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="locked-bars" data-timer="0" data-palette="monochrome" data-w="91" data-h="30"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Locked · Bars</span><code class="dims">91 × 30 pt</code></figcaption>
+    </figure>
+
+    <figure class="spec tall">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot" style="--w:30;--h:141"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="locked-upright" data-palette="ember" data-w="30" data-h="141"></canvas></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot" style="--w:30;--h:141"><div class="capsule-wrap"><div class="capsule dot"><canvas class="hud" data-kind="locked-upright" data-palette="monochrome" data-w="30" data-h="141"></canvas></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Upright · Locked</span><code class="dims">30 × 141 pt</code></figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 5. ERROR VARIANTS -->
+<section>
+  <div class="sec-head">
+    <h2>5. Error pill variants</h2>
+    <span class="badge ok">Approved · crisp SF Pro text</span>
+  </div>
+  <p class="round">System text stays sharp and scannable (with full error history in the menu bar).</p>
+
+  <div class="grid wide">
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><div class="slot auto"><div class="capsule-wrap"><div class="capsule err ember-icon"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.6 9.8A1 1 0 0 1 13.6 13.8H2.4a1 1 0 0 1-.87-1.5l5.6-9.8ZM8 5.5a.75.75 0 0 0-.75.75v3a.75.75 0 0 0 1.5 0v-3A.75.75 0 0 0 8 5.5Zm0 6.5a.85.85 0 1 0 0-1.7.85.85 0 0 0 0 1.7Z"/></svg><span class="msg">Microphone permission needed</span></div></div></div><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><div class="slot auto"><div class="capsule-wrap"><div class="capsule err mono-icon"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.6 9.8A1 1 0 0 1 13.6 13.8H2.4a1 1 0 0 1-.87-1.5l5.6-9.8ZM8 5.5a.75.75 0 0 0-.75.75v3a.75.75 0 0 0 1.5 0v-3A.75.75 0 0 0 8 5.5Zm0 6.5a.85.85 0 1 0 0-1.7.85.85 0 0 0 0 1.7Z"/></svg><span class="msg">Microphone permission needed</span></div></div></div><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Permission · Microphone / Accessibility</span><code class="dims">hard error · user action needed</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell"><div class="slot auto"><div class="capsule-wrap"><div class="capsule err saved-icon"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.6 9.8A1 1 0 0 1 13.6 13.8H2.4a1 1 0 0 1-.87-1.5l5.6-9.8ZM8 5.5a.75.75 0 0 0-.75.75v3a.75.75 0 0 0 1.5 0v-3A.75.75 0 0 0 8 5.5Zm0 6.5a.85.85 0 1 0 0-1.7.85.85 0 0 0 0 1.7Z"/></svg><span class="msg">Speech model still loading (recording saved)</span></div></div></div></div>
+      </div>
+      <figcaption><span class="sname">Model / daemon not ready (recoverable)</span><code class="dims">audio kept safely in recovered/</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell"><div class="slot auto"><div class="capsule-wrap"><div class="capsule err ember-icon"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.6 9.8A1 1 0 0 1 13.6 13.8H2.4a1 1 0 0 1-.87-1.5l5.6-9.8ZM8 5.5a.75.75 0 0 0-.75.75v3a.75.75 0 0 0 1.5 0v-3A.75.75 0 0 0 8 5.5Zm0 6.5a.85.85 0 1 0 0-1.7.85.85 0 0 0 0 1.7Z"/></svg><span class="msg">ElevenLabs Scribe failed (recording saved)</span></div></div></div></div>
+      </div>
+      <figcaption><span class="sname">Cloud / Scribe failure</span><code class="dims">network or API key error · audio kept</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell"><div class="slot auto"><div class="capsule-wrap"><div class="capsule err saved-icon"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.6 9.8A1 1 0 0 1 13.6 13.8H2.4a1 1 0 0 1-.87-1.5l5.6-9.8ZM8 5.5a.75.75 0 0 0-.75.75v3a.75.75 0 0 0 1.5 0v-3A.75.75 0 0 0 8 5.5Zm0 6.5a.85.85 0 1 0 0-1.7.85.85 0 0 0 0 1.7Z"/></svg><span class="msg">Transcription timed out (recording saved)</span></div></div></div></div>
+      </div>
+      <figcaption><span class="sname">Timeout · Retry available in menu</span><code class="dims">kept for 1 hr · Paste retried dictation</code></figcaption>
+    </figure>
+
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell"><div class="slot auto"><div class="capsule-wrap"><div class="capsule err ember-icon"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.6 9.8A1 1 0 0 1 13.6 13.8H2.4a1 1 0 0 1-.87-1.5l5.6-9.8ZM8 5.5a.75.75 0 0 0-.75.75v3a.75.75 0 0 0 1.5 0v-3A.75.75 0 0 0 8 5.5Zm0 6.5a.85.85 0 1 0 0-1.7.85.85 0 0 0 0 1.7Z"/></svg><span class="msg">Couldn't save 2 recordings for quitting; Quit retries, or use Discard unsaved recordings</span></div></div></div></div>
+      </div>
+      <figcaption><span class="sname">Truncation stress test (320 pt cap)</span><code class="dims">shows tail ellipsis at maxWidth: 320 pt</code></figcaption>
+    </figure>
+  </div>
+</section>
+
+</main>
+
+<footer class="wrap">
+  <p>Round 3 locked HUD reference board. Ready to build into <code>KhulumaCore</code> / <code>RecordingHUD.swift</code> whenever you give the word.</p>
+</footer>
+
+<script>
+const EMBER = [
+  [0.00, [0.36, 0.11, 0.06]],
+  [0.18, [0xD9/255, 0x3A/255, 0x26/255]],
+  [0.38, [0xEA/255, 0x5F/255, 0x2A/255]],
+  [0.58, [0xF2/255, 0x8C/255, 0x38/255]],
+  [0.78, [0xF6/255, 0xB4/255, 0x4B/255]],
+  [1.00, [1.00, 0.94, 0.76]],
+];
+const MONO = [
+  [0.00, [0.40, 0.40, 0.40]],
+  [0.25, [0.62, 0.62, 0.62]],
+  [0.50, [0.80, 0.80, 0.80]],
+  [0.75, [0.92, 0.92, 0.92]],
+  [1.00, [1.00, 1.00, 1.00]],
+];
+function sampleRamp(ramp, t) {
+  t = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < ramp.length; i++) {
+    if (t <= ramp[i][0]) {
+      const [t0, c0] = ramp[i-1], [t1, c1] = ramp[i];
+      const u = (t - t0) / (t1 - t0);
+      return [
+        Math.round((c0[0] + (c1[0]-c0[0])*u)*255),
+        Math.round((c0[1] + (c1[1]-c0[1])*u)*255),
+        Math.round((c0[2] + (c1[2]-c0[2])*u)*255),
+      ];
+    }
+  }
+  const c = ramp[ramp.length-1][1];
+  return [Math.round(c[0]*255), Math.round(c[1]*255), Math.round(c[2]*255)];
+}
+
+const TITLE = {
+  "C":[".##","#..","#..","#..","#..","#..",".##","...","..."],
+  "N":["#..#","##.#","##.#","#.##","#.##","#..#","#..#","....","...."],
+  "S":[".##","#..","#..",".##","..#","..#","##.","...","..."],
+  "a":["...","...",".##","..#",".##","#.#",".##","...","..."],
+  "n":["...","...","##.","#.#","#.#","#.#","#.#","...","..."],
+  "c":["...","...",".##","#..","#..","#..",".##","...","..."],
+  "e":["...","...",".##","#.#","###","#..",".##","...","..."],
+  "l":["#","#","#","#","#","#","#",".","."],
+  "d":["..#","..#",".##","#.#","#.#","#.#",".##","...","..."],
+  "o":["...","...",".##","#.#","#.#","#.#",".##","...","..."],
+  "p":["...","...","##.","#.#","#.#","##.","#..","#..","#.."],
+  "h":["#..","#..","##.","#.#","#.#","#.#","#.#","...","..."],
+  " ":["..","..","..","..","..","..","..","..",".."],
+};
+
+const PADLOCK_5x7 = [
+  ".###.",
+  "#...#",
+  "#...#",
+  "#####",
+  "##.##",
+  "#####",
+  "#####",
+];
+
+function capsuleMask(x, y, w, h) {
+  const r = Math.min(w, h) / 2;
+  const cx = Math.max(r, Math.min(w - r, x));
+  const cy = Math.max(r, Math.min(h - r, y));
+  const d = Math.hypot(x - cx, y - cy);
+  if (d <= r - 1.6) return 1;
+  if (d >= r - 0.3) return 0;
+  return (r - 0.3 - d) / 1.3;
+}
+
+function drawDot(ctx, x, y, r, ramp, heat, opacity) {
+  if (opacity <= 0.01) return;
+  const [R, G, B] = sampleRamp(ramp, heat);
+  if (heat > 0.45 && opacity > 0.35) {
+    ctx.beginPath();
+    ctx.arc(x, y, r * 2.2, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${R},${G},${B},${(opacity * 0.26).toFixed(3)})`;
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(${R},${G},${B},${opacity.toFixed(3)})`;
+  ctx.fill();
+}
+
+function renderWord(ctx, w, h, word, tone, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 13, cols = 60, pitch = 2;
+  const x0 = 1.5 + pitch / 2, y0 = 2.0 + pitch / 2;
+
+  const glyphs = Array.from(word).map(ch => TITLE[ch] || [".."]);
+  let totalCols = 0;
+  glyphs.forEach((bm, idx) => { totalCols += bm[0].length + (idx < glyphs.length - 1 ? 1 : 0); });
+  const startCol = Math.floor((cols - totalCols) / 2);
+  const wordTop = 2;
+
+  const lit = new Set();
+  let cur = startCol;
+  glyphs.forEach((bm, idx) => {
+    for (let r = 0; r < bm.length; r++) {
+      for (let c = 0; c < bm[r].length; c++) {
+        if (bm[r][c] === "#") lit.add(`${wordTop + r},${cur + c}`);
+      }
+    }
+    cur += bm[0].length + (idx < glyphs.length - 1 ? 1 : 0);
+  });
+
+  const breath = still ? 0.65 : 0.5 + 0.5 * Math.sin(t * 2.8);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * pitch, cy = y0 + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+      if (lit.has(`${r},${c}`)) {
+        const heat = tone === "cancel"
+          ? (palette === "monochrome" ? 0.90 + 0.10 * breath : 0.64 + 0.22 * breath)
+          : (palette === "monochrome" ? 0.62 + 0.12 * breath : 0.60 + 0.14 * breath);
+        const op = (tone === "cancel" ? 0.92 + 0.08 * breath : 0.78 + 0.12 * breath) * mask;
+        drawDot(ctx, cx, cy, 0.74, ramp, heat, op);
+      } else {
+        drawDot(ctx, cx, cy, 0.48, ramp, 0.0, 0.11 * mask);
+      }
+    }
+  }
+}
+
+// Default Glyph A: Bright Centred X + clearly visible expanding pulse ring
+function renderCancelXCenter(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 9, cols = 40, pitch = 3;
+  const x0 = 1.5 + pitch / 2, y0 = 1.5 + pitch / 2;
+  const cycle = still ? 0.32 : (t * 0.95) % 1;
+  const ringR = 2.6 + cycle * 5.2;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * pitch, cy = y0 + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+      const dr = Math.abs(r - 4);
+      const onX = dr <= 2 && Math.abs(Math.abs(c - 19.5) - dr) < 0.62;
+      const dist = Math.hypot(r - 4, c - 19.5);
+      const onRing = !onX && Math.abs(dist - ringR) < 0.72;
+      if (onX) {
+        drawDot(ctx, cx, cy, 1.02, ramp, palette === "monochrome" ? 0.98 : 0.84, 0.98 * mask);
+      } else if (onRing) {
+        const fade = still ? 0.62 : Math.max(0.12, 1 - cycle * 0.82);
+        const ringHeat = palette === "monochrome" ? 0.68 : 0.46;
+        drawDot(ctx, cx, cy, 0.86, ramp, ringHeat, fade * 0.72 * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.64, ramp, 0.0, 0.10 * mask);
+      }
+    }
+  }
+}
+
+// Upright Default: Bright Centred X + expanding vertical pulse ring
+function renderUprightXPulse(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 40, cols = 9, pitch = 3;
+  const x0 = 1.5 + pitch / 2, y0 = 1.5 + pitch / 2;
+  const cycle = still ? 0.32 : (t * 0.95) % 1;
+  const ringR = 2.6 + cycle * 5.2;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * pitch, cy = y0 + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+      const dr = Math.abs(r - 19.5), dc = Math.abs(c - 4);
+      const onX = dr <= 2.1 && Math.abs(dr - dc) < 0.62;
+      const dist = Math.hypot(r - 19.5, c - 4);
+      const onRing = !onX && Math.abs(dist - ringR) < 0.72;
+      if (onX) {
+        drawDot(ctx, cx, cy, 1.02, ramp, palette === "monochrome" ? 0.98 : 0.84, 0.98 * mask);
+      } else if (onRing) {
+        const fade = still ? 0.62 : Math.max(0.12, 1 - cycle * 0.82);
+        const ringHeat = palette === "monochrome" ? 0.68 : 0.46;
+        drawDot(ctx, cx, cy, 0.86, ramp, ringHeat, fade * 0.72 * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.64, ramp, 0.0, 0.10 * mask);
+      }
+    }
+  }
+}
+
+// Glyph B: Two-stroke cross-strike X over dimmed wave
+function renderCancelCrossWave(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 9, cols = 40, pitch = 3;
+  const x0 = 1.5 + pitch / 2, y0 = 1.5 + pitch / 2;
+  const phase = still ? 1.0 : ((t * 0.95) % 1.45);
+  const s1 = Math.min(1, phase / 0.38);                 // first slash: bottom-left -> top-right
+  const s2 = Math.max(0, Math.min(1, (phase - 0.34) / 0.38)); // second slash: top-left -> bottom-right
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * pitch, cy = y0 + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+
+      const u = (c - 16) / 7;
+      const r1 = 7.5 - u * 7;
+      const r2 = 0.5 + u * 7;
+      const onS1 = u >= 0 && u <= s1 && Math.abs(r - r1) < 0.65;
+      const onS2 = u >= 0 && u <= s2 && Math.abs(r - r2) < 0.65;
+
+      const env = Math.sin((c / (cols - 1)) * Math.PI);
+      const yWave = 4 + Math.sin(c * 0.42) * 2.1 * env;
+      const onWave = Math.abs(r - yWave) < 1.05;
+
+      if (onS1 || onS2) {
+        drawDot(ctx, cx, cy, 1.02, ramp, palette === "monochrome" ? 0.98 : 0.84, 0.98 * mask);
+      } else if (onWave) {
+        drawDot(ctx, cx, cy, 0.78, ramp, palette === "monochrome" ? 0.38 : 0.24, 0.36 * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.64, ramp, 0.0, 0.09 * mask);
+      }
+    }
+  }
+}
+
+// Glyph C: Wipe-back extinguish (horizontal)
+function renderCancelWipe(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 9, cols = 40, pitch = 3;
+  const x0 = 1.5 + pitch / 2, y0 = 1.5 + pitch / 2;
+  const cycle = still ? 0.48 : (t * 0.85) % 1.25;
+  const head = 40 - Math.min(1, cycle) * 44;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * pitch, cy = y0 + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+
+      const distHead = c - head;
+      const env = Math.sin((c / (cols - 1)) * Math.PI);
+      const yWave = 4 + Math.sin(c * 0.42) * 2.3 * env;
+      const onWave = Math.abs(r - yWave) < 1.15;
+
+      if (Math.abs(distHead) < 1.4 && r >= 1 && r <= 7) {
+        const k = 1 - Math.abs(distHead) / 1.4;
+        drawDot(ctx, cx, cy, 1.0, ramp, palette === "monochrome" ? 0.98 : 0.68 + 0.28 * k, 0.96 * k * mask);
+      } else if (c < head && onWave) {
+        drawDot(ctx, cx, cy, 0.88, ramp, palette === "monochrome" ? 0.74 : 0.56, 0.78 * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.64, ramp, 0.0, 0.09 * mask);
+      }
+    }
+  }
+}
+
+// Upright Wipe-back extinguish
+function renderUprightWipe(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 40, cols = 9, pitch = 3;
+  const x0 = 1.5 + pitch / 2, y0 = 1.5 + pitch / 2;
+  const cycle = still ? 0.48 : (t * 0.85) % 1.25;
+  const head = 40 - Math.min(1, cycle) * 44;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * pitch, cy = y0 + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+
+      const distHead = r - head;
+      const env = Math.sin((r / (rows - 1)) * Math.PI);
+      const xWave = 4 + Math.sin(r * 0.42) * 2.3 * env;
+      const onWave = Math.abs(c - xWave) < 1.15;
+
+      if (Math.abs(distHead) < 1.4 && c >= 1 && c <= 7) {
+        const k = 1 - Math.abs(distHead) / 1.4;
+        drawDot(ctx, cx, cy, 1.0, ramp, palette === "monochrome" ? 0.98 : 0.68 + 0.28 * k, 0.96 * k * mask);
+      } else if (r < head && onWave) {
+        drawDot(ctx, cx, cy, 0.88, ramp, palette === "monochrome" ? 0.74 : 0.56, 0.78 * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.64, ramp, 0.0, 0.09 * mask);
+      }
+    }
+  }
+}
+
+// No Speech Default: Flatline settle
+function renderNoSpeechFlatline(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 9, cols = 40, pitch = 3;
+  const x0 = 1.5 + pitch / 2, y0 = 1.5 + pitch / 2;
+  const settle = still ? 0 : Math.exp(-((t * 1.2) % 2.2) * 2.2) * 1.5;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * pitch, cy = y0 + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+      const inSpan = c >= 8 && c <= 31;
+      const yLine = 4 + Math.sin(c * 0.55 - t * 6) * settle * Math.sin(((c - 8) / 23) * Math.PI);
+      const dist = Math.abs(r - yLine);
+      if (inSpan && dist < 0.72) {
+        drawDot(ctx, cx, cy, 0.92, ramp, palette === "monochrome" ? 0.68 : 0.60, 0.82 * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.64, ramp, 0.0, 0.10 * mask);
+      }
+    }
+  }
+}
+
+// No Speech Alt: Bold 2x2 multi-dot anime ellipsis (···) with sequential highlight
+function renderNoSpeechAnimeDots(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 9, cols = 40, pitch = 3;
+  const x0 = 1.5 + pitch / 2, y0 = 1.5 + pitch / 2;
+  // Three 2x2 clusters at cols (13..14), (19..20), (25..26), rows (3..4)
+  const clusters = [13, 19, 25];
+  const activeStep = still ? 1 : Math.floor((t * 2.2) % 4); // 0, 1, 2, pause(3)
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * pitch, cy = y0 + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+
+      let clusterIdx = -1;
+      if (r === 3 || r === 4) {
+        clusters.forEach((sc, i) => {
+          if (c === sc || c === sc + 1) clusterIdx = i;
+        });
+      }
+      if (clusterIdx >= 0) {
+        const isLit = clusterIdx === activeStep;
+        const heat = isLit
+          ? (palette === "monochrome" ? 0.98 : 0.88)
+          : (palette === "monochrome" ? 0.44 : 0.36);
+        const op = (isLit ? 0.98 : 0.56) * mask;
+        drawDot(ctx, cx, cy, isLit ? 1.02 : 0.88, ramp, heat, op);
+      } else {
+        drawDot(ctx, cx, cy, 0.64, ramp, 0.0, 0.09 * mask);
+      }
+    }
+  }
+}
+
+// Upright Anime Ellipsis: three stacked 2x2 clusters
+function renderUprightAnimeDots(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 40, cols = 9, pitch = 3;
+  const x0 = 1.5 + pitch / 2, y0 = 1.5 + pitch / 2;
+  const clusters = [13, 19, 25];
+  const activeStep = still ? 1 : Math.floor((t * 2.2) % 4);
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * pitch, cy = y0 + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+
+      let clusterIdx = -1;
+      if (c === 3 || c === 4) {
+        clusters.forEach((sr, i) => {
+          if (r === sr || r === sr + 1) clusterIdx = i;
+        });
+      }
+      if (clusterIdx >= 0) {
+        const isLit = clusterIdx === activeStep;
+        const heat = isLit
+          ? (palette === "monochrome" ? 0.98 : 0.88)
+          : (palette === "monochrome" ? 0.44 : 0.36);
+        const op = (isLit ? 0.98 : 0.56) * mask;
+        drawDot(ctx, cx, cy, isLit ? 1.02 : 0.88, ramp, heat, op);
+      } else {
+        drawDot(ctx, cx, cy, 0.64, ramp, 0.0, 0.09 * mask);
+      }
+    }
+  }
+}
+
+function renderUprightDash(ctx, w, h, palette) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 40, cols = 9, pitch = 3;
+  const x0 = 1.5 + pitch / 2, y0 = 1.5 + pitch / 2;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * pitch, cy = y0 + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+      if ((r === 19 || r === 20) && c >= 2 && c <= 6) {
+        drawDot(ctx, cx, cy, 0.94, ramp, palette === "monochrome" ? 0.68 : 0.62, 0.84 * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.68, ramp, 0.0, 0.10 * mask);
+      }
+    }
+  }
+}
+
+function renderSine(ctx, w, h, amp, hasTimer, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 9, cols = 40, pitch = 3;
+  const ox = 1.5 + pitch / 2, oy = 1.5 + pitch / 2;
+  const phase = still ? 1.4 : t * (3.2 + amp * 2.0);
+  const liveAmp = still ? amp : amp * (0.78 + 0.22 * Math.sin(t * 3.1));
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = ox + c * pitch, cy = oy + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+      const env = Math.sin((c / (cols - 1)) * Math.PI);
+      const yWave = 4 + Math.sin(c * 0.42 - phase) * (0.5 + 2.8 * liveAmp) * env;
+      const dist = Math.abs(r - yWave);
+      if (dist < 1.35) {
+        const k = 1 - dist / 1.35;
+        const heat = 0.18 + (0.28 + 0.54 * liveAmp) * k;
+        drawDot(ctx, cx, cy, 0.94, ramp, heat, (0.35 + 0.65 * k) * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.66, ramp, 0.0, 0.10 * mask);
+      }
+    }
+  }
+  if (hasTimer) {
+    ctx.font = '500 12.5px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+    ctx.fillStyle = palette === "monochrome" ? "rgba(225,225,225,0.68)" : "rgba(246,180,75,0.70)";
+    ctx.textBaseline = "middle";
+    ctx.fillText("0:42", 126, h / 2 + 0.5);
+  }
+}
+
+function renderSineUpright(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const rows = 40, cols = 9, pitch = 3;
+  const ox = 1.5 + pitch / 2, oy = 1.5 + pitch / 2;
+  const phase = still ? 1.4 : t * 4.2;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = ox + c * pitch, cy = oy + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+      const env = Math.sin((r / (rows - 1)) * Math.PI);
+      const xWave = 4 + Math.sin(r * 0.42 - phase) * 2.6 * env;
+      const dist = Math.abs(c - xWave);
+      if (dist < 1.35) {
+        const k = 1 - dist / 1.35;
+        drawDot(ctx, cx, cy, 0.94, ramp, 0.3 + 0.65 * k, (0.35 + 0.65 * k) * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.66, ramp, 0.0, 0.10 * mask);
+      }
+    }
+  }
+}
+
+function renderLockedOsc(ctx, w, h, hasTimer, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const lockX0 = 10, lockY0 = 8;
+  for (let r = 0; r < PADLOCK_5x7.length; r++) {
+    for (let c = 0; c < PADLOCK_5x7[r].length; c++) {
+      if (PADLOCK_5x7[r][c] === "#") {
+        drawDot(ctx, lockX0 + c * 2, lockY0 + r * 2, 0.72, ramp, palette === "monochrome" ? 0.88 : 0.72, 0.94);
+      }
+    }
+  }
+  const rows = 9, cols = 36, pitch = 3;
+  const ox = 25, oy = 3;
+  const phase = still ? 1.4 : t * 4.2;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = ox + c * pitch, cy = oy + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+      const env = Math.sin((c / (cols - 1)) * Math.PI);
+      const yWave = 4 + Math.sin(c * 0.42 - phase) * 2.6 * env;
+      const dist = Math.abs(r - yWave);
+      if (dist < 1.35) {
+        const k = 1 - dist / 1.35;
+        drawDot(ctx, cx, cy, 0.94, ramp, 0.3 + 0.65 * k, (0.35 + 0.65 * k) * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.66, ramp, 0.0, 0.1 * mask);
+      }
+    }
+  }
+  if (hasTimer) {
+    ctx.font = '500 12.5px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+    ctx.fillStyle = palette === "monochrome" ? "rgba(225,225,225,0.68)" : "rgba(246,180,75,0.70)";
+    ctx.textBaseline = "middle";
+    ctx.fillText("0:42", 138, h / 2 + 0.5);
+  }
+}
+
+function renderLockedBars(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const lockX0 = 10, lockY0 = 8;
+  for (let r = 0; r < PADLOCK_5x7.length; r++) {
+    for (let c = 0; c < PADLOCK_5x7[r].length; c++) {
+      if (PADLOCK_5x7[r][c] === "#") {
+        drawDot(ctx, lockX0 + c * 2, lockY0 + r * 2, 0.72, ramp, palette === "monochrome" ? 0.88 : 0.72, 0.94);
+      }
+    }
+  }
+  const heights = [6, 11, 16, 19, 14, 17, 12, 8, 5];
+  for (let i = 0; i < 9; i++) {
+    const bh = still ? heights[i] : 5 + (heights[i] - 5) * (0.55 + 0.45 * Math.sin(t * 5 + i * 0.7));
+    const bx = 28 + i * 5.5;
+    const by = (h - bh) / 2;
+    const [R1,G1,B1] = sampleRamp(ramp, 0.25);
+    const [R2,G2,B2] = sampleRamp(ramp, 0.82);
+    const grad = ctx.createLinearGradient(0, by + bh, 0, by);
+    grad.addColorStop(0, `rgb(${R1},${G1},${B1})`);
+    grad.addColorStop(1, `rgb(${R2},${G2},${B2})`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, 3, bh, 1.5);
+    ctx.fill();
+  }
+}
+
+function renderLockedUpright(ctx, w, h, palette, t, still) {
+  const ramp = palette === "monochrome" ? MONO : EMBER;
+  const lockX0 = 11, lockY0 = 11;
+  for (let r = 0; r < PADLOCK_5x7.length; r++) {
+    for (let c = 0; c < PADLOCK_5x7[r].length; c++) {
+      if (PADLOCK_5x7[r][c] === "#") {
+        drawDot(ctx, lockX0 + c * 2, lockY0 + r * 2, 0.72, ramp, palette === "monochrome" ? 0.88 : 0.72, 0.94);
+      }
+    }
+  }
+  const rows = 34, cols = 9, pitch = 3;
+  const ox = 3, oy = 32;
+  const phase = still ? 1.4 : t * 4.2;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = ox + c * pitch, cy = oy + r * pitch;
+      const mask = capsuleMask(cx, cy, w, h);
+      if (mask <= 0) continue;
+      const env = Math.sin((r / (rows - 1)) * Math.PI);
+      const xWave = 4 + Math.sin(r * 0.42 - phase) * 2.6 * env;
+      const dist = Math.abs(c - xWave);
+      if (dist < 1.35) {
+        const k = 1 - dist / 1.35;
+        drawDot(ctx, cx, cy, 0.94, ramp, 0.3 + 0.65 * k, (0.35 + 0.65 * k) * mask);
+      } else {
+        drawDot(ctx, cx, cy, 0.66, ramp, 0.0, 0.1 * mask);
+      }
+    }
+  }
+}
+
+const canvases = Array.from(document.querySelectorAll("canvas.hud"));
+canvases.forEach(cv => {
+  const w = Number(cv.dataset.w), h = Number(cv.dataset.h);
+  const dpr = 2;
+  cv.width = w * dpr;
+  cv.height = h * dpr;
+  cv.style.width = w + "px";
+  cv.style.height = h + "px";
+  cv.getContext("2d").scale(dpr, dpr);
+});
+
+function drawAll(now) {
+  const t = now / 1000;
+  const still = document.body.dataset.motion === "still" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const cv of canvases) {
+    const ctx = cv.getContext("2d");
+    const w = Number(cv.dataset.w), h = Number(cv.dataset.h);
+    ctx.clearRect(0, 0, w, h);
+    const kind = cv.dataset.kind;
+    if (kind === "word") renderWord(ctx, w, h, cv.dataset.word, cv.dataset.tone, cv.dataset.palette, t, still);
+    else if (kind === "cancel-x-center") renderCancelXCenter(ctx, w, h, cv.dataset.palette, t, still);
+    else if (kind === "cancel-cross-wave") renderCancelCrossWave(ctx, w, h, cv.dataset.palette, t, still);
+    else if (kind === "cancel-wipe") renderCancelWipe(ctx, w, h, cv.dataset.palette, t, still);
+    else if (kind === "upright-x-pulse") renderUprightXPulse(ctx, w, h, cv.dataset.palette, t, still);
+    else if (kind === "upright-wipe") renderUprightWipe(ctx, w, h, cv.dataset.palette, t, still);
+    else if (kind === "nospeech-flatline") renderNoSpeechFlatline(ctx, w, h, cv.dataset.palette, t, still);
+    else if (kind === "nospeech-anime-dots") renderNoSpeechAnimeDots(ctx, w, h, cv.dataset.palette, t, still);
+    else if (kind === "upright-dash") renderUprightDash(ctx, w, h, cv.dataset.palette);
+    else if (kind === "upright-anime-dots") renderUprightAnimeDots(ctx, w, h, cv.dataset.palette, t, still);
+    else if (kind === "sine") renderSine(ctx, w, h, Number(cv.dataset.amp), cv.dataset.timer === "1", cv.dataset.palette, t, still);
+    else if (kind === "sine-upright") renderSineUpright(ctx, w, h, cv.dataset.palette, t, still);
+    else if (kind === "locked-osc") renderLockedOsc(ctx, w, h, cv.dataset.timer === "1", cv.dataset.palette, t, still);
+    else if (kind === "locked-bars") renderLockedBars(ctx, w, h, cv.dataset.palette, t, still);
+    else if (kind === "locked-upright") renderLockedUpright(ctx, w, h, cv.dataset.palette, t, still);
+  }
+  if (!still) requestAnimationFrame(drawAll);
+}
+
+document.querySelectorAll(".seg").forEach(seg => {
+  const key = seg.dataset.key;
+  seg.querySelectorAll("button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", "false"));
+      btn.setAttribute("aria-pressed", "true");
+      document.body.dataset[key] = btn.dataset.value;
+      if (key === "motion") requestAnimationFrame(drawAll);
+    });
+  });
+});
+
+requestAnimationFrame(drawAll);
+</script>
+</body>
+</html>

@@ -133,6 +133,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var britishSpelling = true
     /// Spoken "new line" / "new paragraph" become breaks (app-only).
     public var spokenFormatting = false
+    /// Smart cleanup: every take through the on-device tagger (app-only).
+    public var smartCleanup = false
     public init() {}
 
     enum CodingKeys: String, CodingKey {
@@ -141,6 +143,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
       case vocabulary
       case britishSpelling = "british_spelling"
       case spokenFormatting = "spoken_formatting"
+      case smartCleanup = "smart_cleanup"
     }
 
     public init(from d: Decoder) throws {
@@ -153,6 +156,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
       vocabulary = try c.decodeIfPresent(Bool.self, forKey: .vocabulary) ?? true
       britishSpelling = try c.decodeIfPresent(Bool.self, forKey: .britishSpelling) ?? true
       spokenFormatting = try c.decodeIfPresent(Bool.self, forKey: .spokenFormatting) ?? false
+      smartCleanup = try c.decodeIfPresent(Bool.self, forKey: .smartCleanup) ?? false
     }
   }
 
@@ -235,14 +239,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var style: HUDStyle = .bars
     public var palette: HUDPalette = .ember
     public var transcribingCasing: HUDTranscribingCasing = .title
+    public var cancelStyle: HUDCancelStyle = .pulseX
+    public var noSpeechStyle: HUDNoSpeechStyle = .flatline
     public init(position: HUDPosition = .bottom, showTimer: Bool = true,
                 style: HUDStyle = .bars, palette: HUDPalette = .ember,
-                transcribingCasing: HUDTranscribingCasing = .title) {
+                transcribingCasing: HUDTranscribingCasing = .title,
+                cancelStyle: HUDCancelStyle = .pulseX,
+                noSpeechStyle: HUDNoSpeechStyle = .flatline) {
       self.position = position
       self.showTimer = showTimer
       self.style = style
       self.palette = palette
       self.transcribingCasing = transcribingCasing
+      self.cancelStyle = cancelStyle
+      self.noSpeechStyle = noSpeechStyle
     }
 
     enum CodingKeys: String, CodingKey {
@@ -251,6 +261,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
       case style
       case palette
       case transcribingCasing = "transcribing_casing"
+      case cancelStyle = "cancel_style"
+      case noSpeechStyle = "no_speech_style"
     }
 
     public init(from d: Decoder) throws {
@@ -265,6 +277,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
       palette = storedPalette.flatMap(HUDPalette.init(rawValue:)) ?? .ember
       let storedCasing = (try? c.decodeIfPresent(String.self, forKey: .transcribingCasing)) ?? nil
       transcribingCasing = storedCasing.flatMap(HUDTranscribingCasing.init(rawValue:)) ?? .title
+      let storedCancel = (try? c.decodeIfPresent(String.self, forKey: .cancelStyle)) ?? nil
+      cancelStyle = storedCancel.flatMap(HUDCancelStyle.init(rawValue:)) ?? .pulseX
+      let storedNoSpeech = (try? c.decodeIfPresent(String.self, forKey: .noSpeechStyle)) ?? nil
+      noSpeechStyle = storedNoSpeech.flatMap(HUDNoSpeechStyle.init(rawValue:)) ?? .flatline
     }
   }
 
@@ -502,11 +518,7 @@ extension AppConfig {
                         processSound: s.inline.processSound, activateDelayMs: s.inline.activateDelayMs,
                         sendDelayMs: s.inline.sendDelayMs, restoreClipboard: s.inline.restoreClipboard,
                         appRules: s.inline.appRules)
-    var cleanup = CleanupSettings(configDir: env.appFolder.path, clean: s.cleanup.enabled ? "1" : "0",
-                                  repeatsLevel: String(s.cleanup.repeatsLevel),
-                                  vocabClean: s.cleanup.vocabulary ? "1" : "0",
-                                  britishSpelling: s.cleanup.britishSpelling ? "1" : "0")
-    if s.cleanup.spokenFormatting { cleanup.spokenFormatting = "1" }  // nil when off, as the CLI reports it
+    let cleanup = CleanupSettings(app: s, configDir: env.appFolder.path)
     let cloud = s.transcription.provider == "elevenlabs"
     let model = s.resolvedModel(in: env)
     let modelPath = model?.path
@@ -522,5 +534,21 @@ extension AppConfig {
     self.init(schemaVersion: 1, hotkey: s.hotkey, sounds: sounds, soundsEnabled: s.sounds.enabled, inline: inline, cleanup: cleanup,
               transcription: transcription,
               config: status, usage: Usage(summaryPath: env.appFolder.appendingPathComponent("usage.json").path))
+  }
+}
+
+extension CleanupSettings {
+  /// settings.json's `cleanup` section as the pipeline reads it. App-only
+  /// options stay nil when off, the way the retired CLI reported them.
+  public init(app: AppSettings, configDir: String) {
+    self.init(
+      configDir: configDir,
+      clean: app.cleanup.enabled ? "1" : "0",
+      repeatsLevel: String(app.cleanup.repeatsLevel),
+      vocabClean: app.cleanup.vocabulary ? "1" : "0",
+      britishSpelling: app.cleanup.britishSpelling ? "1" : "0"
+    )
+    if app.cleanup.spokenFormatting { spokenFormatting = "1" }
+    if app.cleanup.smartCleanup { smartCleanup = "1" }
   }
 }

@@ -20,15 +20,21 @@ public struct ScribeRoute: Sendable {
   /// Keep the WAV for the `[debug] keep_logs` archive (the recorder removes it).
   public let keepWAV: Bool
   public let directory: URL
+  /// Smart cleanup's local tagger for a Scribe take, or nil when it is off.
+  public let tagger: CleanupTaggerStep?
+  /// What the tagger did, for the take log (called on the route's own thread).
+  public var onTagger: @Sendable (CleanupTaggerReport) -> Void = { _ in }
 
   public init(client: ScribeClient = ScribeClient(), cleanup: CleanupSettings, language: String,
-              tagAudioEvents: Bool = true, keepWAV: Bool = false, directory: URL = AppRuntimePaths.temporary) {
+              tagAudioEvents: Bool = true, keepWAV: Bool = false, directory: URL = AppRuntimePaths.temporary,
+              tagger: CleanupTaggerStep? = nil) {
     self.client = client
     self.cleanup = cleanup
     self.language = language
     self.tagAudioEvents = tagAudioEvents
     self.keepWAV = keepWAV
     self.directory = directory
+    self.tagger = tagger
   }
 
   /// `status` is "ok" for a live take and "recovered" for a saved one.
@@ -68,7 +74,9 @@ public struct ScribeRoute: Sendable {
     record.transcribeMs = Int(transcribedAt - startedAt)
     if keepWAV { keep = true; record.wavPath = wav.path }
 
-    let outcome = TextPipeline(settings: cleanup).process(transcript: transcript).formatted(cleanup)
+    let tagged = TextPipeline(settings: cleanup, tagger: tagger).processTagging(transcript: transcript)
+    onTagger(tagged.tagger)
+    let outcome = tagged.formatted(cleanup)
     record.cleanMs = Int(Self.nowMs() - transcribedAt)
     switch outcome {
     case .noSpeech:

@@ -56,7 +56,9 @@ extension TakePipeline {
     record.captureWavMs = AudioPrep.ffprobeDurationMs(sampleCount: samples.count)
     record.captureWavBytes = 44 + 2 * samples.count
     record.transcribeMs = Int(monotonicMs() - startedAt)
-    switch TextPipeline(settings: cleanup).process(transcript: transcript).formatted(cleanup) {
+    let taggedCleanup = TextPipeline(settings: cleanup, tagger: tagger(transcription.provider))
+      .processTagging(transcript: transcript)
+    switch taggedCleanup.formatted(cleanup) {
     case .noSpeech:
       record.status = "no_speech"
       persister.persist(record)
@@ -132,7 +134,9 @@ extension TakePipeline {
     case .failure(.unreadable): return .failed("The recording is unreadable")
     case .failure(.failed): return .failed("Transcription failed")
     case .success(let kept):
-      switch TextPipeline(settings: kept.cleanup).process(transcript: kept.transcript).formatted(kept.cleanup) {
+      let taggedCleanup = TextPipeline(settings: kept.cleanup, tagger: tagger(kept.transcription.provider))
+        .processTagging(transcript: kept.transcript)
+      switch taggedCleanup.formatted(kept.cleanup) {
       case .noSpeech: return .noSpeech
       case .text(let raw, let text): return .text(raw: raw, processed: text, model: kept.transcription.modelLabel)
       }

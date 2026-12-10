@@ -182,9 +182,10 @@ import Testing
   // MARK: Style
 
   @Test func styleCasesTitlesRawValuesAndCoding() throws {
-    #expect(HUDStyle.allCases == [.bars, .oscilloscope, .yarnCat])
-    #expect(HUDStyle.allCases.map(\.rawValue) == ["bars", "oscilloscope", "yarn_cat"])
-    #expect(HUDStyle.allCases.map(\.title) == ["Bars", "Oscilloscope", "Yarn Cat"])
+    #expect(HUDStyle.allCases == [.bars, .sineWave, .oscilloscope, .yarnCat])
+    #expect(HUDStyle.allCases.map(\.rawValue) == ["bars", "sine_wave", "oscilloscope", "yarn_cat"])
+    #expect(HUDStyle.allCases.map(\.title)
+              == ["Bars", "Sine Wave", "Oscilloscope", "Yarn Cat"])
     #expect(HUDStyle(rawValue: "yarn_cat") == .yarnCat)
     #expect(HUDStyle(rawValue: "yarnCat") == nil)
     #expect(HUDStyle.bars.isDotMatrix == false)

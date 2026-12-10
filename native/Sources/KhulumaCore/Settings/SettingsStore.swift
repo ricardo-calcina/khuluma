@@ -288,7 +288,7 @@ public struct SettingsStore: Sendable {
       let b = try bool(); return { $0.hud.showTimer = b }
     case "hud.style":
       guard let style = HUDStyle(rawValue: value) else {
-        throw InvalidSetting("indicator style must be bars, oscilloscope or yarn_cat")
+        throw InvalidSetting("indicator style must be bars, sine_wave, oscilloscope or yarn_cat")
       }
       return { $0.hud.style = style }
     case "hud.palette":
@@ -301,6 +301,16 @@ public struct SettingsStore: Sendable {
         throw InvalidSetting("transcribing label must be title or uppercase")
       }
       return { $0.hud.transcribingCasing = casing }
+    case "hud.cancel_style":
+      guard let style = HUDCancelStyle(rawValue: value) else {
+        throw InvalidSetting("cancelled indicator must be pulse_x, wipe, cross_strike or word")
+      }
+      return { $0.hud.cancelStyle = style }
+    case "hud.no_speech_style":
+      guard let style = HUDNoSpeechStyle(rawValue: value) else {
+        throw InvalidSetting("no speech indicator must be flatline, ellipsis or word")
+      }
+      return { $0.hud.noSpeechStyle = style }
     case "history.retention_days":
       // 0 = forever. Lowering it below the audio days lowers those too.
       guard let n = Int(value), n >= 0 else { throw InvalidSetting("history retention must be 0 (forever) or more days") }
@@ -330,6 +340,8 @@ public struct SettingsStore: Sendable {
       let b = try bool(); return { $0.cleanup.enabled = b }
     case "clean.spoken_formatting":
       let b = try bool(); return { $0.cleanup.spokenFormatting = b }
+    case "clean.smart_cleanup":
+      let b = try bool(); return { $0.cleanup.smartCleanup = b }
     case "clean.repeats_level":
       guard let level = Int(value), value.count == 1, (0...5).contains(level) else {
         throw InvalidSetting("repeat cleanup level must be between 0 and 5")

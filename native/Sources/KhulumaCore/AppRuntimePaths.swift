@@ -176,6 +176,21 @@ public enum AppRuntimePaths {
     return realDataRoots(home: home).contains { contains($0, resolved) || contains($0, literal) }
   }
 
+  /// The local Smart cleanup tagger's install folder: `<support>/models/
+  /// cleanup-v3`, beside the app's other models. Ordinary runs land in
+  /// `~/Library/Application Support/Khuluma/models/cleanup-v3`, and the
+  /// private support-dir override used by worktree and test instances applies
+  /// unchanged, so a staged instance never writes the daily app's models.
+  public static func cleanupModelDirectory(environment: [String: String], home: URL) -> URL {
+    supportDirectory(environment: environment, home: home)
+      .appendingPathComponent("models/cleanup-v3", isDirectory: true)
+  }
+
+  public static var cleanupModelDirectory: URL {
+    cleanupModelDirectory(environment: ProcessInfo.processInfo.environment,
+                          home: FileManager.default.homeDirectoryForCurrentUser)
+  }
+
   public static var isolated: Bool { isIsolated(environment: ProcessInfo.processInfo.environment) }
   public static var support: URL {
     supportDirectory(environment: ProcessInfo.processInfo.environment, home: FileManager.default.homeDirectoryForCurrentUser)

@@ -15,6 +15,10 @@ public enum SpokenFormatting {
     pattern: #"\b(?:new[ \t]+paragraph|new[ \t]*line)\b"#, options: [.caseInsensitive])
   private static let marks = Set(".!?:;,")
 
+  /// The phrases this pass rewrites. Smart cleanup's tagger protects them so it
+  /// can never delete the words this owner still needs to see.
+  public static let protectedPhrases = ["new line", "new paragraph", "newline"]
+
   public static func apply(_ text: String) -> String {
     let ns = text as NSString
     let matches = command.matches(in: text, range: NSRange(location: 0, length: ns.length))

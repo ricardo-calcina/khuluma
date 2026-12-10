@@ -22,6 +22,8 @@ final class SettingsModel: ObservableObject {
   @Published private(set) var silenceGate: Bool
   /// Reads on-screen names as spelling hints (local only). Off by default.
   @Published private(set) var screenContextHints: Bool
+  /// Smart cleanup's local tagger model: not installed, downloading, ready.
+  @Published private(set) var cleanupState: CleanupTaggerModelState = .off
   @Published private(set) var keepAwakeWhileRecording: Bool
   @Published private(set) var showRecordingHUD: Bool
   @Published private(set) var liveTranscription: Bool
@@ -65,6 +67,10 @@ final class SettingsModel: ObservableObject {
   var onWhileRecordingChange: () -> Void = {}
   /// Runs after "Keep microphone ready" changes (start or stop the idle engine).
   var onKeepMicReadyChange: () -> Void = {}
+  /// Smart cleanup: install the model now, or release it when turned off.
+  var onSetSmartCleanup: (Bool) -> Void = { _ in }
+  /// Retry a failed tagger model download.
+  var onDownloadCleanupModel: () -> Void = {}
   /// Each runs when anything the Microphone row shows changes.
   private var microphoneObservers: [() -> Void] = []
   /// Each runs only when the choice or the connected inputs change (the
@@ -398,6 +404,28 @@ final class SettingsModel: ObservableObject {
   func setScreenContextHints(_ on: Bool) {
     screenContextHints = on
     if !preview || isolated { defaults.set(on, forKey: Self.screenContextHintsKey) }
+  }
+
+  /// Smart cleanup as settings.json has it (off when the key is absent).
+  var smartCleanup: Bool { config?.cleanup.smartCleanupEnabled ?? false }
+
+  /// Smart cleanup: saved like every other cleanup option, and handed to the
+  /// service at once so the model downloads (or is released) now, not at the
+  /// next take.
+  func setSmartCleanup(_ on: Bool) {
+    onSetSmartCleanup(on)
+    save("clean.smart_cleanup", on ? "true" : "false")
+  }
+
+  /// Retry the tagger model download after a failure.
+  func downloadCleanupModel() {
+    onDownloadCleanupModel()
+  }
+
+  /// The service's model state, for the row's dependent lines.
+  func adoptCleanupState(_ state: CleanupTaggerModelState) {
+    guard cleanupState != state else { return }
+    cleanupState = state
   }
 
   /// Applied at once: the idle engine starts or stops.

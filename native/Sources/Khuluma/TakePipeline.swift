@@ -21,6 +21,9 @@ final class TakePipeline {
   let persister: TakePersister
   /// Takes whose transcription timed out, for Retry/Discard.
   let timedOut = TimedOutTakes.standard
+  /// Smart cleanup's local tagger for a take from a provider, or nil when it
+  /// is off. Read once per take, on the work queue.
+  var tagger: (String) -> CleanupTaggerStep? = { _ in nil }
   /// The daemon didn't answer: the supervisor should look at it.
   let onUnreachable: () -> Void
 
@@ -252,7 +255,9 @@ final class TakePipeline {
       Log.write("pipeline: tail rescue pass failed; kept the full transcript")
     }
 
-    let outcome = TextPipeline(settings: cleanup).process(transcript: transcribed.transcript).formatted(cleanup)
+    let taggedCleanup = TextPipeline(settings: cleanup, tagger: tagger(transcription.provider))
+      .processTagging(transcript: transcribed.transcript)
+    let outcome = taggedCleanup.formatted(cleanup)
     let cleanedAt = monotonicMs()
     record.cleanMs = Int(cleanedAt - transcribedAt)
 
@@ -263,6 +268,8 @@ final class TakePipeline {
       logTake("no_speech", endedAt: monotonicMs(), transcribed: transcribed) { line in
         line.add("asr", ms: transcribedAt - startedAt)
         line.add("clean", ms: cleanedAt - transcribedAt)
+        line.add("tagger", taggedCleanup.tagger.outcome.rawValue)
+        line.add("tagger_ms", ms: taggedCleanup.tagger.latencyMs)
       }
       persister.persist(record)
       return .handled(.noSpeech)
@@ -287,6 +294,8 @@ final class TakePipeline {
           logTake(outcome, endedAt: endedAt, transcribed: transcribed) { line in
             line.add("asr", ms: transcribedAt - startedAt)
             line.add("clean", ms: cleanedAt - transcribedAt)
+            line.add("tagger", taggedCleanup.tagger.outcome.rawValue)
+            line.add("tagger_ms", ms: taggedCleanup.tagger.latencyMs)
             extra(&line)
           }
         })

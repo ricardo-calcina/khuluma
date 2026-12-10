@@ -18,6 +18,9 @@ public struct CleanupSettings: Codable, Equatable, Sendable {
   /// App-only (no CLI equivalent): "1" turns spoken "new line" / "new paragraph"
   /// into breaks, applied after this pipeline (`SpokenFormatting`). nil = off.
   public var spokenFormatting: String?
+  /// App-only (no CLI equivalent): "1" runs every take through the local
+  /// Smart cleanup tagger, between the first pass and `finish`. nil = off.
+  public var smartCleanup: String?
 
   public init(
     configDir: String, clean: String = "0", repeatsLevel: String = "1", vocabClean: String = "1",
@@ -37,6 +40,7 @@ public struct CleanupSettings: Codable, Equatable, Sendable {
     case vocabClean = "vocab_clean"
     case britishSpelling = "british_spelling"
     case spokenFormatting = "spoken_formatting"
+    case smartCleanup = "smart_cleanup"
   }
 
   var fillersEnabled: Bool { clean == "1" }
@@ -45,6 +49,7 @@ public struct CleanupSettings: Codable, Equatable, Sendable {
   var repeatsFilterEnabled: Bool { repeatsLevel != "0" }
   var vocabEnabled: Bool { PerlText.boolIsOn(vocabClean) }
   public var spokenFormattingEnabled: Bool { spokenFormatting == "1" }
+  public var smartCleanupEnabled: Bool { smartCleanup == "1" }
 }
 
 /// Result of cleaning one inline transcript.
@@ -79,15 +84,28 @@ public enum CleanupOutcome: Equatable, Sendable {
 public struct CompiledVocabulary: Sendable {
   let fillerRegex: ICURegex
   let corrector: VocabCorrector
+  /// The vocabulary's own spellings (brands and words, both the heard and the
+  /// written form): the tagger must never delete one as a filler or restart.
+  let protectedTerms: [String]
 
   public init(sheet: VocabularySheet) {
     self.fillerRegex = TextCleanup.compileFillerRegex(words: sheet.fillers)
     self.corrector = VocabCorrector(sheet: sheet)
+    self.protectedTerms = Self.surfaceForms(sheet)
   }
 
-  init(fillerRegex: ICURegex, corrector: VocabCorrector) {
+  init(fillerRegex: ICURegex, corrector: VocabCorrector, protectedTerms: [String] = []) {
     self.fillerRegex = fillerRegex
     self.corrector = corrector
+    self.protectedTerms = protectedTerms
+  }
+
+  /// `heard` and `write` for every brand and word, first spelling wins.
+  static func surfaceForms(_ sheet: VocabularySheet) -> [String] {
+    var seen = Set<String>()
+    return (sheet.brands + sheet.words)
+      .flatMap { [$0.heard, $0.write] }
+      .filter { !$0.isEmpty && seen.insert($0).inserted }
   }
 
   static let passthrough = CompiledVocabulary(
@@ -232,19 +250,25 @@ public struct TextPipeline: Sendable {
   /// cleaned without it rather than kept forever (the user fixes the file
   /// in the Vocabulary editor).
   public let onInvalidVocabulary: @Sendable (Error) -> Void
+  /// Smart cleanup's local tagger, injected by the app (or a test). nil keeps
+  /// every stage byte-identical to the CLI's, whatever the settings say.
+  public let tagger: CleanupTaggerStep?
   let cache: CompiledVocabularyCache
 
-  public init(settings: CleanupSettings,
+  public init(settings: CleanupSettings, tagger: CleanupTaggerStep? = nil,
               onInvalidVocabulary: @escaping @Sendable (Error) -> Void = TextPipeline.reportInvalidVocabulary) {
     self.settings = settings
+    self.tagger = tagger
     self.onInvalidVocabulary = onInvalidVocabulary
     self.cache = .shared
   }
 
   init(settings: CleanupSettings,
        cache: CompiledVocabularyCache,
+       tagger: CleanupTaggerStep? = nil,
        onInvalidVocabulary: @escaping @Sendable (Error) -> Void = TextPipeline.reportInvalidVocabulary) {
     self.settings = settings
+    self.tagger = tagger
     self.onInvalidVocabulary = onInvalidVocabulary
     self.cache = cache
   }
@@ -255,15 +279,57 @@ public struct TextPipeline: Sendable {
 
   /// `transcript` is the transcriber's output.
   public func process(transcript: String) -> CleanupOutcome {
-    let vocabulary = cache.vocabulary(configDir: settings.configDir, onInvalidVocabulary: onInvalidVocabulary)
-    return process(transcript: transcript, vocabulary: vocabulary)
+    processTagging(transcript: transcript).outcome
   }
 
   /// Cleans with a precompiled vocabulary, skipping disk reads and regex recompilation.
   public func process(transcript: String, vocabulary: CompiledVocabulary) -> CleanupOutcome {
-    let raw = cleanRaw(PerlText.bashCapture(transcript), vocabulary: vocabulary)
-    if PerlText.isBlank(raw) { return .noSpeech }
-    return .text(raw: raw, text: finish(raw, vocabulary: vocabulary))
+    processTagging(transcript: transcript, vocabulary: vocabulary).outcome
+  }
+
+  /// The take's cleaned text plus what the tagger did, for the `take:` log line.
+  public func processTagging(transcript: String) -> TaggedCleanup {
+    let vocabulary = cache.vocabulary(configDir: settings.configDir, onInvalidVocabulary: onInvalidVocabulary)
+    return processTagging(transcript: transcript, vocabulary: vocabulary)
+  }
+
+  /// One shared path for every take: first pass (History's `raw`), then the
+  /// local tagger, then vocabulary and British spelling. `raw` is only ever
+  /// the first pass's text, so Smart cleanup never changes what History keeps.
+  public func processTagging(transcript: String, vocabulary: CompiledVocabulary) -> TaggedCleanup {
+    taggingRaw(cleanRaw(PerlText.bashCapture(transcript), vocabulary: vocabulary), vocabulary: vocabulary)
+  }
+
+  /// The same path from a first pass that already ran (History's stored `raw`):
+  /// the tagger and the tail, without cleaning the text a second time.
+  public func processTagging(firstPass raw: String, vocabulary: CompiledVocabulary) -> TaggedCleanup {
+    taggingRaw(raw, vocabulary: vocabulary)
+  }
+
+  private func taggingRaw(_ raw: String, vocabulary: CompiledVocabulary) -> TaggedCleanup {
+    if PerlText.isBlank(raw) { return TaggedCleanup(outcome: .noSpeech, tagger: .off) }
+    let tagged = tag(raw, vocabulary: vocabulary)
+    return TaggedCleanup(outcome: .text(raw: raw, text: finish(tagged.text, vocabulary: vocabulary)),
+                         tagger: tagged.report)
+  }
+
+  /// Runs the tagger on the first pass's text. A reply is only trusted when it
+  /// says it ran (`ok`); anything else keeps the untagged text.
+  private func tag(_ raw: String, vocabulary: CompiledVocabulary) -> (text: String, report: CleanupTaggerReport) {
+    guard settings.smartCleanupEnabled, let tagger else { return (raw, .off) }
+    let reply = tagger.run(CleanupTaggerRequest(
+      text: raw,
+      asr: tagger.asr,
+      protectedTerms: protectedTerms(vocabulary)))
+    let report = CleanupTaggerReport(outcome: reply.outcome, latencyMs: reply.latencyMs)
+    return reply.outcome == .ok ? (reply.text, report) : (raw, report)
+  }
+
+  /// The vocabulary's spellings, plus any phrase another cleanup step owns and
+  /// so must still see after the tagger.
+  private func protectedTerms(_ vocabulary: CompiledVocabulary) -> [String] {
+    guard settings.spokenFormattingEnabled else { return vocabulary.protectedTerms }
+    return vocabulary.protectedTerms + SpokenFormatting.protectedPhrases
   }
 
   /// Cleans with `sheet` rather than the saved file: the vocabulary editor's

@@ -21,14 +21,17 @@ final class RecordingHUD {
       case recording(elapsed: String)
       case processing
       case error(String)
+      /// A short-lived answer — Cancelled, No Speech — drawn by
+      /// `RecordingHUDOutcomeView` for about a second, then gone.
+      case outcome(HUDTransientKind)
     }
     @Published var state: State
     /// Which edge of the screen the capsule is anchored to.
     @Published var position: HUDPosition = .bottom
     /// The elapsed time on the capsule; off leaves just the waveform.
     @Published var showTimer = true
-    /// How the capsule draws the live voice: the bars, or one of the
-    /// dot-matrix themes (Settings › Recording › Indicator style).
+    /// How the capsule draws the live voice: the bars, one of the dot-matrix
+    /// themes, or the sine wave (Settings › Recording › Indicator style).
     @Published var style: HUDStyle = .bars
     /// Which ramp every style burns with, the bars included (Settings ›
     /// Recording › Indicator colour). Only the colours change; the simulation
@@ -38,6 +41,14 @@ final class RecordingHUD {
     /// Transcribing label): `Transcribing` or `TRANSCRIBING`. Only the glyphs
     /// change; the capsule never resizes.
     @Published var transcribingCasing: HUDTranscribingCasing = .title
+    /// How a discarded take says goodbye (Settings › Recording › Cancelled
+    /// indicator).
+    @Published var cancelStyle: HUDCancelStyle = .pulseX
+    /// How a silent take says so (Settings › Recording › No speech indicator).
+    @Published var noSpeechStyle: HUDNoSpeechStyle = .flatline
+    /// The take is locked (hold-to-talk double tap): the padlock leads every
+    /// style's field.
+    @Published var locked = false
     /// The freshest level, read by the bars and dot-matrix canvases. Deliberately not
     /// `@Published`: 30 Hz metering must not invalidate the view tree that the
     /// canvas animates itself at 30 fps.
@@ -48,6 +59,8 @@ final class RecordingHUD {
     let dotMatrixScene = DotMatrixSceneBox()
     /// The bars' simulation, held beside them for the same reason.
     let barsScene = BarsSceneBox()
+    /// The transient answer's hold and frame time.
+    let outcomeScene = OutcomeSceneBox()
     init(state: State = .hidden) { self.state = state }
 
     /// A plain box the canvas reads instead of an observable property.
@@ -72,16 +85,39 @@ final class RecordingHUD {
   var level: () -> Float = { 0 }
   /// The live ticker polls levels; under Reduce Motion it ticks elapsed only.
   private var metering = false
+  /// Whether Settings › Recording › Show on-screen indicator is on: a
+  /// transient answer never appears on a hidden indicator.
+  private var enabled = true
+  /// The transient answer's auto-hide, so a new take or a settings change can
+  /// take the capsule back at once.
+  private var outcomeTimer: Timer?
 
   /// Driven from `refreshStatus()`. `startedAt` is monotonic ms.
   func update(phase: ActivityStatus.Phase, recordingStartedAt: Double?, enabled: Bool,
               position: HUDPosition = .bottom, showTimer: Bool = true,
               style: HUDStyle = .bars, palette: HUDPalette = .ember,
-              transcribingCasing: HUDTranscribingCasing = .title) {
+              transcribingCasing: HUDTranscribingCasing = .title,
+              cancelStyle: HUDCancelStyle = .pulseX,
+              noSpeechStyle: HUDNoSpeechStyle = .flatline, locked: Bool = false) {
     startedAt = recordingStartedAt
+    self.enabled = enabled
+    // A locked take grows the capsule by the padlock's strip, so a lock that
+    // arrives or goes mid-take re-anchors the panel.
+    let lockChanged = model.locked != locked
+    if lockChanged { model.locked = locked }
     configure(position: position, showTimer: showTimer, style: style, palette: palette,
-              transcribingCasing: transcribingCasing)
-    guard enabled else { hide(); return }
+              transcribingCasing: transcribingCasing, cancelStyle: cancelStyle,
+              noSpeechStyle: noSpeechStyle)
+    guard enabled else { endOutcome(); hide(); return }
+    if lockChanged, !hiding, panel?.isVisible == true { scheduleReflow() }
+    // A status refresh that says nothing new must not cut a transient answer
+    // short: only a take starting, or an error worth more, replaces it.
+    if case .outcome = model.state {
+      switch phase {
+      case .recording, .error: endOutcome()
+      case .ready, .processing: return
+      }
+    }
     switch phase {
     case .recording:
       hideAfter?.invalidate(); hideAfter = nil
@@ -127,25 +163,66 @@ final class RecordingHUD {
     }
   }
 
+  // MARK: Transient answers
+
+  /// Shows a short-lived answer — Cancelled, No Speech — in place of the
+  /// recording pill for about a second, then fades it away. A take starting
+  /// during it replaces it immediately (`update` ends it).
+  func showOutcome(_ kind: HUDTransientKind) {
+    guard enabled else { return }
+    // A live take always wins: a transient answer never covers a recording
+    // that has already started in its place.
+    if case .recording = model.state { return }
+    endOutcome()
+    hideAfter?.invalidate()
+    hideAfter = nil
+    stopTicker()
+    model.outcomeScene.start(kind)
+    model.state = .outcome(kind)
+    show()
+    scheduleReflow()
+    let timer = Timer(timeInterval: HUDOutcomeHold.duration, repeats: false) { [weak self] _ in
+      self?.hide()
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    outcomeTimer = timer
+  }
+
+  /// Ends a transient answer: its timer, its frame clock and, if it was what
+  /// the capsule was showing, the capsule itself.
+  private func endOutcome() {
+    outcomeTimer?.invalidate()
+    outcomeTimer = nil
+    model.outcomeScene.reset()
+    if case .outcome = model.state { model.state = .hidden }
+  }
+
   /// The settings that shape the capsule. A change while it is on screen
   /// resizes and re-anchors it at once; a hidden one, or one already faded
   /// out, is left for `update` to place, so a dismissed error can't come back
   /// on a settings reload.
   func configure(position: HUDPosition, showTimer: Bool, style: HUDStyle = .bars,
                  palette: HUDPalette = .ember,
-                 transcribingCasing: HUDTranscribingCasing = .title) {
+                 transcribingCasing: HUDTranscribingCasing = .title,
+                 cancelStyle: HUDCancelStyle = .pulseX,
+                 noSpeechStyle: HUDNoSpeechStyle = .flatline) {
     guard model.position != position || model.showTimer != showTimer || model.style != style
             || model.palette != palette
-            || model.transcribingCasing != transcribingCasing else {
+            || model.transcribingCasing != transcribingCasing
+            || model.cancelStyle != cancelStyle
+            || model.noSpeechStyle != noSpeechStyle else {
       return
     }
     let changedFrame = model.style != style || model.position != position
     let changedShape = changedFrame || model.showTimer != showTimer
+      || model.cancelStyle != cancelStyle || model.noSpeechStyle != noSpeechStyle
     model.position = position
     model.showTimer = showTimer
     model.style = style
     model.palette = palette
     model.transcribingCasing = transcribingCasing
+    model.cancelStyle = cancelStyle
+    model.noSpeechStyle = noSpeechStyle
     // A different style or edge draws a different grid: start its simulation
     // afresh rather than carrying the other one's dots across.
     if changedFrame {
@@ -250,6 +327,7 @@ final class RecordingHUD {
     hiding = true
     stopTicker()
     hideAfter?.invalidate(); hideAfter = nil
+    endOutcome()
     model.state = .hidden
     model.dotMatrixScene.reset()
     model.barsScene.reset()
@@ -338,6 +416,8 @@ struct RecordingHUDView: View {
         processing
       case .error(let message):
         failure(message)
+      case .outcome(let kind):
+        outcome(kind)
       }
     }
     .accessibilityElement(children: .combine)
@@ -365,13 +445,16 @@ struct RecordingHUDView: View {
   private func bars(elapsed: String) -> some View {
     if vertical {
       pill {
-        VStack(spacing: 6) {
-          barField(.vertical)
-          if model.showTimer {
-            elapsedText(elapsed, size: 10)
-              .lineLimit(1)
-              .minimumScaleFactor(0.5)
-              .frame(maxWidth: CGFloat(HUDBarLayout.uprightTimerMaxWidth))
+        VStack(spacing: HUDLockBadge.spacing(for: model.position)) {
+          if model.locked { lockBadge }
+          VStack(spacing: 6) {
+            barField(.vertical)
+            if model.showTimer {
+              elapsedText(elapsed, size: 10)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(maxWidth: CGFloat(HUDBarLayout.uprightTimerMaxWidth))
+            }
           }
         }
         // Room for a long timer (10:00, 100:00) clear of the capsule's curve.
@@ -379,7 +462,8 @@ struct RecordingHUDView: View {
       }
     } else {
       pill {
-        HStack(spacing: 8) {
+        HStack(spacing: HUDLockBadge.spacing(for: model.position)) {
+          if model.locked { lockBadge }
           barField(.horizontal)
           if model.showTimer { elapsedText(elapsed, size: 12.5) }
         }
@@ -387,6 +471,12 @@ struct RecordingHUDView: View {
         .frame(height: CGFloat(HUDBarLayout.capsuleThickness))
       }
     }
+  }
+
+  /// The hold-to-talk padlock beside whichever style is live: the 5 × 7
+  /// dot-matrix matrix from `HUDLockBadge`, in the palette's own dots.
+  private var lockBadge: some View {
+    RecordingHUDLockBadge(palette: model.palette)
   }
 
   /// The live bars canvas. Its own view so the harness's generated shim can
@@ -402,7 +492,7 @@ struct RecordingHUDView: View {
   @ViewBuilder
   private func dotMatrix(elapsed: String) -> some View {
     let layout = HUDDotMatrix.layout(for: model.style, position: model.position,
-                                     showTimer: model.showTimer)
+                                     showTimer: model.showTimer, locked: model.locked)
     let dots = RecordingHUDDotMatrixView(style: model.style, position: model.position,
                                          layout: layout, palette: model.palette,
                                          level: model.liveLevel,
@@ -411,22 +501,28 @@ struct RecordingHUDView: View {
                             bottom: layout.bottom, trailing: layout.trailing)
     if vertical {
       dotMatrixPill {
-        VStack(spacing: layout.timerSpacing) {
-          dots
-          if model.showTimer {
-            elapsedText(elapsed, size: 9.5)
-              .lineLimit(1)
-              .minimumScaleFactor(0.5)
-              .frame(maxWidth: layout.timerMaxWidth.map { CGFloat($0) })
+        VStack(spacing: layout.lockSpace) {
+          if model.locked { lockBadge }
+          VStack(spacing: layout.timerSpacing) {
+            dots
+            if model.showTimer {
+              elapsedText(elapsed, size: 9.5)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(maxWidth: layout.timerMaxWidth.map { CGFloat($0) })
+            }
           }
         }
         .padding(insets)
       }
     } else {
       dotMatrixPill {
-        HStack(spacing: layout.timerSpacing) {
-          dots
-          if model.showTimer { elapsedText(elapsed, size: 12.5) }
+        HStack(spacing: layout.lockSpace) {
+          if model.locked { lockBadge }
+          HStack(spacing: layout.timerSpacing) {
+            dots
+            if model.showTimer { elapsedText(elapsed, size: 12.5) }
+          }
         }
         .padding(insets)
       }
@@ -454,15 +550,29 @@ struct RecordingHUDView: View {
       .accessibilityLabel("Transcribing")
   }
 
+  // MARK: Transient answers
+
+  /// Cancelled / No Speech: the dot-matrix answer on its own, in the same
+  /// capsule, chosen in Settings › Recording.
+  private func outcome(_ kind: HUDTransientKind) -> some View {
+    RecordingHUDOutcomeView(kind: kind, position: model.position,
+                            cancelStyle: model.cancelStyle,
+                            noSpeechStyle: model.noSpeechStyle,
+                            palette: model.palette, hold: model.outcomeScene)
+      .accessibilityLabel(kind.title)
+  }
+
   // MARK: Error
 
-  /// Readable at any edge: a horizontal capsule, anchored by the panel.
+  /// Readable at any edge: a horizontal capsule, anchored by the panel. The
+  /// text stays crisp SF Pro (never the dot matrix), and the triangle takes the
+  /// palette's colour — warm amber when the recording was saved.
   private func failure(_ message: String) -> some View {
     pill(fits: false) {
       HStack(spacing: 8) {
         Image(systemName: "exclamationmark.triangle.fill")
           .font(.system(size: 11))
-          .foregroundStyle(Ember.accent)
+          .foregroundStyle(HUDErrorPill.iconPaint(message: message, palette: model.palette).color)
         Text(message)
           .font(.system(size: 12.5, weight: .medium))
           .foregroundStyle(.white.opacity(0.92))

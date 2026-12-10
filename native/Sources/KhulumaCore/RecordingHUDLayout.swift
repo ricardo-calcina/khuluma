@@ -8,12 +8,16 @@ import Foundation
 /// there rather than another case in the worker's layout.
 public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
   case bars
+  /// One strand travelling as a sine wave, its amplitude following the voice:
+  /// the calm middle ground between Bars and the Oscilloscope's braid.
+  case sineWave = "sine_wave"
   case oscilloscope
   case yarnCat = "yarn_cat"
 
   public var title: String {
     switch self {
     case .bars: return "Bars"
+    case .sineWave: return "Sine Wave"
     case .oscilloscope: return "Oscilloscope"
     case .yarnCat: return "Yarn Cat"
     }
@@ -53,6 +57,47 @@ public enum HUDTranscribingCasing: String, Codable, CaseIterable, Hashable, Send
     switch self {
     case .title: return "Title case"
     case .uppercase: return "All caps"
+    }
+  }
+}
+
+/// How the indicator says a discarded take goodbye (Settings › Recording ›
+/// Cancelled indicator), stored as `hud.cancel_style` in settings.json.
+///
+/// `pulseX` is the calm default — a bright centred X with a visible expanding
+/// ripple; `wipe` sweeps the wave away, `crossStrike` slashes an X across it,
+/// and `word` simply says Cancelled in the micro-dot font.
+public enum HUDCancelStyle: String, Codable, CaseIterable, Hashable, Sendable {
+  case pulseX = "pulse_x"
+  case wipe
+  case crossStrike = "cross_strike"
+  case word
+
+  public var title: String {
+    switch self {
+    case .pulseX: return "Pulse X"
+    case .wipe: return "Wipe"
+    case .crossStrike: return "Cross strike"
+    case .word: return "Word"
+    }
+  }
+}
+
+/// How the indicator says nothing was heard (Settings › Recording › No speech
+/// indicator), stored as `hud.no_speech_style` in settings.json.
+///
+/// `flatline` is the calm default — the live wave settling onto a flat horizon
+/// — `ellipsis` is the bold multi-dot pause, and `word` reads No Speech.
+public enum HUDNoSpeechStyle: String, Codable, CaseIterable, Hashable, Sendable {
+  case flatline
+  case ellipsis
+  case word
+
+  public var title: String {
+    switch self {
+    case .flatline: return "Flatline"
+    case .ellipsis: return "Ellipsis"
+    case .word: return "Word"
     }
   }
 }

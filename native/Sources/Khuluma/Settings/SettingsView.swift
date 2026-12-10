@@ -309,6 +309,26 @@ struct SettingsView: View {
                           compact: true, maxWidth: Self.controlWidth)
             .disabled(!model.editable)
         }
+        SettingsRow("Cancelled indicator",
+                    note: "How the indicator says goodbye when you discard a recording.",
+                    child: true, stacked: true) {
+          KhulumaSegments(label: "Cancelled indicator",
+                          options: HUDCancelStyle.allCases.map { (value: $0, title: $0.title) },
+                          selection: Binding(get: { model.hud.cancelStyle },
+                                             set: { model.save("hud.cancel_style", $0.rawValue) }),
+                          compact: true, maxWidth: Self.controlWidth)
+            .disabled(!model.editable)
+        }
+        SettingsRow("No speech indicator",
+                    note: "How the indicator says nothing was heard (skip silent takes).",
+                    child: true, stacked: true) {
+          KhulumaSegments(label: "No speech indicator",
+                          options: HUDNoSpeechStyle.allCases.map { (value: $0, title: $0.title) },
+                          selection: Binding(get: { model.hud.noSpeechStyle },
+                                             set: { model.save("hud.no_speech_style", $0.rawValue) }),
+                          compact: true, maxWidth: Self.controlWidth)
+            .disabled(!model.editable)
+        }
         SettingsRow("Transcribing label",
                     note: "Whether the transcribing pill reads Transcribing or TRANSCRIBING.",
                     child: true, stacked: true) {
@@ -808,6 +828,16 @@ struct SettingsView: View {
           .labelsHidden()
           .disabled(!model.editable)
       }
+      SettingsRow("Smart cleanup",
+                  note: "On this Mac, on device, after a one-time 29 MB download: removes self-corrections and restarts.") {
+        Toggle("Smart cleanup", isOn: Binding(get: { model.smartCleanup }, set: model.setSmartCleanup))
+          .labelsHidden()
+          .disabled(!model.editable)
+      }
+      // Disclosed: the model's state only matters once Smart cleanup is on.
+      if model.smartCleanup {
+        smartCleanupModelRow
+      }
     }
     SettingsCard("Vocabulary") {
       manageVocabularyRow
@@ -817,6 +847,57 @@ struct SettingsView: View {
                isOn: Binding(get: { model.screenContextHints }, set: model.setScreenContextHints))
           .labelsHidden()
       }
+    }
+  }
+
+  // MARK: Smart cleanup's model row
+
+  /// The local tagger's download: progress while it runs, the reason and a
+  /// Retry when it fails, and one line once it is ready. A take never waits
+  /// for it: until the model is installed, dictations pass through untagged.
+  @ViewBuilder private var smartCleanupModelRow: some View {
+    switch model.cleanupState {
+    case .ready:
+      SettingsRow("Tagger model",
+                  note: "Installed. Dictations use it from the next take, and it unloads after a couple of minutes without one.",
+                  child: true) {
+        Label("Ready", systemImage: "checkmark.circle")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .labelStyle(.titleAndIcon)
+      }
+    case .downloading(let fraction):
+      SettingsRow("Tagger model",
+                  note: "Downloading the 29 MB model. Dictations keep the current cleanup until it is ready.",
+                  child: true, stacked: true) {
+        HStack(spacing: 8) {
+          ProgressView(value: fraction ?? 0)
+            .progressViewStyle(.linear)
+          Text(fraction.map { "\(Int(($0 * 100).rounded()))%" } ?? "Starting…")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(width: 62, alignment: .trailing)
+            .monospacedDigit()
+        }
+      }
+    case .verifying:
+      SettingsRow("Tagger model", note: "Checking the download, then installing it.", child: true) {
+        ProgressView().controlSize(.small)
+      }
+    case .failed(let reason):
+      SettingsRow("Tagger model",
+                  note: "\(reason) Dictations pass through untagged until it is installed.",
+                  child: true, warning: true) {
+        Button("Retry") { model.downloadCleanupModel() }
+      }
+    case .notInstalled:
+      SettingsRow("Tagger model",
+                  note: "Not installed yet. Dictations pass through untagged until it is.",
+                  child: true, warning: true) {
+        Button("Download") { model.downloadCleanupModel() }
+      }
+    case .off:
+      EmptyView()
     }
   }
 

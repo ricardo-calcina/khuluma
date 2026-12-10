@@ -24,8 +24,12 @@ extension TakePipeline {
       extra(&line)
       Log.write(line.line)
     }
-    let route = ScribeRoute(client: scribe, cleanup: cleanup, language: transcription.language,
-                            tagAudioEvents: transcription.scribeTagAudioEvents, keepWAV: transcription.keepLogs)
+    var route = ScribeRoute(client: scribe, cleanup: cleanup, language: transcription.language,
+                            tagAudioEvents: transcription.scribeTagAudioEvents, keepWAV: transcription.keepLogs,
+                            tagger: tagger(transcription.provider))
+    // The tagger's part of the take log line (set before the request runs).
+    let taggerReport = TaggerReportBox()
+    route.onTagger = { taggerReport.set($0) }
     switch route.run(samples: samples, takeId: takeId, app: appName, recordMs: recordMs,
                      startupMs: take.startupMs, startedAtMs: take.startedEpochMs) {
     case .failed(let message):
@@ -34,7 +38,11 @@ extension TakePipeline {
       return .failed(message)
     case .noSpeech(var record):
       record.totalMs = recordMs + Int(monotonicMs() - stopAt)
-      logTake("no_speech") { $0.add("asr", ms: Double(record.transcribeMs)) }
+      logTake("no_speech") { line in
+        line.add("asr", ms: Double(record.transcribeMs))
+        line.add("tagger", taggerReport.report.outcome.rawValue)
+        line.add("tagger_ms", ms: taggerReport.report.latencyMs)
+      }
       persister.persist(record)
       return .noSpeech
     case .text(let cleaned, var record):
@@ -47,6 +55,8 @@ extension TakePipeline {
         log: { outcome, endedAt, extra in
           logTake(outcome, endedAt: endedAt) { line in
             line.add("asr", ms: Double(record.transcribeMs))
+            line.add("tagger", taggerReport.report.outcome.rawValue)
+            line.add("tagger_ms", ms: taggerReport.report.latencyMs)
             extra(&line)
           }
         })
@@ -58,8 +68,12 @@ extension TakePipeline {
   func recoverWithScribe(url: URL, samples: [Float], takeId: String, startedEpochMs: Int?, startupMs: Int,
                          app: String?, copy: Bool, store: RecoveredTakes, config: AppConfig) {
     guard let (transcription, cleanup) = config.scribe else { return }
-    let route = ScribeRoute(client: scribe, cleanup: cleanup, language: transcription.language,
-                            tagAudioEvents: transcription.scribeTagAudioEvents, keepWAV: transcription.keepLogs)
+    var route = ScribeRoute(client: scribe, cleanup: cleanup, language: transcription.language,
+                            tagAudioEvents: transcription.scribeTagAudioEvents, keepWAV: transcription.keepLogs,
+                            tagger: tagger(transcription.provider))
+    // The tagger's part of the take log line (set before the request runs).
+    let taggerReport = TaggerReportBox()
+    route.onTagger = { taggerReport.set($0) }
     switch route.run(samples: samples, takeId: takeId, status: "recovered", app: app,
                      recordMs: samples.count * 1000 / AudioPrep.sampleRate, startupMs: startupMs,
                      startedAtMs: startedEpochMs) {
@@ -77,7 +91,7 @@ extension TakePipeline {
       if persister.persist(record) {
         store.remove(url)
         Log.write("recover: \(url.lastPathComponent) saved to history using ElevenLabs Scribe (\(text.count) chars)"
-                  + (copy ? ", copied to the clipboard" : ""))
+                  + (copy ? ", copied to the clipboard" : "") + " " + taggerReport.logFragment)
       } else {
         Log.write("recover: \(url.lastPathComponent) kept: its record could not be spooled")
       }
@@ -94,8 +108,12 @@ extension TakePipeline {
     } catch {
       return .failed("retry: the kept recording is unreadable")
     }
-    let route = ScribeRoute(client: scribe, cleanup: cleanup, language: transcription.language,
-                            tagAudioEvents: transcription.scribeTagAudioEvents, keepWAV: transcription.keepLogs)
+    var route = ScribeRoute(client: scribe, cleanup: cleanup, language: transcription.language,
+                            tagAudioEvents: transcription.scribeTagAudioEvents, keepWAV: transcription.keepLogs,
+                            tagger: tagger(transcription.provider))
+    // The tagger's part of the take log line (set before the request runs).
+    let taggerReport = TaggerReportBox()
+    route.onTagger = { taggerReport.set($0) }
     // The timed-out take's own id, stable across retries: a failed-transcription record
     // doesn't count as recorded, and a retry that was already saved is skipped in `retranscribe`.
     switch route.run(samples: samples, takeId: info.takeId, app: info.app,
@@ -107,7 +125,29 @@ extension TakePipeline {
       timedOut.remove(entry)
       return .noSpeech
     case .text(let text, let record):
+      Log.write("retry: Scribe text ready (\(text.count) chars) \(taggerReport.logFragment)")
       return .ready(RetriedText(entry: entry, text: text, record: record))
     }
+  }
+}
+
+/// The tagger's report for one Scribe take, written by the route and read by
+/// the take log after it returns.
+final class TaggerReportBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored = CleanupTaggerReport.off
+
+  func set(_ report: CleanupTaggerReport) {
+    lock.withLock { stored = report }
+  }
+
+  var report: CleanupTaggerReport {
+    lock.withLock { stored }
+  }
+
+  /// `tagger=ok tagger_ms=12`, the same keys as the take line.
+  var logFragment: String {
+    let report = report
+    return "tagger=\(report.outcome.rawValue) tagger_ms=\(Int(report.latencyMs.rounded()))"
   }
 }

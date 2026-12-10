@@ -41,7 +41,9 @@ extension TakePipeline {
       record.startedAtMs = startedEpochMs
       record.captureWavMs = AudioPrep.ffprobeDurationMs(sampleCount: samples.count)
       record.captureWavBytes = 44 + 2 * samples.count
-      switch TextPipeline(settings: cleanup).process(transcript: transcribed.transcript).formatted(cleanup) {
+      let taggedCleanup = TextPipeline(settings: cleanup, tagger: tagger(transcription.provider))
+        .processTagging(transcript: transcribed.transcript)
+      switch taggedCleanup.formatted(cleanup) {
       case .text(let raw, let text):
         record.rawText = raw
         record.text = text

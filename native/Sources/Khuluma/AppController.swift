@@ -58,6 +58,8 @@ final class AppController: NSObject, NSApplicationDelegate {
   private let settingsQueue = DispatchQueue(label: "khuluma.settings", qos: .userInitiated, attributes: .concurrent)
   /// The bundled khulumad, its supervisor and the first-run model download.
   private lazy var engine = DaemonCoordinator(menu: menu)
+  /// Smart cleanup's on-device tagger: its model download and resident weights.
+  private let cleanupTagger = CleanupTaggerService()
   /// The last active app other than Khuluma: a take started with Khuluma in
   /// front is meant for it.
   private var lastExternalApp: NSRunningApplication?
@@ -156,6 +158,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     let pipeline = TakePipeline(persister: persister, loadConfig: settingsFile.loadConfig) { [weak self] in
       self?.engine.trigger(.unreachable)
     }
+    // Smart cleanup: the take's provider decides the tagger's ASR family; nil
+    // (off) means the pipeline never calls the model.
+    pipeline.tagger = { [weak self] provider in self?.cleanupTagger.step(provider: provider) }
     self.pipeline = pipeline
     // The app's own daemon on its own socket.
     engine.start()
@@ -191,6 +196,9 @@ final class AppController: NSObject, NSApplicationDelegate {
       return self.recordingOrStarting || self.status.processing > 0
     }
     settingsFile.apply = { [weak self] config, settings in self?.apply(config, settings: settings) }
+    cleanupTagger.onState = { [weak self] state in self?.settingsModel.adoptCleanupState(state) }
+    settingsModel.onSetSmartCleanup = { [weak self] on in self?.cleanupTagger.apply(enabled: on) }
+    settingsModel.onDownloadCleanupModel = { [weak self] in self?.cleanupTagger.startDownload() }
 
     quit.pipeline = { [weak self] in self?.pipeline }
     quit.daemon = { [weak self] in self?.engine.daemon }
@@ -510,6 +518,9 @@ final class AppController: NSObject, NSApplicationDelegate {
       take.pasteOnly = true
       Log.write("stop: paste-only shortcut, this take will not be sent")
     }
+    // Warm the tagger while the take transcribes: the cleanup step gets the
+    // warm deadline instead of paying for the load.
+    cleanupTagger.warmUp()
     let firstBuffer = recorder.firstBufferTime
     let samples = recorder.stop()
     // Stop the live timer; it hands the unspooled tail to the spool and the
@@ -555,6 +566,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     drainPendingSoundReload()
     sounds.play(.cancel)
     status.recordingCancelled()
+    // The pill's own goodbye: a bright X (or the chosen glyph) for ~1 s.
+    hud.showOutcome(.cancelled)
     Log.write("cancel: recording discarded")
     hotkeys.applyPending()
   }
@@ -580,6 +593,10 @@ final class AppController: NSObject, NSApplicationDelegate {
       finishProcessing(error: nil)
     case .result(.noSpeech):
       finishProcessing(error: nil, note: "No speech detected")
+      // The indicator says so itself (a settling flatline, an ellipsis or the
+      // words), whether the silence gate skipped the take or the transcriber
+      // heard nothing in it.
+      hud.showOutcome(.noSpeech)
     case .result(.failed(let message)), .result(.pasteFailed(let message, _)):
       sounds.play(.error)
       if let notice = PermissionPolicy.notice(forFailure: message) { menu.showPermission(notice) }
@@ -640,7 +657,10 @@ final class AppController: NSObject, NSApplicationDelegate {
                enabled: settingsModel.showRecordingHUD,
                position: settingsModel.hud.position, showTimer: settingsModel.hud.showTimer,
                style: settingsModel.hud.style, palette: settingsModel.hud.palette,
-               transcribingCasing: settingsModel.hud.transcribingCasing)
+               transcribingCasing: settingsModel.hud.transcribingCasing,
+               cancelStyle: settingsModel.hud.cancelStyle,
+               noSpeechStyle: settingsModel.hud.noSpeechStyle,
+               locked: take?.locked ?? false)
     menu.show(status, recording: take != nil)
     settingsModel.recording = take != nil || starter.isStarting || status.processing > 0
   }
@@ -682,6 +702,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       fail("hotkey \"\(config.hotkey)\": \(error)")
       hotkeys.adoptInvalidToggle()
     }
+    cleanupTagger.apply(enabled: settings.cleanup.smartCleanup)
     engine.configure(config, trigger: firstSettings ? .launch : .settings)
     quit.recoverLeftovers(config: config)
     // A new edge, timer, style, palette or casing applies to the capsule already
@@ -689,7 +710,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     if hudChanged {
       hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
                     style: settings.hud.style, palette: settings.hud.palette,
-                    transcribingCasing: settings.hud.transcribingCasing)
+                    transcribingCasing: settings.hud.transcribingCasing,
+                    cancelStyle: settings.hud.cancelStyle,
+                    noSpeechStyle: settings.hud.noSpeechStyle)
     }
   }
 
@@ -717,7 +740,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     if hudChanged {
       hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
                     style: settings.hud.style, palette: settings.hud.palette,
-                    transcribingCasing: settings.hud.transcribingCasing)
+                    transcribingCasing: settings.hud.transcribingCasing,
+                    cancelStyle: settings.hud.cancelStyle,
+                    noSpeechStyle: settings.hud.noSpeechStyle)
     }
   }
 

@@ -29,6 +29,7 @@ public struct FileTranscribeCommand {
 
     Commands:
       transcribe <file>...   transcribe audio files (khuluma transcribe --help)
+      cleanup-eval           measure the local tagger over history (khuluma cleanup-eval --help)
       help                   show this help
       --version              show the version
 
@@ -42,6 +43,8 @@ public struct FileTranscribeCommand {
     }
     switch command {
     case "transcribe": return transcribe(Array(arguments.dropFirst()))
+    case "cleanup-eval":
+      return CleanupEvalCommand(stdout: stdout, stderr: stderr).main(Array(arguments.dropFirst()))
     case "--version", "-V", "version":
       stdout("khuluma \(version)\n")
       return 0
