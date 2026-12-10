@@ -23,7 +23,7 @@ OLD_NAME = "Lowkey Local Code Signing"
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 MOCK = r'''#!INTERPRETER
-import hashlib, json, os, pathlib, plistlib, shutil, sys
+import hashlib, json, os, pathlib, plistlib, re, shutil, sys
 name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 root = pathlib.Path(os.environ["GATE_CASE"]).resolve()
@@ -68,6 +68,17 @@ elif name == "swift":
         (root / "mocked-lifecycle-body.swift").write_text(body)
         if "NSWorkspace.shared.runningApplications" not in body or "ps -" in body:
             raise SystemExit("Expected latest AppKit identity matcher")
+        # A nil-path candidate may only be tolerated when it is a process we asked
+        # to quit. An unconditional nil-path abort is the 2026-12-10 quit race.
+        if re.search(r"candidates\.allSatisfy\(\{\s*\$0\.bundleURL != nil\s*\}\)", body):
+            raise SystemExit("Unconditional nil-path abort would abort a quit in progress")
+        for marker in ("quitRequestedPids", "$0.bundleURL == nil", "matches + unresolved",
+                       "state=running", "state=quit-requested", "state=idle"):
+            if marker not in body:
+                raise SystemExit("Lifecycle contract marker missing: " + marker)
+        running = bool(settings.get("running"))
+        if running:
+            print("state=running", flush=True)
         if settings.get("lifecycle_race"):
             output = owned(os.environ["GATE_OUTPUT"])
             output.rename(output.with_name("raced-original.app"))
@@ -75,7 +86,20 @@ elif name == "swift":
             (output / "race-sentinel").write_text("UNRELATED LIFECYCLE RACE\n")
         if settings.get("lifecycle_failure"):
             raise SystemExit(42)
-        print("1" if settings.get("running") else "0")
+        if not running:
+            print("state=idle", flush=True)
+            sys.exit(0)
+        print("state=quit-requested", flush=True)
+        if settings.get("lifecycle_unknown_candidate"):
+            print("Cannot establish running app path; destination left unchanged", file=sys.stderr)
+            raise SystemExit(47)
+        if settings.get("lifecycle_terminating_candidate"):
+            # The app was asked to quit; a mid-termination candidate reports no
+            # bundle path while the snippet keeps waiting for it to exit.
+            print("Waited for a terminating candidate with no bundle path", file=sys.stderr)
+        if settings.get("lifecycle_termination_timeout"):
+            print("App did not finish graceful termination; destination left unchanged", file=sys.stderr)
+            raise SystemExit(46)
     else:
         raise SystemExit("Unexpected Swift operation; actual compilation forbidden")
 elif name == "git":
@@ -134,6 +158,8 @@ elif name in ("open", "mdimport", "lsregister"):
     for value in args:
         if value.startswith("/"):
             owned(value)
+    if name == "open" and settings.get("open_failure"):
+        raise SystemExit(48)
 elif name in ("ps", "osascript", "launchctl", "defaults", "tccutil", "xcrun", "xcodebuild", "service"):
     raise SystemExit("Forbidden nonmocked operation requested: " + name)
 else:
@@ -360,6 +386,52 @@ def main() -> int:
     def lifecycle_race_retained(root, output, events, result):
         assert inspect_bundle(output) == "race", "lifecycle race destination was overwritten"
         assert inspect_bundle(output.with_name("raced-original.app")) == "original", "raced original not preserved"
+        no_relaunch(root, output, events, result)
+
+    def no_relaunch(root, output, events, result):
+        opened = [event for event in events if event["command"] == "open"]
+        assert not opened, "relaunched an app that must stay untouched: " + repr(opened)
+
+    def terminating_candidate_tolerated(root, output, events, result):
+        # 2026-12-10: quit was requested, a mid-termination candidate reported no
+        # bundle path, and the old build stayed installed with nothing relaunched.
+        install_new(root, output, events, result)
+        body = (root / "mocked-lifecycle-body.swift").read_text()
+        assert "candidates.allSatisfy({ $0.bundleURL != nil })" not in body, "unconditional nil-path abort regressed"
+        assert "quitRequestedPids.contains($0.processIdentifier)" in body, "nil-path candidates are not limited to processes we asked to quit"
+        assert "matches + unresolved" in body, "a mid-termination candidate is no longer waited for"
+        assert json.loads((root / "settings.json").read_text()).get("lifecycle_terminating_candidate"), "case does not model the race"
+
+    def quit_abort_relaunch(status):
+        def verify(root, output, events, result):
+            assert result.returncode == status, "expected the lifecycle abort status, got " + str(result.returncode)
+            assert inspect_bundle(output) == "original", "original app left the destination"
+            opened = [event for event in events if event["command"] == "open"]
+            assert len(opened) == 1 and opened[0]["args"] == [str(output)], "unchanged previous app was not relaunched once"
+            # The restore must run from the shell that knows a quit was requested;
+            # an errtrace leak inside the lifecycle capture ran it a second time.
+            reports = result.stderr.count("App install failed; recovery workspace")
+            assert reports == 1, "abort path ran " + str(reports) + " times"
+        return verify
+
+    def lifecycle_refusal_no_relaunch(root, output, events, result):
+        # The app was idle, so no quit was requested and nothing may be launched.
+        original_retained(root, output, events, result)
+        no_relaunch(root, output, events, result)
+        assert result.stderr.count("App install failed; recovery workspace") == 1, "abort path ran more than once"
+
+    def relaunch_failure_keeps_status(root, output, events, result):
+        assert result.returncode == 46, "relaunch failure masked the abort status: " + str(result.returncode)
+        assert inspect_bundle(output) == "original", "original app left the destination"
+        assert any(event["command"] == "open" for event in events), "relaunch was not attempted"
+
+    def restored_without_relaunch(root, output, events, result):
+        original_retained(root, output, events, result)
+        transactions = list(output.parent.glob(".khuluma-app.*"))
+        assert len(transactions) == 1, "missing recovery workspace"
+        assert inspect_bundle(transactions[0] / "failed.app") == "new", "failed new app not retained"
+        assert not (transactions[0] / "previous.app").exists(), "previous app not restored to destination"
+        no_relaunch(root, output, events, result)
 
     def help_is_pure(root, output, events, result):
         assert not events, "help invoked a dependency/guard seam"
@@ -394,8 +466,19 @@ def main() -> int:
     case("install-copy-failure-keeps-original", mode="install", existing="com.ricardo-nth.khuluma", settings={"copy_failure": True}, expected=1, verify=original_untouched_before_lifecycle)
     case("install-candidate-verify-failure-keeps-original", mode="install", existing="com.ricardo-nth.khuluma", settings={"candidate_verify_failure": True}, expected=1, verify=original_untouched_before_lifecycle)
     case("install-output-verify-failure-restores-running", mode="install", existing="com.ricardo-nth.khuluma", settings={"output_verify_failure": True, "running": True}, expected=1, verify=restored)
-    case("install-lifecycle-refusal-keeps-original", mode="install", existing="com.ricardo-nth.khuluma", settings={"lifecycle_failure": True}, expected=1, verify=original_retained)
-    case("install-lifecycle-race-retains-unrelated", mode="install", existing="com.ricardo-nth.khuluma", settings={"lifecycle_race": True}, expected=1, verify=lifecycle_race_retained)
+    case("install-lifecycle-refusal-keeps-original", mode="install", existing="com.ricardo-nth.khuluma", settings={"lifecycle_failure": True}, expected=1, verify=lifecycle_refusal_no_relaunch)
+    case("install-lifecycle-race-retains-unrelated", mode="install", existing="com.ricardo-nth.khuluma", settings={"lifecycle_race": True, "running": True}, expected=1, verify=lifecycle_race_retained)
+    # A quit request that outlives an abort must leave the user with an app.
+    case("install-lifecycle-terminating-candidate", mode="install", existing="com.ricardo-nth.khuluma",
+         settings={"running": True, "lifecycle_terminating_candidate": True}, verify=terminating_candidate_tolerated)
+    case("install-quit-abort-relaunches-original", mode="install", existing="com.ricardo-nth.khuluma",
+         settings={"running": True, "lifecycle_termination_timeout": True}, expected=1, verify=quit_abort_relaunch(46))
+    case("install-quit-abort-relaunch-failure-keeps-status", mode="install", existing="com.ricardo-nth.khuluma",
+         settings={"running": True, "lifecycle_termination_timeout": True, "open_failure": True}, expected=1, verify=relaunch_failure_keeps_status)
+    case("install-quit-abort-unknown-candidate-relaunches", mode="install", existing="com.ricardo-nth.khuluma",
+         settings={"running": True, "lifecycle_unknown_candidate": True}, expected=1, verify=quit_abort_relaunch(47))
+    case("install-output-verify-failure-idle-does-not-relaunch", mode="install", existing="com.ricardo-nth.khuluma",
+         settings={"output_verify_failure": True}, expected=1, verify=restored_without_relaunch)
     current_source_hash = digest(source_script)
     report = {"helper_source": str(source_script), "helper_sha256": source_hash,
               "tested_helper_sha256": tested_hash,

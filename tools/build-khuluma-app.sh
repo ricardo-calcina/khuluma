@@ -245,12 +245,22 @@ signature_details="$(codesign -dvv "$stage" 2>&1)"
 echo "Signed with: $IDENTITY ($IDENTITY_HASH)"
 
 was_running=0
+quit_requested=0
+# The lifecycle capture below disarms this trap and re-arms it afterwards; keep
+# the command in one place so the two stay identical.
+restore_err_trap='restore_bundle $?'
 quit_running() {
-  local bundle="$1" exe
+  local bundle="$1" exe output status=0
   exe="$(cd "$(dirname "$bundle")" && pwd -P)/$(basename "$bundle")/Contents/MacOS/$(bundle_executable "$bundle")"
   # Always use the supported lifecycle API. A failed process-list probe must
   # never be mistaken for an idle app. Quit lets the app durably recover takes.
-  was_running="$(swift - "$bundle" "$exe" <<'SWIFTQUIT'
+  # The snippet reports its state on stdout as it advances, so a quit request is
+  # still known after a later abort (the app is already down by then).
+  # Its status is handled here, so the ERR trap is disarmed for the capture:
+  # errtrace would otherwise run the restore inside the capture subshell, with
+  # the quit request not yet recorded, and the abort path could then act twice.
+  trap - ERR
+  output="$(swift - "$bundle" "$exe" <<'SWIFTQUIT'
 import AppKit
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
 let executable = URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL
@@ -263,9 +273,23 @@ guard atBundle.allSatisfy({ $0.executableURL?.standardizedFileURL == executable 
   fputs("Running app identity mismatch; destination left unchanged\n", stderr)
   exit(1)
 }
+guard !atBundle.isEmpty else {
+  print("state=idle")
+  fflush(stdout)
+  exit(0)
+}
+// Report the running app before quitting, so the shell learns a quit was
+// requested even when a later step aborts and has to relaunch the previous app.
+print("state=running")
+fflush(stdout)
+// Pids of the applications we ask to quit. A process mid-termination can stop
+// reporting its bundle path, and only a process we asked to quit may be treated
+// that way: an unknown nil-path candidate still fails closed.
+let quitRequestedPids = Set(atBundle.map { $0.processIdentifier })
 func currentApplicationsAtBundle() -> [NSRunningApplication] {
   let candidates = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-  guard candidates.allSatisfy({ $0.bundleURL != nil }) else {
+  let unresolved = candidates.filter { $0.bundleURL == nil }
+  guard unresolved.allSatisfy({ quitRequestedPids.contains($0.processIdentifier) }) else {
     fputs("Cannot establish running app path; destination left unchanged\n", stderr)
     exit(1)
   }
@@ -274,13 +298,19 @@ func currentApplicationsAtBundle() -> [NSRunningApplication] {
     fputs("Running app identity mismatch; destination left unchanged\n", stderr)
     exit(1)
   }
-  return matches
+  // A candidate we asked to quit is still quitting while its path is unresolved,
+  // so it stays outstanding until it exits or the deadline expires.
+  return matches + unresolved
 }
 for application in atBundle {
   guard application.terminate() else {
     fputs("App refused graceful termination; destination left unchanged\n", stderr)
     exit(1)
   }
+  // Reported per accepted request: with several instances, one may already be
+  // quitting when a later one refuses, and the abort must still relaunch.
+  print("state=quit-requested")
+  fflush(stdout)
 }
 let deadline = Date().addingTimeInterval(60)
 while !currentApplicationsAtBundle().isEmpty && Date() < deadline {
@@ -290,9 +320,14 @@ guard currentApplicationsAtBundle().isEmpty else {
   fputs("App did not finish graceful termination; destination left unchanged\n", stderr)
   exit(1)
 }
-print(atBundle.isEmpty ? "0" : "1")
 SWIFTQUIT
-)"
+)" || status=$?
+  trap "$restore_err_trap" ERR
+  case "$output" in
+    *"state=quit-requested"*) quit_requested=1; was_running=1 ;;
+    *"state=running"*) was_running=1 ;;
+  esac
+  return "$status"
 }
 
 parent="$(dirname "$OUT")"
@@ -313,11 +348,17 @@ restore_bundle() {
   if [[ -e "$transaction/previous.app" ]]; then
     exclusive_rename "$transaction/previous.app" "$OUT" || { echo "Destination preserved; restore manually: $transaction/previous.app -> $OUT" >&2; exit "$status"; }
     if [[ "$was_running" == 1 ]]; then open "$OUT" || true; fi
+  elif [[ "$quit_requested" == 1 && -n "$initial_output_token" && "$(path_token "$OUT" 2>/dev/null || true)" == "$initial_output_token" ]]; then
+    # The app is already quit and the verified original still occupies $OUT. A
+    # live app matters more than the failed install, so relaunch it. A different
+    # bundle at $OUT is unrelated and is never launched.
+    echo "Quit was requested before the abort; relaunching unchanged app: $OUT" >&2
+    open "$OUT" || true
   fi
   echo "App install failed; recovery workspace: $transaction" >&2
   exit "$status"
 }
-trap 'restore_bundle $?' ERR
+trap "$restore_err_trap" ERR
 trap 'restore_bundle 130' INT
 trap 'restore_bundle 143' TERM
 # Only a bundle observed and verified before the build can be replaced. A new
