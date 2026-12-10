@@ -214,6 +214,11 @@ public final class CleanupV3Engine: @unchecked Sendable {
   private let source: Source
   private let idleInterval: Duration?
   private let time: any CleanupV3TimeSource
+  /// Khuluma's setting: the tagger only deletes disfluencies and edits punctuation and
+  /// case. No ITN, clock, developer-token or vocabulary-join rewrite runs, so surviving
+  /// words are rendered exactly as spoken; Khuluma's own VocabCorrector, SpokenFormatting
+  /// and SpokenTimeFormatting own text normalisation. False keeps the ported Hex behaviour.
+  private let verbatim: Bool
   private let loadedLock = NSLock()
   private var loaded: Loaded?
   private var loadedFlag = false
@@ -228,8 +233,10 @@ public final class CleanupV3Engine: @unchecked Sendable {
   public init(
     modelDirectory: URL,
     idleInterval: Duration? = CleanupV3Engine.defaultIdleInterval,
-    timeSource: any CleanupV3TimeSource = CleanupV3SystemTimeSource()
+    timeSource: any CleanupV3TimeSource = CleanupV3SystemTimeSource(),
+    verbatim: Bool = false
   ) {
+    self.verbatim = verbatim
     self.source = .folder(modelDirectory)
     self.idleInterval = idleInterval
     self.time = timeSource
@@ -239,8 +246,10 @@ public final class CleanupV3Engine: @unchecked Sendable {
   init(
     bundle: CleanupV3Bundle,
     idleInterval: Duration? = nil,
-    timeSource: any CleanupV3TimeSource = CleanupV3SystemTimeSource()
+    timeSource: any CleanupV3TimeSource = CleanupV3SystemTimeSource(),
+    verbatim: Bool = false
   ) {
+    self.verbatim = verbatim
     self.source = .bundle(bundle)
     self.idleInterval = idleInterval
     self.time = timeSource
@@ -378,7 +387,7 @@ public final class CleanupV3Engine: @unchecked Sendable {
     guard hasWords else { return text }
 
     let protected = CleanupV3ProtectedTerms(protectedTerms)
-    let compounds = CleanupV3Post.CompoundVocabulary(terms: protectedTerms)
+    let compounds = CleanupV3Post.CompoundVocabulary(terms: verbatim ? [] : protectedTerms)
 
     var cleanedLines: [String] = []
     cleanedLines.reserveCapacity(lines.count)
@@ -389,7 +398,7 @@ public final class CleanupV3Engine: @unchecked Sendable {
         continue
       }
       let modelWords = atoms.modelWords()
-      let (logits, config) = try scoreLineOnQueue(
+      let (logits, scoredConfig) = try scoreLineOnQueue(
         words: modelWords,
         asr: asr,
         casual: casual,
@@ -398,7 +407,7 @@ public final class CleanupV3Engine: @unchecked Sendable {
       let (rendered, _, _) = try CleanupV3Decoder.decode(
         atoms: atoms,
         logits: logits,
-        config: config,
+        config: verbatim ? scoredConfig.withoutITN() : scoredConfig,
         asr: asr,
         protectedTerms: protected
       )
@@ -406,7 +415,7 @@ public final class CleanupV3Engine: @unchecked Sendable {
     }
 
     let joined = cleanedLines.joined(separator: "\n")
-    return CleanupV3Post.finish(joined)
+    return verbatim ? joined : CleanupV3Post.finish(joined)
   }
 
   private func scoreLineOnQueue(

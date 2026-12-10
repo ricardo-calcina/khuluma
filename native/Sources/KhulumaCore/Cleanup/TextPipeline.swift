@@ -317,12 +317,11 @@ public struct TextPipeline: Sendable {
   /// says it ran (`ok`); anything else keeps the untagged text.
   private func tag(_ raw: String, vocabulary: CompiledVocabulary) -> (text: String, report: CleanupTaggerReport) {
     guard settings.smartCleanupEnabled, let tagger else { return (raw, .off) }
-    let reply = tagger.run(CleanupTaggerRequest(
-      text: raw,
-      asr: tagger.asr,
-      protectedTerms: protectedTerms(vocabulary)))
+    let terms = protectedTerms(vocabulary)
+    let reply = tagger.run(CleanupTaggerRequest(text: raw, asr: tagger.asr, protectedTerms: terms))
     let report = CleanupTaggerReport(outcome: reply.outcome, latencyMs: reply.latencyMs)
-    return reply.outcome == .ok ? (reply.text, report) : (raw, report)
+    guard reply.outcome == .ok else { return (raw, report) }
+    return (CleanupCaseRepair.apply(raw: raw, tagged: reply.text, protectedTerms: terms), report)
   }
 
   /// The vocabulary's spellings, plus any phrase another cleanup step owns and

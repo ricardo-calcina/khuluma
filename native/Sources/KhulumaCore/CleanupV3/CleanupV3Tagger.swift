@@ -26,7 +26,7 @@ public final class CleanupV3Tagger: @unchecked Sendable {
     idleInterval: Duration? = CleanupV3Engine.defaultIdleInterval,
     log: @escaping Log = { _ in }
   ) {
-    self.engine = CleanupV3Engine(modelDirectory: modelDirectory, idleInterval: idleInterval)
+    self.engine = CleanupV3Engine(modelDirectory: modelDirectory, idleInterval: idleInterval, verbatim: true)
     self.log = log
   }
 

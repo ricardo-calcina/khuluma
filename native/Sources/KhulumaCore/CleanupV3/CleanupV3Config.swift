@@ -234,6 +234,18 @@ struct CleanupV3Config: Equatable, Sendable {
     )
   }
 
+  /// The same config with the ITN and clock rewrites off (`use_itn = false`) for every ASR.
+  func withoutITN() -> CleanupV3Config {
+    var copy = self
+    copy.decode.useItn = false
+    copy.decodeByAsr = decodeByAsr.mapValues { value in
+      var v = value
+      v.useItn = false
+      return v
+    }
+    return copy
+  }
+
   func decode(for asr: CleanupV3AsrFamily) -> CleanupV3Decode {
     decodeByAsr[asr.name] ?? decode
   }

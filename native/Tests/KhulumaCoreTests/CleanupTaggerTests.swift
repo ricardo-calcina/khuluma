@@ -252,12 +252,12 @@ import Testing
     #expect(again == delivered)
   }
 
-  @Test func theTaggersOwnClockIsNotReformatted() throws {
-    // The tagger formats digit-based 24-hour times; SpokenTimeFormatting needs a
-    // meridiem, so it leaves those alone rather than formatting them again.
+  @Test func aSpokenClockWithoutAMeridiemIsLeftAsSpoken() throws {
+    // The tagger no longer rewrites clocks (its use_itn is off in Khuluma), and
+    // SpokenTimeFormatting needs a meridiem, so a bare spoken time stays as spoken.
     let recorder = Recorder()
     let step = Self.step(recorder) { _ in
-      CleanupTaggerReply(text: "meet at 18:30", outcome: .ok, latencyMs: 1)
+      CleanupTaggerReply(text: "meet at eighteen thirty", outcome: .ok, latencyMs: 1)
     }
     let pipeline = TextPipeline(settings: Self.settings(clean: "1", spoken: "1"), tagger: step)
     let tagged = pipeline.processTagging(transcript: "um meet at eighteen thirty", vocabulary: Self.vocabulary)
@@ -265,7 +265,7 @@ import Testing
       Issue.record("expected text")
       return
     }
-    #expect(text == "meet at 18:30")
+    #expect(text == "meet at eighteen thirty")
   }
 
   @Test func aMeridiemClockFromTheTaggerIsNormalisedOnce() throws {

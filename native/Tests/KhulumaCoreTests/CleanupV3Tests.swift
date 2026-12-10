@@ -967,6 +967,32 @@ import zlib
     #expect(protected.text == protectedText)
   }
 
+  @Test func theVerbatimEngineNeverRewritesSurvivingWords() async throws {
+    // Khuluma keeps ITN, clock, developer-token and vocabulary joins off: Khuluma's own
+    // VocabCorrector, SpokenFormatting and SpokenTimeFormatting own those rewrites.
+    let keepAll = StubBackend { ids in Self.flatHeads(count: ids.count) }
+    let bundle = CleanupV3Bundle.inMemory(
+      tokenizer: try BpeTokenizer.fromJSON(Self.tinyTokenizerJSON()),
+      config: try Self.testConfig(),
+      backend: keepAll
+    )
+    let verbatim = CleanupV3Engine(bundle: bundle, verbatim: true)
+    let ported = CleanupV3Engine(bundle: bundle)
+    let samples = [
+      "It has a dot matrix style and my dot configs are here",
+      "I was charging around 1200 actually in pounds",
+      "Write to elena at example dot com about section two dot one",
+    ]
+    var portedRewrites = 0
+    for sample in samples {
+      let kept = await verbatim.clean(sample, asr: .qwen3, protectedTerms: ["matrix-style"], deadline: .seconds(1))
+      #expect(kept.failure == nil)
+      #expect(kept.text == sample)
+      if await ported.clean(sample, asr: .qwen3, deadline: .seconds(1)).text != sample { portedRewrites += 1 }
+    }
+    #expect(portedRewrites > 0)
+  }
+
   /// A time source the test advances by hand; `sleep` waits for the advance and respects
   /// cancellation, so idle sweeps are deterministic and leave no task behind.
   final class FakeTimeSource: CleanupV3TimeSource, @unchecked Sendable {
