@@ -6,9 +6,16 @@ import KhulumaCore
 /// zone change, on wake and from the Refresh button. Never polls.
 /// Activity's chart. Stored by raw value, so more views can be added.
 enum ActivityView: String, CaseIterable {
-  case heatmap, bars
+  case heatmap, bars, weeks, pace
 
-  var title: String { self == .heatmap ? "Heatmap" : "Bar chart" }
+  var title: String {
+    switch self {
+    case .heatmap: "Heatmap"
+    case .bars: "Days"
+    case .weeks: "Weeks"
+    case .pace: "WPM"
+    }
+  }
 }
 
 @MainActor
@@ -41,7 +48,7 @@ final class StatsModel: ObservableObject {
   }
 
   private let source: @Sendable () -> Source
-  private let fixture: Bool
+  let fixture: Bool
   private let queue = DispatchQueue(label: "khuluma.stats", qos: .utility)
   private var refresh = StatsRefresh()
   private var open = false

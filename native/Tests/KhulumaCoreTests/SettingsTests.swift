@@ -108,13 +108,67 @@ import Testing
       ("swift_parakeet.model_version", "v4"), ("swift_parakeet.model_path", root.path + "/nope"),
       ("swift_parakeet.model_path", "a\nb"), ("debug.keep_logs", "yes"), ("clean.repeats_level", "6"),
       ("clean.repeats_level", "01"), ("app.hotkey", "space"), ("app.hotkey", "F21"), ("app.hotkey", "ctrl+a+b"),
-      ("app.hotkey", "hyper+a"), ("inline.send_mode", "enter"), ("history.retention_days", "-1"), ("history.audio_retention_days", "x"),
+      ("app.hotkey", "hyper+a"), ("history.retention_days", "-1"), ("history.audio_retention_days", "x"),
     ]
     for (key, value) in bad {
       #expect(throws: SettingsStore.InvalidSetting.self, "\(key)=\(value)") { try store.set(key, value: value) }
     }
     let s = store.load().settings
     #expect(s.transcription.provider == "elevenlabs" && s.hotkey == "⌘+⇧+k" && s.cleanup.repeatsLevel == 5)
+  }
+
+  @Test func dictationAndTypingSettingsRoundTrip() throws {
+    let root = try Root(); defer { root.cleanup() }
+    let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
+    try DataFiles.ensureDirectory(store.folder)
+    try Data(#"{"schema_version":1,"inline":{"autosend":false,"future":[1,2]},"cleanup":{"smart_cleanup":true},"history":{"retention_days":14}}"#.utf8)
+      .write(to: store.url)
+
+    for mode in ["enter", "ctrl_j", "cmd_enter"] {
+      #expect(try store.set("inline.send_mode", value: mode).inline.sendMode == mode)
+    }
+    for target in ["current", "restore"] {
+      #expect(try store.set("inline.paste_target", value: target).inline.pasteTarget == target)
+    }
+    try store.set("cleanup.british_spelling", value: "false")
+    try store.set("cleanup.vocabulary", value: "0")
+    let saved = try store.set("history.typing_wpm", value: "75")
+    #expect(saved.inline.sendMode == "cmd_enter" && saved.inline.pasteTarget == "restore")
+    #expect(!saved.cleanup.britishSpelling && !saved.cleanup.vocabulary)
+    #expect(saved.history.typingWpm == 75)
+    #expect(!saved.inline.autosend && saved.cleanup.smartCleanup && saved.history.retentionDays == 14)
+    #expect(store.load().settings == saved)
+
+    let object = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as! [String: Any]
+    let inline = object["inline"] as! [String: Any]
+    let cleanup = object["cleanup"] as! [String: Any]
+    let history = object["history"] as! [String: Any]
+    #expect(inline["send_mode"] as? String == "cmd_enter")
+    #expect(inline["paste_target"] as? String == "restore")
+    #expect(inline["future"] as? [Int] == [1, 2])
+    #expect(cleanup["british_spelling"] as? Bool == false)
+    #expect(cleanup["vocabulary"] as? Bool == false)
+    #expect(history["typing_wpm"] as? Int == 75)
+  }
+
+  @Test func dictationAndTypingSettingsRejectInvalidValues() throws {
+    let root = try Root(); defer { root.cleanup() }
+    let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
+    try store.ensureFile()
+    let original = try Data(contentsOf: store.url)
+    let bad: [(String, String)] = [
+      ("inline.send_mode", "ctrl+j"), ("inline.send_mode", "Cmd_Enter"), ("inline.send_mode", "enter "),
+      ("inline.paste_target", "origin"), ("inline.paste_target", "Restore"), ("inline.paste_target", ""),
+      ("cleanup.british_spelling", "yes"), ("cleanup.vocabulary", "2"),
+      ("history.typing_wpm", "0"), ("history.typing_wpm", "-1"), ("history.typing_wpm", "42.5"),
+      ("history.typing_wpm", "75 "), ("history.typing_wpm", String(Int.max) + "0"),
+    ]
+    for (key, value) in bad {
+      #expect(throws: SettingsStore.InvalidSetting.self, "\(key)=\(value)") {
+        try store.set(key, value: value)
+      }
+    }
+    #expect(try Data(contentsOf: store.url) == original)
   }
 
   @Test func unknownKeysSurviveWrites() throws {

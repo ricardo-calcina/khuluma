@@ -160,24 +160,43 @@ public struct UsageStats: Equatable, Sendable {
     date >= today.adding(days: -6) && date <= today
   }
 
+  /// A calendar week clipped to the selected range and today. The first
+  /// tracked day may be later still. Missing weeks have no measured pace.
+  public struct Week: Equatable, Sendable {
+    public let start: CivilDate
+    public let end: CivilDate
+    public let summary: RangeSummary
+    public var trackedDays: Int { summary.days - summary.untrackedDays }
+  }
+
+  /// Same boundaries as the heatmap, including gaps. Compute pace from
+  /// total words and speaking time, never the mean of individual day rates.
+  public func weeks(days: Int) -> [Week] {
+    heatmap(days: days).compactMap { column in
+      let cells = column.filter { $0.state != .outsideRange && $0.state != .future }
+      guard let start = cells.first?.date, let end = cells.last?.date else { return nil }
+      return Week(start: start, end: end, summary: Self.summary(cells))
+    }
+  }
+
   /// The last `days` calendar dates including today, untracked days left out.
   public func range(days: Int) -> RangeSummary {
-    let start = today.adding(days: -(max(days, 1) - 1))
+    Self.summary(lastDays(days))
+  }
+
+  private static func summary(_ cells: [Cell]) -> RangeSummary {
     var words = 0, dictations = 0, recording = 0, pauses = 0, untracked = 0
-    for offset in 0..<max(days, 1) {
-      let date = start.adding(days: offset)
-      if let since = dailySince, date < since {
+    for cell in cells {
+      if cell.state == .untracked {
         untracked += 1
-      } else if dailySince == nil {
-        untracked += 1
-      } else if let day = byDate[date] {
-        words += day.words
-        dictations += day.count
-        recording += day.recordingMs
-        pauses += day.pauseMs
+      } else {
+        words += cell.words
+        dictations += cell.dictations
+        recording += cell.recordingMs
+        pauses += cell.pauseMs
       }
     }
-    return RangeSummary(days: max(days, 1), words: words, dictations: dictations, recordingMs: recording,
+    return RangeSummary(days: cells.count, words: words, dictations: dictations, recordingMs: recording,
                         untrackedDays: untracked, pauseMs: pauses)
   }
 

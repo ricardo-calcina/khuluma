@@ -202,6 +202,11 @@ struct SettingsView: View {
           .disabled(!model.editable)
       }
     }
+    SettingsCard("Stats") {
+      SettingsRow("Typing speed", note: "Used to estimate time saved in Stats.", first: true) {
+        TypingSpeedField(model: model)
+      }
+    }
   }
 
   @ViewBuilder private var recording: some View {
@@ -759,7 +764,7 @@ struct SettingsView: View {
   // MARK: Text
 
   @ViewBuilder private var text: some View {
-    let rules = model.config?.inline.appRules ?? []
+    let rules = model.appRules
     let autosend = model.config?.inline.autosend ?? false
     SettingsCard("Delivery") {
       SettingsRow("Auto-send",
@@ -771,8 +776,19 @@ struct SettingsView: View {
           .disabled(!model.editable)
           .help("Paste the transcript, then send it with your configured send key.")
       }
+      SettingsRow("Send key", note: "Used for Auto-send and app rules that send.") {
+        let options = [("enter", "Return"), ("ctrl_j", "Control–J"), ("cmd_enter", "Command–Return")]
+        let selected = model.config?.inline.sendMode ?? "enter"
+        KhulumaDropdown(options.first { $0.0 == selected }?.1 ?? "Return",
+                        items: options.map { .choice($0.1, $0.0) },
+                        selected: selected,
+                        maxWidth: 150,
+                        accessibilityLabel: "Send key",
+                        onSelect: { model.save("inline.send_mode", $0) })
+          .disabled(!model.editable)
+      }
       // Disclosed: paste-only only changes what auto-send does.
-      if autosend {
+      if autosend || rules.contains(where: \.autosend) {
         SettingsRow("Paste without sending",
                     note: model.pasteOnlyModifier != .off ? pasteOnlyNote : nil,
                     child: true) {
@@ -785,8 +801,20 @@ struct SettingsView: View {
                             guard let modifier = PasteOnlyModifier(rawValue: tag) else { return }
                             model.selectPasteOnlyModifier(modifier)
                           })
+            .disabled(!model.editable)
             .help("Hold this key with your shortcut when you finish a take to paste it without sending.")
         }
+      }
+      SettingsRow("Paste target",
+                  note: "Use the frontmost app at delivery or return to the app where you started dictating.") {
+        let selected = model.config?.inline.pasteTarget ?? "current"
+        KhulumaDropdown(selected == "restore" ? "Starting app" : "Frontmost app",
+                        items: [.choice("Frontmost app", "current"), .choice("Starting app", "restore")],
+                        selected: selected,
+                        maxWidth: 145,
+                        accessibilityLabel: "Paste target",
+                        onSelect: { model.save("inline.paste_target", $0) })
+          .disabled(!model.editable)
       }
       SettingsRow("Restore clipboard after pasting",
                   note: "Puts back what you had copied before the dictation. The dictation stays in History.") {
@@ -852,9 +880,22 @@ struct SettingsView: View {
       if model.smartCleanup {
         smartCleanupModelRow
       }
+      SettingsRow("British spelling", note: "Use British spellings such as “colour” and “centre”.") {
+        Toggle("British spelling",
+               isOn: setting("cleanup.british_spelling", (model.config?.cleanup.britishSpelling ?? "1") == "1"))
+          .labelsHidden()
+          .disabled(!model.editable)
+      }
     }
     SettingsCard("Vocabulary") {
       manageVocabularyRow
+      SettingsRow("Vocabulary corrections",
+                  note: "Apply your Brands and Other words replacements to dictation.") {
+        Toggle("Vocabulary corrections",
+               isOn: setting("cleanup.vocabulary", (model.config?.cleanup.vocabClean ?? "1") == "1"))
+          .labelsHidden()
+          .disabled(!model.editable)
+      }
       SettingsRow("Use on-screen names as spelling hints",
                   note: "Reads the focused window's visible text on this Mac when Accessibility is allowed. Nothing is stored or sent.") {
         Toggle("Use on-screen names as spelling hints",

@@ -683,6 +683,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   /// History retention for the persister, from the already-loaded settings.json.
   private func adoptPersistence(_ config: AppConfig, history: AppSettings.History) {
+    // A typing-speed edit changes the estimate without writing the usage ledger.
+    if settingsModel.history.typingWpm != history.typingWpm {
+      MainActor.assumeIsolated { statsModel.reload() }
+    }
     pipeline?.persister.adopt(config, history: history)
   }
 

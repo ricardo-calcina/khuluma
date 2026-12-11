@@ -57,6 +57,8 @@ private struct StatsContent: View {
       SectionRule()
       activitySection
       SectionRule()
+      HistoryInsightsView(updatedAt: model.updatedAt, fixture: model.fixture)
+      SectionRule()
       Highlights(stats: stats)
       SectionRule()
       progressSection
@@ -211,17 +213,18 @@ private struct Activity: View {
         Text("Activity").font(.headline)
         Spacer()
         KhulumaSegments(label: "Chart", options: ActivityView.allCases.map { ($0, $0.title) },
-                        selection: $view, size: .small)
+                        selection: $view, size: .small, compact: true)
         KhulumaSegments(label: "Range", options: StatsModel.ranges.map { ($0, "\($0) days") },
-                        selection: $rangeDays, size: .small)
+                        selection: $rangeDays, size: .small, compact: true)
       }
       // The range's totals, or the hovered day's figures in their place. A
       // fixed frame and no scaling, so the text can never move anything.
-      Text(hover.cell.map { Format.cellLine($0, coverageComplete: stats.coverageComplete) }
+      Text(hover.week.map(Format.weekLine)
+           ?? hover.cell.map { Format.cellLine($0, coverageComplete: stats.coverageComplete) }
            ?? Format.rangeLine(range, since: stats.dailySince))
         .font(.callout)
         .monospacedDigit()
-        .foregroundStyle(hover.cell == nil ? .secondary : .primary)
+        .foregroundStyle(hover.cell == nil && hover.week == nil ? .secondary : .primary)
         .lineLimit(1)
         .truncationMode(.tail)
         .frame(width: Self.width, height: 18, alignment: .leading)
@@ -232,18 +235,31 @@ private struct Activity: View {
                   cellSize: cellSize(weeks: weeks.count), hover: hover)
         case .bars:
           WordsPerDay(days: days, today: stats.today, rangeDays: rangeDays, hover: hover)
+        case .weeks, .pace:
+          WeeklyChart(weeks: stats.weeks(days: rangeDays), pace: view == .pace, hover: hover)
         }
       }
       .frame(width: Self.width, height: Self.chartHeight, alignment: .top)
       .padding(.top, 2)
-      // The legend's row stays for the bar chart too, so the height holds.
+      // Keep the same height when switching charts.
       HStack {
         Spacer()
-        Legend(showUntracked: weeks.joined().contains { $0.state == .untracked })
+        if view == .weeks || view == .pace {
+          Text(view == .weeks ? "Words per week" : "Speaking pace per week")
+            .font(.caption).foregroundStyle(.secondary)
+          Text("·  * Partial week")
+            .font(.caption).foregroundStyle(.secondary)
+        } else {
+          Legend(showUntracked: weeks.joined().contains { $0.state == .untracked })
+            .opacity(view == .heatmap ? 1 : 0)
+            .accessibilityHidden(view != .heatmap)
+        }
       }
-      .opacity(view == .heatmap ? 1 : 0)
-      .accessibilityHidden(view != .heatmap)
+      .frame(height: 15)
     }
+    .onChange(of: stats) { hover.reset() }
+    .onChange(of: view) { hover.reset() }
+    .onChange(of: rangeDays) { hover.reset() }
   }
 }
 
@@ -252,7 +268,14 @@ private struct Activity: View {
 @MainActor
 private final class Hover: ObservableObject {
   @Published private(set) var cell: UsageStats.Cell?
+  @Published var week: UsageStats.Week?
   private var pendingClear: DispatchWorkItem?
+
+  func reset() {
+    pendingClear?.cancel()
+    cell = nil
+    week = nil
+  }
 
   func update(_ cell: UsageStats.Cell, inside: Bool) {
     if inside {
@@ -436,7 +459,7 @@ private struct WordsPerDay: View {
     guard peak > 0 else { return [0, 100] }
     let raw = Double(peak) / 3
     let magnitude = pow(10, floor(log10(raw)))
-    let step = Int([1, 2, 2.5, 5, 10].map { $0 * magnitude }.first { $0 >= raw } ?? 10 * magnitude)
+    let step = max(1, Int([1, 2, 2.5, 5, 10].map { $0 * magnitude }.first { $0 >= raw } ?? 10 * magnitude))
     let top = Int((Double(peak) / Double(step)).rounded(.up)) * step
     return Array(stride(from: 0, through: top, by: step))
   }
@@ -444,6 +467,120 @@ private struct WordsPerDay: View {
   static func short(_ value: Int) -> String {
     value >= 1000 ? (value % 1000 == 0 ? "\(value / 1000)k" : String(format: "%.1fk", Double(value) / 1000))
       : "\(value)"
+  }
+}
+
+/// One column per locale week. Missing pace is a break in the line, never a
+/// zero. The hover target includes the whole column, even for an empty week.
+private struct WeeklyChart: View {
+  let weeks: [UsageStats.Week]
+  let pace: Bool
+  @ObservedObject var hover: Hover
+
+  private var values: [Int?] {
+    weeks.map { week in
+      if week.trackedDays == 0 { return nil }
+      return pace ? week.summary.wordsPerMinute : week.summary.words
+    }
+  }
+
+  var body: some View {
+    let samples = values
+    let ticks = WordsPerDay.ticks(peak: samples.compactMap { $0 }.max() ?? 0)
+    GeometryReader { proxy in
+      let height = proxy.size.height - 24
+      let width = (proxy.size.width - WordsPerDay.axisWidth) / CGFloat(max(1, weeks.count))
+      let scale = height / CGFloat(ticks.last ?? 1)
+      ZStack(alignment: .topLeading) {
+        ForEach(ticks, id: \.self) { tick in
+          HStack(spacing: 6) {
+            Text(WordsPerDay.short(tick)).font(.caption2).monospacedDigit()
+              .foregroundStyle(.secondary)
+              .frame(width: WordsPerDay.axisWidth - 6, alignment: .trailing)
+            Rectangle().fill(Ink.rule).frame(height: 1)
+          }
+          .frame(height: 12)
+          .offset(y: height - scale * CGFloat(tick) - 6)
+          .accessibilityHidden(true)
+        }
+        if pace {
+          Path { path in
+            var connected = false
+            for (index, value) in samples.enumerated() {
+              guard let value else { connected = false; continue }
+              let point = CGPoint(x: width * (CGFloat(index) + 0.5), y: height - CGFloat(value) * scale)
+              if connected { path.addLine(to: point) } else { path.move(to: point) }
+              connected = true
+            }
+          }
+          .stroke(Ember.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+          .offset(x: WordsPerDay.axisWidth)
+          .accessibilityHidden(true)
+        }
+        HStack(alignment: .top, spacing: 0) {
+          ForEach(weeks.indices, id: \.self) { index in
+            column(index: index, value: samples[index], width: width, height: height, scale: scale)
+          }
+        }
+        .padding(.leading, WordsPerDay.axisWidth)
+        if !samples.contains(where: { $0 != nil }) {
+          Text(pace ? "No speaking pace recorded in this range." : "No weekly totals recorded in this range.")
+            .font(.callout).foregroundStyle(.secondary)
+            .padding(8).background(Surface.canvas, in: RoundedRectangle(cornerRadius: 6))
+            .frame(width: proxy.size.width, height: height)
+        }
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(pace ? "Weekly speaking pace" : "Words per week")
+  }
+
+  private func column(index: Int, value: Int?, width: CGFloat, height: CGFloat, scale: CGFloat) -> some View {
+    let week = weeks[index]
+    let highlighted = hover.week?.start == week.start
+    let partial = week.trackedDays > 0 && week.trackedDays < 7
+    // Leave room on both sides of a partial week's date at narrow widths.
+    let adjacentPartial = [index - 1, index + 1].contains { neighbor in
+      weeks.indices.contains(neighbor) && (1..<7).contains(weeks[neighbor].trackedDays)
+    }
+    let showDate = partial || width >= 56 || (!adjacentPartial && (weeks.count - 1 - index).isMultiple(of: 2))
+    return ZStack(alignment: .bottom) {
+      if highlighted {
+        RoundedRectangle(cornerRadius: 5).fill(Ember.selection)
+      }
+      if let value {
+        let amount = CGFloat(value) * scale
+        if pace {
+          Circle().fill(Ember.accentText)
+            .frame(width: highlighted ? 11 : 8, height: highlighted ? 11 : 8)
+            .overlay(Circle().stroke(Surface.canvas, lineWidth: 1.5))
+            .offset(y: (highlighted ? 5.5 : 4) - amount)
+        } else if value > 0 {
+          RoundedRectangle(cornerRadius: 4).fill(Ember.vertical)
+            .modifier(BarOpacity(highlighted: highlighted || index == weeks.count - 1))
+            .frame(width: min(54, width * 0.72), height: max(2, amount))
+        } else {
+          Text("0").font(.caption2).foregroundStyle(.secondary).padding(.bottom, 3)
+        }
+      } else {
+        Text(week.trackedDays == 0 ? "–" : "·").foregroundStyle(.secondary).padding(.bottom, 3)
+      }
+    }
+    .frame(width: width, height: height, alignment: .bottom)
+    .overlay(alignment: .bottom) {
+      if showDate {
+        Text(Format.shortDate(week.start) + (partial ? "*" : ""))
+          .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+          .minimumScaleFactor(0.7).offset(y: 18)
+      }
+    }
+    .contentShape(Rectangle())
+    .onHover { inside in
+      if inside { hover.week = week }
+      else if highlighted { hover.week = nil }
+    }
+    .accessibilityElement()
+    .accessibilityLabel(Format.weekLine(week))
   }
 }
 
@@ -629,7 +766,7 @@ struct StatsDetailsView: View {
       } else {
         Text("Usage data hasn't been loaded yet.")
       }
-      Text("Counts and durations only, never what you said.")
+      Text("Usage stores counts and durations. Time of day uses recent History timestamps. Show apps also reads destination names. Stats never displays transcript text.")
         .foregroundStyle(.secondary)
       Divider()
       if model.refreshFailed {
@@ -695,6 +832,19 @@ enum Format {
       parts.append("\(wpm) wpm")
     }
     return head + ": " + parts.joined(separator: " · ")
+  }
+
+  static func weekLine(_ week: UsageStats.Week) -> String {
+    let period = week.start == week.end ? shortDate(week.start) : "\(shortDate(week.start))–\(shortDate(week.end))"
+    guard week.trackedDays > 0 else { return "\(period): not tracked" }
+    let summary = week.summary
+    var parts = ["\(summary.words.formatted()) words",
+                 "\(summary.dictations.formatted()) dictation\(summary.dictations == 1 ? "" : "s")"]
+    if let wpm = summary.wordsPerMinute { parts.append("\(wpm) wpm") }
+    if week.trackedDays < 7 {
+      parts.append("\(week.trackedDays) day\(week.trackedDays == 1 ? "" : "s") tracked")
+    }
+    return "\(period): " + parts.joined(separator: " · ")
   }
 
   /// With incomplete coverage a day may have had dictations recorded

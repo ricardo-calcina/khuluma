@@ -320,8 +320,23 @@ public struct SettingsStore: Sendable {
       // 0 = off; never more than the history days.
       guard let n = Int(value), n >= 0 else { throw InvalidSetting("audio retention must be 0 (off) or more days") }
       return { $0.history.audioRetentionDays = HistoryRetention.clampedAudio(n, history: $0.history.retentionDays) }
+    case "history.typing_wpm":
+      guard let wpm = Int(value), wpm > 0 else {
+        throw InvalidSetting("typing speed must be a positive whole number")
+      }
+      return { $0.history.typingWpm = wpm }
     case "inline.autosend":
       let b = try bool(); return { $0.inline.autosend = b }
+    case "inline.send_mode":
+      guard value == AppSettings.normalizedSendMode(value) else {
+        throw InvalidSetting("send mode must be enter, ctrl_j or cmd_enter")
+      }
+      return { $0.inline.sendMode = value }
+    case "inline.paste_target":
+      guard value == AppSettings.normalizedPasteTarget(value) else {
+        throw InvalidSetting("paste target must be current or restore")
+      }
+      return { $0.inline.pasteTarget = value }
     case "inline.restore_clipboard":
       let b = try bool(); return { $0.inline.restoreClipboard = b }
     case "audio.sounds.enabled":
@@ -342,6 +357,12 @@ public struct SettingsStore: Sendable {
       let b = try bool(); return { $0.cleanup.spokenFormatting = b }
     case "clean.smart_cleanup":
       let b = try bool(); return { $0.cleanup.smartCleanup = b }
+    case "cleanup.british_spelling":
+      let enabled = try bool()
+      return { $0.cleanup.britishSpelling = enabled }
+    case "cleanup.vocabulary":
+      let enabled = try bool()
+      return { $0.cleanup.vocabulary = enabled }
     case "clean.repeats_level":
       guard let level = Int(value), value.count == 1, (0...5).contains(level) else {
         throw InvalidSetting("repeat cleanup level must be between 0 and 5")

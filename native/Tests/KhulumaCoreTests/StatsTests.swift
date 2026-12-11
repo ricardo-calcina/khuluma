@@ -127,6 +127,43 @@ struct UsageStatsTests {
     #expect(stats.todayDictations == 1 && stats.todayWords == 60)
   }
 
+  @Test func weeklyTotalsClipAtBothEdgesAndWeightSpeechTime() throws {
+    let days = [
+      day("2026-10-10", count: 1, words: 777),
+      day("2026-10-11", count: 1, words: 50),
+      UsageReport.Day(date: date("2026-10-12"), count: 2, words: 120, recordingMs: 90_000, pauseMs: 30_000),
+      day("2026-10-13", count: 1, words: 90, recordingMs: 30_000),
+      day("2026-10-15", count: 1, words: 888),
+    ]
+    let stats = UsageStats(report: report(days: days, today: "2026-10-14"), today: date("2026-10-14"),
+                           firstWeekday: 2, timeZone: utc)
+    let weeks = stats.weeks(days: 4)
+    try #require(weeks.count == 2)
+    #expect(weeks[0].start == date("2026-10-11") && weeks[0].end == date("2026-10-11"))
+    #expect(weeks[0].summary.words == 50)
+    #expect(weeks[1].start == date("2026-10-12") && weeks[1].end == date("2026-10-14"))
+    #expect(weeks[1].trackedDays == 3 && weeks[1].summary.dictations == 3)
+    #expect(weeks[1].summary.wordsPerMinute == 140)
+    #expect(weeks[1].summary.words == 210 && weeks[1].summary.pauseMs == 30_000)
+    #expect(weeks.reduce(0) { $0 + $1.summary.words } == stats.range(days: 4).words)
+  }
+
+  @Test func weeksSeparateUntrackedTimeFromIdleWeeksAndRespectSundayStart() throws {
+    let stats = UsageStats(report: report(days: [day("2026-10-14", count: 1)], today: "2026-10-18",
+                                         started: "2026-10-09T06:00:00Z"),
+                           today: date("2026-10-18"), firstWeekday: 1, timeZone: utc)
+    let weeks = stats.weeks(days: 22)
+    try #require(weeks.count == 4)
+    #expect(weeks.map(\.trackedDays) == [0, 2, 7, 1])
+    #expect(weeks.map { $0.summary.wordsPerMinute } == [nil, nil, 200, nil])
+    #expect(weeks.last?.start == date("2026-10-18"))
+    for days in [30, 60, 90] {
+      let buckets = stats.weeks(days: days)
+      #expect(buckets.reduce(0) { $0 + $1.summary.days } == days)
+      #expect(buckets.reduce(0) { $0 + $1.summary.untrackedDays } == stats.range(days: days).untrackedDays)
+    }
+  }
+
   @Test func heatmapLaysOutWeeksFromTheLocaleWeekStart() throws {
     let days = [day("2026-10-14", count: 1), day("2026-10-13", count: 4), day("2026-10-12", count: 7),
                 day("2026-10-11", count: 12)]

@@ -23,6 +23,9 @@ enum StatsSnapshot {
         }
       }
     }
+    save("stats-history-apps", view: AnyView(
+      HistoryInsightsView(updatedAt: updated, fixture: true, previewApps: true).padding(20).background(Surface.canvas)
+    ), width: 560)
     let examples = fixtures(updated: updated)
     for (name, model) in examples {
       save("stats-\(name)", view: AnyView(StatsView(model: model)), width: 560)
@@ -297,6 +300,8 @@ enum StatsSnapshot {
       ("30-days-bars", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 30, activityView: .bars)),
       ("60-days-bars", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 60, activityView: .bars)),
       ("90-days-bars", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 90, activityView: .bars)),
+      ("90-days-weeks", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 90, activityView: .weeks)),
+      ("90-days-pace", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 90, activityView: .pace)),
       ("incomplete", StatsModel(
         stats: UsageStats(report: report(today: today, trackedDays: 20, untracked: 12), today: today), updatedAt: updated)),
       ("unreadable", StatsModel(
@@ -367,6 +372,7 @@ enum StatsSnapshot {
 @MainActor
 private struct UISettingsFixture {
   private var values: [String: Any]
+  var history = AppSettings.History()
 
   init(provider: String = "parakeet", keyAvailable: Bool = false) {
     values = [
@@ -440,6 +446,12 @@ private struct UISettingsFixture {
       set("transcription", key: "provider", value: value)
     case "transcription.scribe_tag_audio_events":
       set("transcription", key: "scribe_tag_audio_events", value: value == "true")
+    case "history.typing_wpm":
+      if let speed = Int(value), speed > 0 { history.typingWpm = speed }
+    case "inline.send_mode": set("inline", key: "send_mode", value: value)
+    case "inline.paste_target": set("inline", key: "paste_target", value: value)
+    case "cleanup.british_spelling": set("cleanup", key: "british_spelling", value: value == "true" ? "1" : "0")
+    case "cleanup.vocabulary": set("cleanup", key: "vocab_clean", value: value == "true" ? "1" : "0")
     case "inline.autosend": set("inline", key: "autosend", value: value == "true")
     case "hud.position":
       guard HUDPosition(rawValue: value) != nil else { return }
@@ -495,6 +507,7 @@ final class UIPreviewController: NSObject, NSApplicationDelegate {
     settings.loginStatus = .notRegistered
     // The preview edits the indicator's settings in memory, so its own copy
     // of the fixture stays the source (never settings.json).
+    settings.historyProvider = { [weak self] in self?.fixture.history ?? AppSettings.History() }
     settings.hudProvider = { [weak self] in self?.fixture.hud ?? AppSettings.HUD() }
     do { settings.adopt(try fixture.config()) }
     catch { NSApp.terminate(nil); return }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Choose the Auto-send key and paste destination in Settings → Text. British spelling and Vocabulary corrections each have their own switch.
+- Set your typing speed in Settings → General to personalise the time-saved estimate.
+- Stats now shows weekly word totals and speaking pace. Time of day and the optional Show apps breakdown use recent History and store no additional records.
+
 - Turn on **Show app icon in Dock** in Settings → General to keep the icon visible when the window closes.
 - **Paste retried dictation** can return to the previous app when Khuluma is in front. It cancels if a different app takes focus.
 - Vocabulary keeps repeated examples separate, including identical rows imported from a file.
