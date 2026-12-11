@@ -152,6 +152,25 @@ enum CleanupV3Safety {
     return quotativeRight.contains(right)
   }
 
+  /// "I do like that" loses its verb if "like" is dropped. Keep this
+  /// narrow: punctuation can distinguish "I do, like, three a day".
+  private static let likeAuxiliaries: Set<String> = [
+    "do", "does", "did", "don't", "doesn't", "didn't", "would",
+  ]
+
+  private static func changesMeaning(_ words: [String], deleting gap: Range<Int>) -> Bool {
+    guard gap.lowerBound > 0, gap.upperBound < words.count else { return false }
+    let left = words[gap.lowerBound - 1].lowercased().replacingOccurrences(of: "’", with: "'")
+    if gap.count == 1 {
+      return likeAuxiliaries.contains(left) && words[gap.lowerBound].lowercased() == "like"
+        && CleanupV3ITN.norm(words[gap.upperBound]) != "like"
+    }
+    // A paired correction can turn "not X, sorry, Y" into "not Y".
+    // Preserve the speaker's correction instead of guessing their intent.
+    return CleanupV3ITN.norm(left) == "not"
+      && CleanupV3ITN.norm(words[gap.upperBound - 1]) == "sorry"
+  }
+
   /// Subordinators that can own "I mean" as a clause's subject and verb.
   private static let subordinateLeads: Set<String> = [
     "when", "whenever", "what", "whatever", "if",
@@ -222,7 +241,7 @@ enum CleanupV3Safety {
         break
       }
 
-      let veto = (start..<end).contains { i in
+      let veto = changesMeaning(words, deleting: start..<end) || (start..<end).contains { i in
         if isQuotative(words, at: i) && actions[i] == .deleteFiller {
           return true
         }

@@ -403,6 +403,28 @@ import zlib
     }
   }
 
+  @Test func cleanupPreservesVerbalLikeAndNegatedCorrections() {
+    func checked(_ text: String, deleting gap: Range<Int>, as action: CleanupV3Action) -> Int {
+      let words = text.components(separatedBy: " ")
+      var actions = words.indices.map { gap.contains($0) ? action : .keep }
+      let restored = CleanupV3Safety.enforce(
+        words: words, actions: &actions, paired: actions.map { $0 == .deleteCorrection },
+        terms: CleanupV3ProtectedTerms()
+      )
+      #expect(actions.filter(\.isDelete).count == gap.count - restored)
+      return restored
+    }
+
+    #expect(checked("I do like that", deleting: 2..<3, as: .deleteFiller) == 1)
+    #expect(checked("I don’t like that", deleting: 2..<3, as: .deleteFiller) == 1)
+    #expect(checked("I do, like, three a day", deleting: 2..<3, as: .deleteFiller) == 0)
+    #expect(checked("I do like like that", deleting: 2..<3, as: .deleteRestart) == 0)
+    #expect(checked("Not Tuesday, sorry, Wednesday", deleting: 1..<3, as: .deleteCorrection) == 2)
+    #expect(checked("“Not Tuesday, sorry, Wednesday”", deleting: 1..<3, as: .deleteCorrection) == 2)
+    #expect(checked("not this week sorry next week", deleting: 1..<4, as: .deleteRestart) == 3)
+    #expect(checked("on Tuesday, sorry, Wednesday", deleting: 1..<3, as: .deleteCorrection) == 0)
+  }
+
   @Test func permanentSafetyVetoesRestoreProtectedWordsAndSubordinateIMean() {
     let none = CleanupV3ProtectedTerms()
     let paired = { (count: Int) in [Bool](repeating: false, count: count) }

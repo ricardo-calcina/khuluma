@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Smart Cleanup keeps the verb in “I do like that” and guards against turning “not Tuesday, sorry, Wednesday” into “not Wednesday”.
+
 - Dictations Khuluma pastes are marked so clipboard managers skip them (`org.nspasteboard.ConcealedType`, and `TransientType` when Restore clipboard is on). Copying from History is unchanged.
 - Add **Skip silent takes** (Settings → Recording, off by default): a take with no speech is dropped before transcription, so nothing is pasted. Quiet speech is kept.
 - **Mute other audio** becomes **Other audio while recording**: Off, Duck to 20% or Mute. If you had Mute on, it stays on. The volume comes back after every take, cancel or quit.
