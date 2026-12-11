@@ -127,6 +127,28 @@ struct UsageStatsTests {
     #expect(stats.todayDictations == 1 && stats.todayWords == 60)
   }
 
+  @Test func paceScaleHasRoomForLabelsAndKeepsSmallChangesInPerspective() {
+    #expect(UsageStats.paceTicks([]).isEmpty)
+    #expect(UsageStats.paceTicks([195, 191, 196, 187]) == [175, 185, 195, 205])
+    for samples in [[0], [2, 3], [190], [190, 190], [108, 128], [10, 250]] {
+      let ticks = UsageStats.paceTicks(samples)
+      #expect(ticks.count == 4)
+      #expect(ticks[0] >= 0 && ticks[0] <= samples.min()!)
+      #expect(ticks[3] > samples.max()!)
+      #expect(ticks[3] - ticks[0] >= 30)
+    }
+  }
+
+  @Test func paceTrimsOnlyEmptyEdgesAndPreservesMissingWeeks() {
+    let days = [day("2026-10-05", count: 1), day("2026-10-19", count: 1)]
+    let stats = UsageStats(report: report(days: days, today: "2026-10-31"), today: date("2026-10-31"),
+                           firstWeekday: 2, timeZone: utc)
+    #expect(stats.paceWeeks(days: 30).map { $0.summary.wordsPerMinute } == [200, nil, 200])
+    #expect(stats.weeks(days: 30).count == 5)
+    #expect(stats.paceWeeks(days: 7).isEmpty)
+    #expect(stats.paceWeeks(days: 14).count == 1)
+  }
+
   @Test func weeklyTotalsClipAtBothEdgesAndWeightSpeechTime() throws {
     let days = [
       day("2026-10-10", count: 1, words: 777),

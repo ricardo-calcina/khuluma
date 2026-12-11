@@ -179,6 +179,25 @@ public struct UsageStats: Equatable, Sendable {
     }
   }
 
+  /// Keep idle weeks between observations as gaps, without plotting empty ends.
+  public func paceWeeks(days: Int) -> [Week] {
+    let all = weeks(days: days)
+    guard let first = all.firstIndex(where: { $0.summary.wordsPerMinute != nil }),
+          let last = all.lastIndex(where: { $0.summary.wordsPerMinute != nil }) else { return [] }
+    return Array(all[first...last])
+  }
+
+  /// Three equal intervals with headroom for point labels. A minimum span
+  /// of 30 WPM keeps a one-word fluctuation from filling the chart.
+  public static func paceTicks(_ values: [Int]) -> [Int] {
+    guard let low = values.min(), let high = values.max() else { return [] }
+    let spread = high - low
+    let step = max(1, (spread + 19) / 20) * 10
+    let center = ((low + spread / 2 + 2) / 5) * 5
+    let bottom = max(0, center - 3 * step / 2)
+    return (0...3).map { bottom + $0 * step }
+  }
+
   /// The last `days` calendar dates including today, untracked days left out.
   public func range(days: Int) -> RangeSummary {
     Self.summary(lastDays(days))

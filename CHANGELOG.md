@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Weekly WPM now labels each point, adjusts the scale to your speaking pace and shows a dashed average for the selected range. Empty weeks at the edges no longer look like slow dictations.
+
 - Choose the Auto-send key and paste destination in Settings → Text. British spelling and Vocabulary corrections each have their own switch.
 - Set your typing speed in Settings → General to personalise the time-saved estimate.
 - Stats now shows weekly word totals and speaking pace. Time of day and the optional Show apps breakdown use recent History and store no additional records.

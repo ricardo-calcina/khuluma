@@ -301,6 +301,7 @@ enum StatsSnapshot {
       ("60-days-bars", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 60, activityView: .bars)),
       ("90-days-bars", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 90, activityView: .bars)),
       ("90-days-weeks", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 90, activityView: .weeks)),
+      ("30-days-pace", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 30, activityView: .pace)),
       ("90-days-pace", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 90, activityView: .pace)),
       ("incomplete", StatsModel(
         stats: UsageStats(report: report(today: today, trackedDays: 20, untracked: 12), today: today), updatedAt: updated)),

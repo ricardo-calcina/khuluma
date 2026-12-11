@@ -236,13 +236,18 @@ private struct Activity: View {
         case .bars:
           WordsPerDay(days: days, today: stats.today, rangeDays: rangeDays, hover: hover)
         case .weeks, .pace:
-          WeeklyChart(weeks: stats.weeks(days: rangeDays), pace: view == .pace, hover: hover)
+          WeeklyChart(weeks: view == .pace ? stats.paceWeeks(days: rangeDays) : stats.weeks(days: rangeDays),
+                      pace: view == .pace, average: range.wordsPerMinute, hover: hover)
         }
       }
       .frame(width: Self.width, height: Self.chartHeight, alignment: .top)
       .padding(.top, 2)
       // Keep the same height when switching charts.
       HStack {
+        if view == .pace, let average = range.wordsPerMinute {
+          DashedRule().frame(width: 22, height: 1).accessibilityHidden(true)
+          Text("Range average: \(average) WPM").font(.caption).foregroundStyle(.secondary)
+        }
         Spacer()
         if view == .weeks || view == .pace {
           Text(view == .weeks ? "Words per week" : "Speaking pace per week")
@@ -475,6 +480,7 @@ private struct WordsPerDay: View {
 private struct WeeklyChart: View {
   let weeks: [UsageStats.Week]
   let pace: Bool
+  let average: Int?
   @ObservedObject var hover: Hover
 
   private var values: [Int?] {
@@ -486,11 +492,14 @@ private struct WeeklyChart: View {
 
   var body: some View {
     let samples = values
-    let ticks = WordsPerDay.ticks(peak: samples.compactMap { $0 }.max() ?? 0)
+    let points = samples.compactMap { $0 }
+    let ticks = pace ? UsageStats.paceTicks(points + [average].compactMap { $0 })
+                     : WordsPerDay.ticks(peak: points.max() ?? 0)
+    let baseline = ticks.first ?? 0
     GeometryReader { proxy in
       let height = proxy.size.height - 24
       let width = (proxy.size.width - WordsPerDay.axisWidth) / CGFloat(max(1, weeks.count))
-      let scale = height / CGFloat(ticks.last ?? 1)
+      let scale = height / CGFloat((ticks.last ?? 1) - baseline)
       ZStack(alignment: .topLeading) {
         ForEach(ticks, id: \.self) { tick in
           HStack(spacing: 6) {
@@ -500,15 +509,22 @@ private struct WeeklyChart: View {
             Rectangle().fill(Ink.rule).frame(height: 1)
           }
           .frame(height: 12)
-          .offset(y: height - scale * CGFloat(tick) - 6)
+          .offset(y: height - scale * CGFloat(tick - baseline) - 6)
           .accessibilityHidden(true)
         }
         if pace {
+          if let average {
+            DashedRule()
+              .frame(height: 1)
+              .padding(.leading, WordsPerDay.axisWidth)
+              .offset(y: height - CGFloat(average - baseline) * scale)
+              .accessibilityHidden(true)
+          }
           Path { path in
             var connected = false
             for (index, value) in samples.enumerated() {
               guard let value else { connected = false; continue }
-              let point = CGPoint(x: width * (CGFloat(index) + 0.5), y: height - CGFloat(value) * scale)
+              let point = CGPoint(x: width * (CGFloat(index) + 0.5), y: height - CGFloat(value - baseline) * scale)
               if connected { path.addLine(to: point) } else { path.move(to: point) }
               connected = true
             }
@@ -519,7 +535,8 @@ private struct WeeklyChart: View {
         }
         HStack(alignment: .top, spacing: 0) {
           ForEach(weeks.indices, id: \.self) { index in
-            column(index: index, value: samples[index], width: width, height: height, scale: scale)
+            column(index: index, value: samples[index], width: width, height: height,
+                   amount: CGFloat((samples[index] ?? baseline) - baseline) * scale)
           }
         }
         .padding(.leading, WordsPerDay.axisWidth)
@@ -535,7 +552,7 @@ private struct WeeklyChart: View {
     .accessibilityLabel(pace ? "Weekly speaking pace" : "Words per week")
   }
 
-  private func column(index: Int, value: Int?, width: CGFloat, height: CGFloat, scale: CGFloat) -> some View {
+  private func column(index: Int, value: Int?, width: CGFloat, height: CGFloat, amount: CGFloat) -> some View {
     let week = weeks[index]
     let highlighted = hover.week?.start == week.start
     let partial = week.trackedDays > 0 && week.trackedDays < 7
@@ -549,8 +566,13 @@ private struct WeeklyChart: View {
         RoundedRectangle(cornerRadius: 5).fill(Ember.selection)
       }
       if let value {
-        let amount = CGFloat(value) * scale
         if pace {
+          Text(String(value))
+            .font(.caption.weight(.semibold)).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .padding(.horizontal, 2)
+            .background(Surface.canvas, in: RoundedRectangle(cornerRadius: 3))
+            .offset(y: -amount - 9)
           Circle().fill(Ember.accentText)
             .frame(width: highlighted ? 11 : 8, height: highlighted ? 11 : 8)
             .overlay(Circle().stroke(Surface.canvas, lineWidth: 1.5))
@@ -562,7 +584,7 @@ private struct WeeklyChart: View {
         } else {
           Text("0").font(.caption2).foregroundStyle(.secondary).padding(.bottom, 3)
         }
-      } else {
+      } else if !pace {
         Text(week.trackedDays == 0 ? "–" : "·").foregroundStyle(.secondary).padding(.bottom, 3)
       }
     }
@@ -581,6 +603,18 @@ private struct WeeklyChart: View {
     }
     .accessibilityElement()
     .accessibilityLabel(Format.weekLine(week))
+  }
+}
+
+private struct DashedRule: View {
+  var body: some View {
+    GeometryReader { proxy in
+      Path { path in
+        path.move(to: .zero)
+        path.addLine(to: CGPoint(x: proxy.size.width, y: 0))
+      }
+      .stroke(.secondary, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+    }
   }
 }
 
