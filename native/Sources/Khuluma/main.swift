@@ -52,6 +52,6 @@ let quitSignals = [SIGTERM, SIGINT].map { number -> DispatchSourceSignal in
   source.resume()
   return source
 }
-// Menu-bar only (the bundle also sets LSUIElement).
+// Begin in the menu bar until the launch delegate applies the Dock preference.
 app.setActivationPolicy(.accessory)
 withExtendedLifetime((controller, quitSignals)) { app.run() }

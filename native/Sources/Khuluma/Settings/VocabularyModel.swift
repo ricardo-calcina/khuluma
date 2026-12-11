@@ -20,7 +20,7 @@ final class VocabularyModel: ObservableObject {
   }
   /// Precompiled filler regex and corrector for `document`, rebuilt once per draft change.
   private var compiledVocabulary = CompiledVocabulary(sheet: .empty)
-  /// Failing examples' heard text → what cleanup gives now, against the draft.
+  /// Failing example row IDs → what cleanup gives now, against the draft.
   @Published private(set) var exampleFailures: [String: String] = [:]
   /// Recent dictations' first-pass text, newest first, for new examples.
   @Published var recent: [String] = []
@@ -63,13 +63,13 @@ final class VocabularyModel: ObservableObject {
 
   private func checkExamples() {
     let failures = pipeline?.failingExamples(document, vocabulary: compiledVocabulary) ?? []
-    exampleFailures = Dictionary(failures.map { ($0.example.said, $0.got) }, uniquingKeysWith: { first, _ in first })
+    exampleFailures = Dictionary(uniqueKeysWithValues: failures.map { ($0.rowID, $0.got) })
   }
 
   /// The one selected entry, when exactly one saved row is selected.
   var selectedEntry: Entry? {
     guard selection.count == 1, let id = selection.first else { return nil }
-    return entries.first { $0.heard == id }
+    return entries.first { $0.id == id }
   }
 
   /// The Said text the Examples inspector describes: the row being typed, or
@@ -94,7 +94,7 @@ final class VocabularyModel: ObservableObject {
   /// For the selected failing example: the rule that would make it pass.
   var suggestedRule: VocabularySheet.Correction? {
     guard section == .examples, editing == nil, let entry = selectedEntry,
-          let got = exampleFailures[entry.heard] else { return nil }
+          let got = exampleFailures[entry.id] else { return nil }
     return TextChange.suggestedRule(got: got, expected: entry.write)
   }
 
@@ -111,7 +111,7 @@ final class VocabularyModel: ObservableObject {
   func useAsExpected(_ text: String) {
     if editing != nil { write = text; return }
     guard canEdit, section == .examples, let entry = selectedEntry else { return }
-    commit(Entry(heard: entry.heard, write: text), replacing: entry.heard)
+    commit(Entry(heard: entry.heard, write: text), replacing: entry.id)
   }
 
   func loadRecent() {
@@ -138,7 +138,7 @@ final class VocabularyModel: ObservableObject {
     case nil: return false
     case .new: return !heard.isEmpty || !write.isEmpty
     case .existing(let id):
-      guard let entry = entries.first(where: { $0.heard == id }) else { return true }
+      guard let entry = entries.first(where: { $0.id == id }) else { return true }
       return heard != entry.heard || write != entry.write
     }
   }
@@ -158,7 +158,7 @@ final class VocabularyModel: ObservableObject {
   /// Starts editing a saved row in place. False if the row being typed
   /// cannot be settled, such as a duplicate.
   @discardableResult func beginEdit(_ id: String) -> Bool {
-    guard canEdit, let entry = entries.first(where: { $0.heard == id }) else { return false }
+    guard canEdit, let entry = entries.first(where: { $0.id == id }) else { return false }
     if editing == .existing(id) { return true }
     guard settleFields() else { return false }
     editing = .existing(id); heard = entry.heard; write = entry.write
@@ -206,7 +206,7 @@ final class VocabularyModel: ObservableObject {
       if value == [editingOriginal ?? Self.newRowID] { return }
       guard settleFields() else { return }
     }
-    selection = value.filter { id in entries.contains { $0.heard == id } }
+    selection = value.filter { id in entries.contains { $0.id == id } }
   }
   func changeSection(_ value: Section) {
     guard settleFields() else { return }
@@ -224,9 +224,13 @@ final class VocabularyModel: ObservableObject {
   private func commit(_ row: Entry, replacing original: String?) {
     do {
       try change(document.upserting(row, in: section, replacing: original))
-      // Validation trims rules; select the row as saved.
-      let id = section == .examples ? row.heard : row.heard.trimmingCharacters(in: .whitespacesAndNewlines)
-      selection = entries.contains { $0.heard == id } ? [id] : []
+      if section == .examples {
+        selection = (original ?? entries.last?.id).map { [$0] } ?? []
+      } else {
+        // Validation trims rules; select the row as saved.
+        let id = row.heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        selection = entries.contains { $0.id == id } ? [id] : []
+      }
     } catch {
       report(error)
       if editing != nil { editError = error.localizedDescription }
@@ -262,7 +266,7 @@ final class VocabularyModel: ObservableObject {
   /// so an accepted edit stays one Undo step behind the import.
   func useImport() {
     guard let imported, canEdit, settleFields() else { return }
-    do { try change(imported); self.imported = nil; query = "" } catch { report(error) }
+    do { try change(imported); selection = []; self.imported = nil; query = "" } catch { report(error) }
   }
   var importSummary: String {
     guard let imported else { return "" }
@@ -270,7 +274,11 @@ final class VocabularyModel: ObservableObject {
       var result = Dictionary(uniqueKeysWithValues: sheet.fillers.map { ("Fillers: " + $0, "") })
       for rule in sheet.brands { result["Brands: " + rule.heard] = rule.write }
       for rule in sheet.words { result["Other words: " + rule.heard] = rule.write }
-      for example in sheet.examples ?? [] { result["Examples: " + example.said] = example.expect }
+      var occurrences: [String: Int] = [:]
+      for example in sheet.examples ?? [] {
+        occurrences[example.said, default: 0] += 1
+        result["Examples \(occurrences[example.said, default: 0]): " + example.said] = example.expect
+      }
       return result
     }
     let old = rules(document), new = rules(imported)

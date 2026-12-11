@@ -344,22 +344,24 @@ public struct TextPipeline: Sendable {
 
   /// The sheet's examples whose cleanup no longer gives the expected text,
   /// with what it gives now ("" for no speech).
-  public func failingExamples(_ sheet: VocabularySheet) -> [(example: VocabularySheet.Example, got: String)] {
+  public func failingExamples(_ sheet: VocabularySheet) -> [(rowID: String, example: VocabularySheet.Example, got: String)] {
     failingExamples(sheet, vocabulary: CompiledVocabulary(sheet: sheet))
   }
 
   /// Evaluates the sheet's examples using an already-compiled vocabulary.
   public func failingExamples(_ sheet: VocabularySheet,
-                              vocabulary: CompiledVocabulary) -> [(example: VocabularySheet.Example, got: String)] {
-    var failures: [(example: VocabularySheet.Example, got: String)] = []
-    for example in sheet.examples ?? [] {
+                              vocabulary: CompiledVocabulary) -> [(rowID: String, example: VocabularySheet.Example, got: String)] {
+    var failures: [(rowID: String, example: VocabularySheet.Example, got: String)] = []
+    for (index, example) in (sheet.examples ?? []).enumerated() {
       let got: String
       switch preview(transcript: example.said, vocabulary: vocabulary) {
       case .noSpeech: got = ""
       case .text(_, let text): got = text
       }
       // Byte comparison, as the parity tests do: what gets pasted.
-      if !got.utf8.elementsEqual(example.expect.utf8) { failures.append((example, got)) }
+      if !got.utf8.elementsEqual(example.expect.utf8) {
+        failures.append((VocabularySheet.Row.exampleID(index), example, got))
+      }
     }
     return failures
   }

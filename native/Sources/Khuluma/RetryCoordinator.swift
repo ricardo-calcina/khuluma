@@ -138,18 +138,25 @@ final class RetryCoordinator {
     }
   }
 
-  /// Pastes the retried text into the app in front (never sends). The
-  /// recording is dropped only once the paste went through.
-  func pasteRetried() {
+  /// Pin the external app when Paste is chosen, not when Retry started.
+  /// The recording is dropped only once the paste went through.
+  func pasteRetried(lastExternal: NSRunningApplication?, activateDelayMs: Int) {
     guard !pasteIsBusy else {
       Log.write("paste-retry: ignored while a take or paste is in flight")
       return
     }
     guard let pending = retried, let pipeline = pipeline() else { return }
+    guard let front = NSWorkspace.shared.frontmostApplication,
+          let chosen = DeliveryTarget.original(frontmost: front, lastExternal: lastExternal,
+                                               isSelf: { $0.processIdentifier == getpid() }),
+          !chosen.isTerminated else {
+      fail("didn't paste: bring the destination app to the front and choose Paste again")
+      return
+    }
+    let selectedFromPID = front.processIdentifier
+    let targetPID = chosen.processIdentifier
     pastingRetry = true
     refresh()
-    // Khuluma never takes focus, so this is the app the user chose Paste in.
-    let chosen = NSWorkspace.shared.frontmostApplication
     let delivery = Delivery(autosend: false, sendMode: "enter", pasteTarget: "current", activateDelayMs: 0, sendDelayMs: 0)
     pasteQueue.async { [weak self] in
       defer {
@@ -160,19 +167,30 @@ final class RetryCoordinator {
       }
       // Let the menu close so the paste reaches the app underneath.
       usleep(200_000)
-      let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication }
-      guard front?.processIdentifier == chosen?.processIdentifier else {
-        DispatchQueue.main.async {
-          self?.fail("didn't paste: \(front?.localizedName ?? "another app") came to the front; choose Paste again")
-        }
+      // Check and request activation in the same main-thread turn. Once
+      // we yield, Deliverer may only paste if the pinned PID has focus.
+      let focus = DispatchQueue.main.sync { () -> DeliveryTarget.RetryFocus in
+        guard !chosen.isTerminated else { return .cancel }
+        let action = DeliveryTarget.retryFocus(
+          frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+          selectedFromPID: selectedFromPID, targetPID: targetPID, ownPID: getpid())
+        if action == .activate { _ = chosen.activate() }
+        return action
+      }
+      switch focus {
+      case .cancel:
+        DispatchQueue.main.async { self?.fail("didn't paste: the destination changed; choose Paste again") }
         return
+      case .activate: usleep(DeliveryDelay.microseconds(activateDelayMs))
+      case .ready: break
       }
       do {
         let target = try Deliverer.perform(DeliveryPlan.steps(text: pending.text, delivery: delivery, hasOriginalApp: false),
-                                           originalApp: nil, currentPID: chosen?.processIdentifier)
+                                           originalApp: nil, currentPID: targetPID)
         var spooled = true
         if var record = pending.record {
           let deliveredDate = Date()
+          record.app = target
           record.delivered = true
           record.deliveredAtMs = Int(deliveredDate.timeIntervalSince1970 * 1000)
           record.deliveredLocalDate = LocalDate.string(for: deliveredDate)

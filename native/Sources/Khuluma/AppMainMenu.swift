@@ -1,6 +1,6 @@
 import AppKit
 
-/// The menu bar shown while Khuluma is a regular app (its window is open).
+/// The menu bar shown while Khuluma is a regular app.
 @MainActor
 enum AppMainMenu {
   private final class Target: NSObject {

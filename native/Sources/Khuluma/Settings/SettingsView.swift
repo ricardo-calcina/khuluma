@@ -40,7 +40,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 /// a save toast. See `design/settings/r1-visible-choices.html`.
 struct SettingsView: View {
   @ObservedObject var model: SettingsModel
-  @FocusState private var focusedPage: SettingsPage?
+  @FocusState private var sidebarFocused: Bool
 
   /// The control column of a card row at the 560-point minimum window:
   /// 560 − 165 sidebar − 1 rule − 40 page insets − 2 card border − 28 row
@@ -79,12 +79,10 @@ struct SettingsView: View {
   private var sidebar: some View {
     VStack(alignment: .leading, spacing: 2) {
       ForEach(SettingsPage.allCases) { page in
-        SidebarRow(page: page, selected: model.page == page, focused: focusedPage == page) { select(page) }
-          .focusable()
-          .focusEffectDisabled()
-          .focused($focusedPage, equals: page)
-          .onKeyPress(.space) { select(page); return .handled }
-          .onMoveCommand { move($0) }
+        SidebarRow(page: page, selected: model.page == page, focused: sidebarFocused && model.page == page) {
+          select(page)
+        }
+        .focusable(false)
       }
       Spacer()
     }
@@ -92,11 +90,18 @@ struct SettingsView: View {
     .padding(.vertical, 18)
     // Wide enough for "Transcription" on one line.
     .frame(width: 165)
+    // A single Tab stop. Arrow keys follow the selected page.
+    .focusable()
+    .focusEffectDisabled()
+    .focused($sidebarFocused)
+    .onMoveCommand { move($0) }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Settings pages")
   }
 
   private func select(_ page: SettingsPage) {
     model.page = page
-    focusedPage = page
+    sidebarFocused = true
   }
 
   /// Up/Down move selection and focus together.
@@ -140,6 +145,12 @@ struct SettingsView: View {
                     child: true, stacked: true) {
           Button("Approve in System Settings") { model.onToggleLogin() }
         }
+      }
+      SettingsRow("Show app icon in Dock") {
+        Toggle("Show app icon in Dock", isOn: Binding(
+          get: { model.dockIconPreference == .always }, set: model.setShowDockIcon))
+          .labelsHidden()
+          .help("Keep Khuluma in the Dock when its window is closed.")
       }
     }
     SettingsCard("Menu bar") {
@@ -196,7 +207,7 @@ struct SettingsView: View {
   @ViewBuilder private var recording: some View {
     SettingsCard("Shortcuts") {
       SettingsRow("Shortcut", note: "Press once to start, again to finish. Control–Escape cancels.", first: true) {
-        ShortcutRecorder(value: model.config?.hotkey ?? "", isEnabled: model.editable,
+        ShortcutRecorder("Dictation shortcut", value: model.config?.hotkey ?? "", isEnabled: model.editable,
                          onCapture: { model.save("app.hotkey", $0) },
                          onRecordingChange: model.onShortcutRecordingChange)
           .fixedSize()
@@ -204,12 +215,13 @@ struct SettingsView: View {
       .help("Click to record a shortcut. Press it once to start dictation, then again to finish. Control–Escape cancels dictation.")
       SettingsRow("Hold to talk", note: "Hold to record, release to finish. Off until you set a shortcut.") {
         HStack(spacing: 8) {
-          ShortcutRecorder(value: model.holdHotkey, isEnabled: model.editable,
+          ShortcutRecorder("Hold to talk shortcut", value: model.holdHotkey, isEnabled: model.editable,
                            onCapture: { model.setHoldHotkey($0) },
                            onRecordingChange: model.onShortcutRecordingChange)
             .fixedSize()
           if !model.holdHotkey.isEmpty {
             Button("Clear") { model.setHoldHotkey("") }
+              .accessibilityLabel("Clear hold to talk shortcut")
               .fixedSize()
           }
         }
@@ -227,12 +239,13 @@ struct SettingsView: View {
       }
       SettingsRow("Paste last dictation", note: "Pastes your most recent dictation again, without sending.") {
         HStack(spacing: 8) {
-          ShortcutRecorder(value: model.pasteLastHotkey, isEnabled: model.editable,
+          ShortcutRecorder("Paste last dictation shortcut", value: model.pasteLastHotkey, isEnabled: model.editable,
                            onCapture: { model.setPasteLastHotkey($0) },
                            onRecordingChange: model.onShortcutRecordingChange)
             .fixedSize()
           if !model.pasteLastHotkey.isEmpty {
             Button("Clear") { model.setPasteLastHotkey("") }
+              .accessibilityLabel("Clear paste last dictation shortcut")
               .fixedSize()
           }
         }
@@ -240,12 +253,13 @@ struct SettingsView: View {
       SettingsRow("Cancel recording",
                   note: "Discards the recording in progress, like Control–Escape. Off until you set a shortcut.") {
         HStack(spacing: 8) {
-          ShortcutRecorder(value: model.cancelHotkey, isEnabled: model.editable,
+          ShortcutRecorder("Cancel recording shortcut", value: model.cancelHotkey, isEnabled: model.editable,
                            onCapture: { model.setCancelHotkey($0) },
                            onRecordingChange: model.onShortcutRecordingChange)
             .fixedSize()
           if !model.cancelHotkey.isEmpty {
             Button("Clear") { model.setCancelHotkey("") }
+              .accessibilityLabel("Clear cancel recording shortcut")
               .fixedSize()
           }
         }

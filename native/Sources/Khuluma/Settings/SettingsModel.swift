@@ -8,6 +8,7 @@ final class SettingsModel: ObservableObject {
   @Published private(set) var pasteOnlyModifier: PasteOnlyModifier
   @Published private(set) var menuFigures: MenuFigures
   @Published private(set) var menuShowsWeek: Bool
+  @Published private(set) var dockIconPreference: DockIconPreference
   /// Hold-to-talk's own shortcut, "" = off (Settings › Dictation).
   @Published private(set) var holdHotkey: String
   /// Re-paste the newest dictation, "" = off (Settings › Recording).
@@ -58,6 +59,7 @@ final class SettingsModel: ObservableObject {
   var onSave: (String, String) -> Void = { _, _ in }
   var onReload: () -> Void = {}
   var onToggleLogin: () -> Void = {}
+  var onDockIconPreferenceChange: (DockIconPreference) -> Void = { _ in }
   var onShortcutRecordingChange: (Bool) -> Void = { _ in }
   var onIconThemeChange: (StatusIconTheme) -> Void = { _ in }
   /// Runs after the hold-to-talk shortcut changes (re-register it).
@@ -159,6 +161,7 @@ final class SettingsModel: ObservableObject {
     pasteOnlyModifier = PasteOnlyModifier(storedValue: defaults.string(forKey: Self.pasteOnlyModifierKey))
     menuFigures = MenuFigures(storedValue: defaults.string(forKey: Self.menuFiguresKey))
     menuShowsWeek = defaults.object(forKey: Self.menuShowsWeekKey) as? Bool ?? true
+    dockIconPreference = DockIconPreference(defaults: defaults)
     holdHotkey = defaults.string(forKey: Self.holdHotkeyKey) ?? ""
     pasteLastHotkey = defaults.string(forKey: Self.pasteLastHotkeyKey) ?? ""
     audioDucking = AudioDucking.stored(defaults.string(forKey: Self.audioDuckingKey),
@@ -261,6 +264,14 @@ final class SettingsModel: ObservableObject {
   func setMenuShowsWeek(_ shows: Bool) {
     menuShowsWeek = shows
     if !preview || isolated { defaults.set(shows, forKey: Self.menuShowsWeekKey) }
+  }
+
+  func setShowDockIcon(_ on: Bool) {
+    let preference: DockIconPreference = on ? .always : .whileWindowOpen
+    guard dockIconPreference != preference else { return }
+    dockIconPreference = preference
+    if !preview || isolated { preference.save(to: defaults) }
+    onDockIconPreferenceChange(preference)
   }
 
   var microphoneChoice: MicrophoneChoice {

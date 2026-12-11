@@ -9,7 +9,7 @@ struct VocabularyView: View {
   @ObservedObject var model: VocabularyModel
   @ObservedObject var settings: SettingsModel
   @FocusState private var focus: Column?
-  @FocusState private var tabFocus: VocabularyModel.Section?
+  @FocusState private var tabsFocused: Bool
   private enum Column: Hashable { case heard, write }
   private static let statusWidth: CGFloat = 16
   private static let cellInset: CGFloat = 8
@@ -129,11 +129,9 @@ struct VocabularyView: View {
             .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
-          .focusable()
-          .focusEffectDisabled()
-          .focused($tabFocus, equals: section)
+          .focusable(false)
           .overlay {
-            if tabFocus == section {
+            if tabsFocused && selected {
               RoundedRectangle(cornerRadius: 4).stroke(Ember.accent.opacity(0.7), lineWidth: 1.5).padding(.horizontal, -4)
             }
           }
@@ -141,6 +139,9 @@ struct VocabularyView: View {
         }
         Spacer(minLength: 0)
       }
+      .focusable()
+      .focusEffectDisabled()
+      .focused($tabsFocused)
       .onKeyPress(.leftArrow) { moveTab(-1) }
       .onKeyPress(.rightArrow) { moveTab(1) }
       .accessibilityElement(children: .contain)
@@ -152,12 +153,11 @@ struct VocabularyView: View {
 
   /// Arrow keys move between sections; focus and selection move together.
   private func moveTab(_ step: Int) -> KeyPress.Result {
-    guard model.canEdit, let current = tabFocus else { return .ignored }
+    guard model.canEdit, tabsFocused else { return .ignored }
     let all = VocabularyModel.Section.allCases
-    guard let index = all.firstIndex(of: current) else { return .ignored }
+    guard let index = all.firstIndex(of: model.section) else { return .ignored }
     let next = all[(index + step + all.count) % all.count]
     model.changeSection(next)
-    tabFocus = next
     return .handled
   }
 
@@ -261,6 +261,15 @@ struct VocabularyView: View {
                   prompt: Text(placeholder(column)))
           .textFieldStyle(.plain)
           .focused($focus, equals: column)
+          // AppKit otherwise tabs out of the table and settles the draft.
+          // Shift-Tab can arrive as AppKit's back-tab character.
+          .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { key in
+            guard model.section != .fillers else { return .ignored }
+            if column == .heard, key.modifiers.isEmpty { focus = .write }
+            else if column == .write, key.modifiers == .shift { focus = .heard }
+            else { return .ignored }
+            return .handled
+          }
           .onSubmit { submit(from: column) }
           .onExitCommand { _ = model.escape() }
           .accessibilityLabel(title(column))
@@ -278,7 +287,7 @@ struct VocabularyView: View {
     if isEditing(row) {
       if let error = model.editError { warning(error) }
     } else {
-      let got = model.exampleFailures[row.heard]
+      let got = model.exampleFailures[row.id]
       Image(systemName: got == nil ? "checkmark.circle" : "xmark.circle.fill")
         .foregroundStyle(got == nil ? Color.secondary : Color.red)
         .help(got.map { "Now gives: \($0.isEmpty ? "no speech" : $0)" } ?? "Passes with this draft")
@@ -324,7 +333,7 @@ struct VocabularyView: View {
     Menu {
       if model.section == .examples {
         Menu("New from Recent") {
-          ForEach(model.recent, id: \.self) { text in
+          ForEach(Array(model.recent.enumerated()), id: \.offset) { _, text in
             Button(String(text.prefix(80)) + (text.count > 80 ? "…" : "")) { newExample(text) }
           }
         }
@@ -464,7 +473,7 @@ struct VocabularyView: View {
     switch model.section {
     case .fillers: return "Remove \(entry.heard)"
     case .examples:
-      return "\(entry.heard), expect \(entry.write), " + (model.exampleFailures[entry.heard] == nil ? "passes" : "fails")
+      return "\(entry.heard), expect \(entry.write), " + (model.exampleFailures[entry.id] == nil ? "passes" : "fails")
     default: return "\(entry.heard), write \(entry.write)"
     }
   }

@@ -5,17 +5,20 @@ import SwiftUI
 /// A keyboard-accessible shortcut recorder. Capture belongs to this control's
 /// window and ends when focus, visibility or enabled state changes.
 struct ShortcutRecorder: NSViewRepresentable {
+  let label: String
   let value: String
   let isEnabled: Bool
   let onCapture: (String) -> Void
   let onRecordingChange: (Bool) -> Void
 
   init(
+    _ label: String,
     value: String,
     isEnabled: Bool = true,
     onCapture: @escaping (String) -> Void,
     onRecordingChange: @escaping (Bool) -> Void = { _ in }
   ) {
+    self.label = label
     self.value = value
     self.isEnabled = isEnabled
     self.onCapture = onCapture
@@ -38,7 +41,7 @@ struct ShortcutRecorder: NSViewRepresentable {
   }
 
   private func update(_ control: ShortcutRecorderControl) {
-    control.update(value: value, isEnabled: isEnabled, onCapture: onCapture, onRecordingChange: onRecordingChange)
+    control.update(label: label, value: value, isEnabled: isEnabled, onCapture: onCapture, onRecordingChange: onRecordingChange)
   }
 }
 
@@ -63,7 +66,6 @@ private final class ShortcutRecorderControl: NSStackView {
     button.target = self
     button.action = #selector(beginRecording)
     button.focusRingType = .exterior
-    button.setAccessibilityLabel("Dictation shortcut")
     button.onFocusLost = { [weak self] in self?.cancelRecording() }
     button.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
     addArrangedSubview(button)
@@ -90,6 +92,7 @@ private final class ShortcutRecorderControl: NSStackView {
   }
 
   func update(
+    label: String,
     value: String,
     isEnabled: Bool,
     onCapture: @escaping (String) -> Void,
@@ -98,6 +101,7 @@ private final class ShortcutRecorderControl: NSStackView {
     self.value = value
     self.onCapture = onCapture
     self.onRecordingChange = onRecordingChange
+    button.setAccessibilityLabel(label)
     button.isEnabled = isEnabled
     if !isEnabled { cancelRecording() }
     updateTitle()

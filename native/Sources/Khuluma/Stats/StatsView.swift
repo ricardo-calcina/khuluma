@@ -122,9 +122,9 @@ private struct Hero: View {
       timeSaved
       figure("Average WPM", value: lifetime.wordsPerMinute.map { $0.formatted() } ?? "–",
              tracking: Double(lifetime.wordsPerMinute ?? 0),
-             info: "Words per minute while you're speaking. Pauses longer than 1 second, and the silence before "
-               + "and after you speak, are left out. Dictations from before Khuluma measured this still include their pauses.",
-             caption: "pauses left out")
+             info: "When word timings are available, Khuluma excludes silence at the start and end "
+               + "and pauses longer than 1 second. Other dictations count the full recording time.",
+             caption: "speaking pace")
     }
     .padding(.top, 4)
     .fixedSize(horizontal: false, vertical: true)
@@ -136,7 +136,7 @@ private struct Hero: View {
       let parts = Format.typingDifferenceParts(ms: lifetime.estimatedSavedMs)
       figure("Time saved", value: Format.savedTime(ms: lifetime.estimatedSavedMs), tracking: nil,
              info: "Typing the same words at \(lifetime.typingWPM) words per minute, minus the time from starting "
-               + "a recording to its text arriving, leaving out pauses longer than 1 second. An estimate: your typing speed will differ.",
+               + "a recording to its text arriving. Measured pauses are excluded. Your typing speed may differ.",
              caption: parts.caption)
     } else {
       figure("Time saved", value: "–", tracking: nil, caption: "no dictations yet")

@@ -26,6 +26,24 @@ struct DeliveryTargetTests {
     #expect(DeliveryTarget.original(frontmost: "Khuluma", lastExternal: "Khuluma", isSelf: isSelf) == nil)
     #expect(DeliveryTarget.original(frontmost: nil as String?, lastExternal: "Claude", isSelf: isSelf) == nil)
   }
+
+  @Test func retryRestoresOnlyTheExternalAppPinnedWhenPasteWasChosen() throws {
+    let own: Int32 = 42, editor: Int32 = 7, other: Int32 = 9
+    let target = try #require(DeliveryTarget.original(frontmost: own, lastExternal: editor, isSelf: { $0 == own }))
+    func focus(from selected: Int32, now front: Int32?) -> DeliveryTarget.RetryFocus {
+      DeliveryTarget.retryFocus(frontmostPID: front, selectedFromPID: selected, targetPID: target, ownPID: own)
+    }
+    #expect(focus(from: own, now: own) == .activate)
+    #expect(focus(from: own, now: editor) == .ready)
+    #expect(focus(from: own, now: other) == .cancel)
+    #expect(focus(from: own, now: nil) == .cancel)
+    #expect(focus(from: editor, now: editor) == .ready)
+    #expect(focus(from: editor, now: own) == .cancel)
+    #expect(focus(from: editor, now: other) == .cancel)
+    #expect(focus(from: other, now: editor) == .cancel)
+    #expect(DeliveryTarget.retryFocus(frontmostPID: own, selectedFromPID: own,
+                                      targetPID: own, ownPID: own) == .cancel)
+  }
 }
 
 struct LocalDateTests {

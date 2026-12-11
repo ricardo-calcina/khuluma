@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Turn on **Show app icon in Dock** in Settings → General to keep the icon visible when the window closes.
+- **Paste retried dictation** can return to the previous app when Khuluma is in front. It cancels if a different app takes focus.
+- Vocabulary keeps repeated examples separate, including identical rows imported from a file.
+- Use arrow keys to move through Settings pages and Vocabulary tabs. Tab and Shift-Tab move between fields in a Vocabulary row. Shortcut recorders now have distinct accessibility labels.
+- Stats now explains when pauses count toward Average WPM.
+
 - Smart Cleanup keeps the verb in “I do like that” and guards against turning “not Tuesday, sorry, Wednesday” into “not Wednesday”.
 
 - Dictations Khuluma pastes are marked so clipboard managers skip them (`org.nspasteboard.ConcealedType`, and `TransientType` when Restore clipboard is on). Copying from History is unchanged.

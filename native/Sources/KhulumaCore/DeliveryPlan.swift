@@ -87,6 +87,19 @@ public enum DeliveryTarget {
     return lastExternal.flatMap { isSelf($0) ? nil : $0 }
   }
 
+  public enum RetryFocus: Equatable { case ready, activate, cancel }
+
+  /// After the menu closes, only restore focus if Khuluma had it at
+  /// selection and still has it. Never take focus back from a third app.
+  public static func retryFocus(frontmostPID: Int32?, selectedFromPID: Int32, targetPID: Int32,
+                                ownPID: Int32) -> RetryFocus {
+    guard targetPID != ownPID, selectedFromPID == ownPID || selectedFromPID == targetPID else {
+      return .cancel
+    }
+    if frontmostPID == targetPID { return .ready }
+    return selectedFromPID == ownPID && frontmostPID == ownPID ? .activate : .cancel
+  }
+
   /// The app recorded in history: the one the text is delivered to.
   /// "restore" and retargeted takes go to the app from recording start;
   /// "current" to whatever is frontmost at stop.

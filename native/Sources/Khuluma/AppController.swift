@@ -80,7 +80,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     connectMenu()
     registerQuickAction()
     menu.install()
-    MainActor.assumeIsolated { AppMainMenu.install { [weak self] in self?.showStats(settings: true) } }
+    MainActor.assumeIsolated {
+      AppMainMenu.install { [weak self] in self?.showStats(settings: true) }
+      settingsModel.dockIconPreference.apply(windowIsOpen: false)
+    }
     let info = Bundle.main.infoDictionary ?? [:]
     Log.write("launch: Khuluma \(info["CFBundleShortVersionString"] as? String ?? "dev")"
               + " (build \(info["CFBundleVersion"] as? String ?? "-"), commit \(info["KhulumaGitCommit"] as? String ?? "-"))"
@@ -246,7 +249,11 @@ final class AppController: NSObject, NSApplicationDelegate {
   private func connectMenu() {
     menu.onCancelRecording = { [weak self] in self?.cancelRecording() }
     menu.onRetryTimedOut = { [weak self] in self?.retries.retry() }
-    menu.onPasteRetried = { [weak self] in self?.retries.pasteRetried() }
+    menu.onPasteRetried = { [weak self] in
+      guard let self else { return }
+      self.retries.pasteRetried(lastExternal: self.lastExternalApp,
+                               activateDelayMs: self.config?.inline.activateDelayMs ?? 90)
+    }
     menu.onDiscardTimedOut = { [weak self] in self?.retries.discard() }
     menu.onDiscardUnsaved = { [weak self] in self?.quit.discardUnsavedAndQuit() }
     menu.onShowRecovered = { [weak self] in self?.quit.showRecoveredInFinder() }
@@ -255,6 +262,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     settingsModel.onReload = { [weak self] in self?.settingsFile.reload(feedback: true) }
     settingsModel.onOpenConfig = { [weak self] in self?.settingsFile.openFile() }
     settingsModel.onToggleLogin = { [weak self] in self?.toggleStartAtLogin() }
+    settingsModel.onDockIconPreferenceChange = { [weak self] preference in
+      guard let self else { return }
+      MainActor.assumeIsolated {
+        let window = self.statsWindow?.window
+        preference.apply(windowIsOpen: window?.isVisible == true || window?.isMiniaturized == true)
+      }
+    }
     settingsModel.onSave = { [weak self] key, value in self?.saveSetting(key, value: value) }
     settingsModel.onSaveSound = { [weak self] event, path, enabled in
       self?.settingsFile.save { _ = try $0.setSound(event: event, path: path, enabled: enabled) }
@@ -291,7 +305,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   // MARK: - Quit
 
-  /// Clicking the Dock icon (only there while the window is open) brings the window back.
+  /// Clicking the Dock icon brings the window back.
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if !flag { showStats() }
     return true

@@ -89,8 +89,7 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
 
   func show(settings: Bool = false) {
     navigation.selection = settings ? .settings : .stats
-    // A normal app while the window is open, so it's in Cmd-Tab and the Dock.
-    NSApp.setActivationPolicy(.regular)
+    settingsModel.dockIconPreference.apply(windowIsOpen: true)
     NSApp.activate()
     showWindow(nil)
     window?.makeKeyAndOrderFront(nil)
@@ -148,7 +147,7 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
     if identifier == Self.tabsItem {
       let item = NSToolbarItem(itemIdentifier: identifier)
       item.label = "View"
-      item.toolTip = "Stats (⌘1), Vocabulary (⌘2), Settings (⌘3 or ⌘,)"
+      item.toolTip = "Stats (⌘1), History (⌘2), Vocabulary (⌘3), Settings (⌘4 or ⌘,)"
       // A fixed size from the SwiftUI layout, so the toolbar can centre it.
       let host = NSHostingView(rootView: ToolbarTabs(navigation: navigation))
       let size = host.fittingSize
@@ -224,12 +223,12 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
     settingsModel.keyDraft = ""
     detailsPopover.performClose(nil)
     model.windowClosed()
-    // Back to menu bar only once the window is gone. `.common` so it also runs
-    // while the status menu is tracking.
+    // Restore the user's idle Dock preference once the window is gone.
+    // `.common` so it also runs while the status menu is tracking.
     RunLoop.main.perform(inModes: [.common]) { [weak self] in
       MainActor.assumeIsolated {
-        guard self?.window?.isVisible != true else { return }
-        NSApp.setActivationPolicy(.accessory)
+        guard let self, self.window?.isVisible != true else { return }
+        self.settingsModel.dockIconPreference.apply(windowIsOpen: false)
       }
     }
     CFRunLoopWakeUp(CFRunLoopGetMain())

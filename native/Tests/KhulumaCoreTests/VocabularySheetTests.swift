@@ -72,7 +72,8 @@ struct VocabularyRowsTests {
     #expect(sheet.rows(.fillers).map(\.heard) == ["um", "uh"])
     #expect(sheet.rows(.fillers).allSatisfy { $0.write.isEmpty })
     #expect(sheet.rows(.brands) == [.init(heard: "Kaluma", write: "Khuluma")])
-    #expect(sheet.rows(.examples) == [.init(heard: "open kaluma", write: "open Khuluma")])
+    #expect(sheet.rows(.examples).map(\.heard) == ["open kaluma"])
+    #expect(sheet.rows(.examples).map(\.write) == ["open Khuluma"])
   }
 
   @Test func editingReplacesInPlaceAndNewRowsAppend() {
@@ -84,16 +85,48 @@ struct VocabularyRowsTests {
     #expect(added.brands == sheet.brands)
   }
 
-  @Test func aRepeatedExampleReplacesTheOldOne() {
+  @Test func repeatedExamplesSurviveImportAndEditIndependently() throws {
     let repeated = sheet.upserting(.init(heard: "open kaluma", write: "Open Khuluma."), in: .examples, replacing: nil)
-    #expect(repeated.examples == [.init(said: "open kaluma", expect: "Open Khuluma.")])
+    let duplicate = repeated.upserting(.init(heard: "open kaluma", write: "Open Khuluma."), in: .examples, replacing: nil)
+    let imported = try VocabularySheet.decode(duplicate.encoded())
+    let rows = imported.rows(.examples)
+    try #require(rows.count == 3)
+    #expect(Set(rows.map(\.id)).count == 3)
+    #expect(rows.map(\.write) == ["open Khuluma", "Open Khuluma.", "Open Khuluma."])
+    let edited = imported.upserting(.init(heard: "new phrase", write: "new phrase"), in: .examples, replacing: rows[1].id)
+    #expect(edited.rows(.examples).map(\.heard) == ["open kaluma", "new phrase", "open kaluma"])
+    #expect(edited.rows(.examples).map(\.id) == rows.map(\.id))
+    let remaining = edited.removing([rows[0].id, rows[2].id], from: .examples)
+    #expect(remaining.examples == [.init(said: "new phrase", expect: "new phrase")])
+  }
+
+  @Test func failingExamplesIdentifyOnlyTheRowsThatFailed() {
+    var draft = VocabularySheet.empty
+    draft.examples = [
+      .init(said: "hello", expect: "wrong"), .init(said: "hello", expect: "hello"),
+      .init(said: "hello", expect: "wrong"),
+    ]
+    let rows = draft.rows(.examples)
+    let pipeline = TextPipeline(settings: CleanupSettings(configDir: "/nonexistent", clean: "1", repeatsLevel: "3"))
+    #expect(pipeline.failingExamples(draft).map(\.rowID) == [rows[0].id, rows[2].id])
+  }
+
+  @Test func filteredExampleSelectionTracksTheSurvivorAfterDeletion() {
+    var draft = sheet
+    draft.examples = ["same", "hidden", "same", "same"].map { .init(said: $0, expect: $0) }
+    let visible = draft.rows(.examples).filter { $0.heard == "same" }
+    let ids: Set<String> = [visible[0].id, visible[1].id]
+    let next = VocabularySheet.selectionAfterRemoving(ids, from: visible)
+    let remaining = draft.removing(ids, from: .examples).rows(.examples)
+    #expect(remaining.map(\.heard) == ["hidden", "same"])
+    #expect(next == remaining.last?.id)
   }
 
   @Test func removesEverySelectedRow() {
     let removed = sheet.removing(["core ml", "x code"], from: .words)
     #expect(removed.words.isEmpty)
     #expect(removed.fillers == sheet.fillers)
-    #expect(sheet.removing(["open kaluma"], from: .examples).examples == [])
+    #expect(sheet.removing([sheet.rows(.examples)[0].id], from: .examples).examples == [])
   }
 
   @Test func selectionMovesToTheNextRemainingRow() {
