@@ -85,6 +85,8 @@ def local_day(stamp):
 
 takes = []          # `take:` lines
 first_audio = []
+start_by_build = {}
+pending_start = None
 capturing = []
 start_failures = 0
 warmups = []        # (ms, trigger)
@@ -101,6 +103,7 @@ with open(log_path, encoding="utf-8", errors="replace") as handle:
         day = local_day(match.group(1))
         message = match.group(2)
         if message.startswith("launch: Khuluma "):
+            pending_start = None
             launched = re.search(r"[(]build (\d+)[,)]", message)
             build = int(launched.group(1)) if launched else None
         if day is None or (since and day < since):
@@ -116,11 +119,20 @@ with open(log_path, encoding="utf-8", errors="replace") as handle:
         elif message.startswith("stop: "):
             found = re.search(r"hotkey→first audio ([\d.]+)ms", message)
             if found:
-                first_audio.append(float(found.group(1)))
+                elapsed = float(found.group(1))
+                first_audio.append(elapsed)
+                if pending_start is not None:
+                    version, gate = pending_start
+                    start_by_build.setdefault(version, []).append((gate, elapsed))
+            pending_start = None
         elif message.startswith("start: engine.start"):
+            pending_start = None
             found = re.search(r"hotkey→capturing ([\d.]+)ms", message)
             if found:
                 capturing.append(float(found.group(1)))
+                if build is not None and "preroll_ms=" not in message:
+                    gate = re.search(r"hotkey→gate ([0-9]+[.][0-9]+)ms$", message)
+                    pending_start = (build, float(gate.group(1)) if gate else None)
         elif message.startswith("error: could not start recording"):
             start_failures += 1
         elif message.startswith("supervisor: daemon warmed"):
@@ -320,6 +332,14 @@ if first_audio or capturing:
         print(f"  hotkey to capturing: {spread(capturing)}")
     if first_audio:
         print(f"  hotkey to first audio: {spread(first_audio)}")
+
+if start_by_build:
+    print("Recording start by build without pre-roll (paired takes)")
+    for version, pairs in sorted(start_by_build.items()):
+        gates = [gate for gate, _ in pairs if gate is not None]
+        print(f"  {version}: hotkey to first audio {spread([elapsed for _, elapsed in pairs])}")
+        if gates:
+            print(f"    hotkey through start checks: {spread(gates)}")
 
 # --- Daemon -------------------------------------------------------------------
 print()

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recording uses a lighter microphone permission check at each press. The local timing report separates startup by build and excludes pre-roll from that comparison.
+
 - Stats → Hours fills the available chart height. Turn on Show apps to shorten the bars and make room for the destination list.
 
 - Local Cohere transcription processes audio faster and reuses decoder buffers. The model and delivery safeguards stay the same.

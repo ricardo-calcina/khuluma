@@ -4,13 +4,26 @@ import unittest
 from pathlib import Path
 
 
-class CohereReportTests(unittest.TestCase):
+class KhulumaReportTests(unittest.TestCase):
     def report(self, lines):
         tool = Path(__file__).resolve().parents[1] / "tools" / "khuluma-report.sh"
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "app.log"
             log.write_text("".join(f"[2026-12-12T10:00:00Z] {line}\n" for line in lines))
             return subprocess.check_output(["bash", str(tool), "--log", str(log)], text=True)
+
+    def test_start_checks_pair_across_versions_and_exclude_preroll(self):
+        start = "start: engine.start 50.0ms, hotkey→capturing 85.0ms"
+        stop = "stop: record 1000ms, hotkey→first audio 180.0ms"
+        result = self.report([
+            "launch: Khuluma (build 586)", start, stop, start,
+            "launch: Khuluma (build 588)", stop,
+            start + ", hotkey→gate 2.5ms preroll_ms=250", stop,
+            start + ", hotkey→gate 3.0ms", stop,
+        ])
+        for version in (586, 588):
+            self.assertIn(f"{version}: hotkey to first audio median 180ms, p90 180ms (n=1)", result)
+        self.assertIn("hotkey through start checks: median 3ms, p90 3ms (n=1)", result)
 
     def test_attempts_include_retry_cost_across_builds(self):
         take = "take: path=native outcome=delivered model=cohere-transcribe-2.0-nano state=warm "

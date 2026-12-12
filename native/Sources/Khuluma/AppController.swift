@@ -450,6 +450,8 @@ final class AppController: NSObject, NSApplicationDelegate {
   }
 
   private func startRecording(hotkeyAt: Double, mode: TakeMode, locked: Bool = false) {
+    // Includes the permission check, before target lookup or engine work.
+    let gateMs = monotonicMs() - hotkeyAt
     // A discarded hold tap never carries over a take into a double-tap.
     lastHoldTapReleaseMs = nil
     // The chime is the cue to speak, so it plays only once the first audio
@@ -534,8 +536,8 @@ final class AppController: NSObject, NSApplicationDelegate {
       }
       status.recordingStarted()
       hotkeys.bindTakeKeys(mode: mode, pasteOnlyModifier: settingsModel.pasteOnlyModifier)
-      Log.write(String(format: "start: engine.start %.1fms, hotkey→capturing %.1fms, app=%@, input=%@",
-                       engineMs, startedAt - hotkeyAt, original?.localizedName ?? "-", recorder.inputName)
+      Log.write(String(format: "start: engine.start %.1fms, hotkey→capturing %.1fms, app=%@, input=%@, hotkey→gate %.1fms",
+                       engineMs, startedAt - hotkeyAt, original?.localizedName ?? "-", recorder.inputName, gateMs)
                 + (recorder.prerollSamples > 0 ? " preroll_ms=\(recorder.prerollSamples / 16)" : ""))
       // While you speak: make sure the daemon is up with the model loaded
       // (a ping when it is; a start or model load when it isn't).
