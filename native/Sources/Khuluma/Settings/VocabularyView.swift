@@ -20,6 +20,7 @@ struct VocabularyView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       header
+      if settings.learnCorrections { CorrectionSuggestionsView(model: model) }
       tabStrip
       columnHeader
       table

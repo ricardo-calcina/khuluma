@@ -123,7 +123,7 @@ public struct TakeRecorder: Sendable {
   /// A take whose paste failed keeps its text in history (marked not
   /// delivered) so it survives the clipboard being overwritten. Never counted.
   static func keepsUndelivered(_ r: TakeRecord) -> Bool {
-    r.status == "paste_failed" && !r.delivered && !r.text.isEmpty
+    (r.status == "paste_failed" || r.status == "scratchpad") && !r.delivered && !r.text.isEmpty
   }
 
   /// Applies the record to every destination not already `done`.
@@ -225,6 +225,7 @@ public struct TakeRecorder: Sendable {
           audio: audio,
           model: r.model)
         entry.delivered = !Self.keepsUndelivered(r)
+        entry.scratchpad = r.status == "scratchpad"
         switch try writer.save(entry, protectedTakeIds: protectedTakeIds, checkDuplicate: false, log: log) {
         case .saved: return .written
         case .alreadySaved: return .alreadyThere

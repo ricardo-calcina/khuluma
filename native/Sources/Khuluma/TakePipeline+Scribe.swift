@@ -30,10 +30,11 @@ extension TakePipeline {
     // The tagger's part of the take log line (set before the request runs).
     let taggerReport = TaggerReportBox()
     route.onTagger = { taggerReport.set($0) }
+    var heard = ""
     lazy var destination = take.destination(config)
     switch route.run(samples: samples, takeId: takeId, app: appName, recordMs: recordMs,
                      startupMs: take.startupMs, startedAtMs: take.startedEpochMs,
-                     resolveCleanup: { destination.cleanup }) {
+                     resolveCleanup: { destination.cleanup }, onTranscript: { heard = $0 }) {
     case .failed(let message):
       // Fixed wording only: never the key or a response body.
       logTake("failed") { $0.add("error", "scribe") }
@@ -49,7 +50,7 @@ extension TakePipeline {
       return .noSpeech
     case .text(let cleaned, let record):
       return deliverAndPersist(
-        text: cleaned, record: record, take: take, destination: destination, recordMs: recordMs, stopAt: stopAt,
+        text: cleaned, heard: heard, record: record, take: take, destination: destination, recordMs: recordMs, stopAt: stopAt,
         cleanedAt: monotonicMs(),
         log: { outcome, endedAt, extra in
           logTake(outcome, endedAt: endedAt) { line in

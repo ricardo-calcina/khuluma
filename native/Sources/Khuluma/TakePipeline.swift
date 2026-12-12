@@ -278,7 +278,7 @@ final class TakePipeline {
     case .text(let raw, let cleaned):
       record.rawText = raw
       let delivered = deliverAndPersist(
-        text: cleaned, record: record, take: take, destination: destination, recordMs: recordMs, stopAt: stopAt,
+        text: cleaned, heard: transcribed.transcript, record: record, take: take, destination: destination, recordMs: recordMs, stopAt: stopAt,
         cleanedAt: cleanedAt,
         beforePersist: { record in
           // Live transcription kept no WAV of its own: the debug archive is the
@@ -330,29 +330,44 @@ final class TakePipeline {
   /// with its timestamps) and persist it. `log` writes the take's line for
   /// the outcome, ended at the given time, adding the route's own fields
   /// before `extra`'s; `beforePersist` lets a route amend a delivered record.
-  func deliverAndPersist(text local: String, record: TakeRecord, take: Take, destination: Take.Destination,
+  func deliverAndPersist(text local: String, heard: String, record: TakeRecord, take: Take, destination: Take.Destination,
                          recordMs: Int, stopAt: Double, cleanedAt: Double,
                          beforePersist: (inout TakeRecord) -> Void = { _ in },
                          log: (_ outcome: String, _ endedAt: Double, _ extra: (inout TakeLog) -> Void) -> Void)
     -> TakeResult {
     var record = record
-    let delivery = destination.delivery
-    // Pin the target before waiting. Screen hints stay local, even on cloud takes.
-    var cleaned = local
-    var deliveryStart = cleanedAt
-    if take.cloudCleanup, CloudCleanupPreference.isEnabled,
-       let key = CloudCleanupCredential().read(), CloudCleanupPreference.isEnabled {
-      let result = OpenAICleanup.clean(local, apiKey: key)
-      if let result, CloudCleanupPreference.isEnabled { cleaned = result }
-      deliveryStart = monotonicMs()
-      record.cleanMs += Int(deliveryStart - cleanedAt)
-    }
-    let text = take.hints?.apply(to: cleaned) ?? cleaned
+    let output = DictationOutput(
+      heard: heard, local: local, developerMode: take.developerMode,
+      snippet: SnippetStore().expand,
+      cloud: { text in
+        guard take.cloudCleanup, CloudCleanupPreference.isEnabled,
+              let key = CloudCleanupCredential().read(), CloudCleanupPreference.isEnabled else { return nil }
+        let result = OpenAICleanup.clean(text, apiKey: key)
+        return CloudCleanupPreference.isEnabled ? result : nil
+      },
+      hints: { take.hints?.apply(to: $0) ?? $0 })
+    let text = output.text
+    let delivery = output.allowsAutoSend ? destination.delivery : destination.delivery.withoutSending()
+    let deliveryStart = monotonicMs()
+    record.cleanMs += Int(deliveryStart - cleanedAt)
     record.text = text
+    if take.scratchpadEnabled {
+      record.status = "scratchpad"
+      record.totalMs = recordMs + Int(deliveryStart - stopAt)
+      beforePersist(&record)
+      let saved = persister.persist(record)
+      DispatchQueue.main.sync {
+        ScratchpadController.shared.append(text, target: take.originalApp, delivery: delivery)
+      }
+      log("scratchpad", monotonicMs()) { $0.add("chars", text.count) }
+      return .drafted(recorded: saved)
+    }
     let steps = DeliveryPlan.steps(text: text, delivery: delivery, hasOriginalApp: take.originalApp != nil)
     let target: String?
     do {
-      target = try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: destination.currentPID)
+      let learn = take.learnCorrections && output.allowsAutoSend && !delivery.autosend
+      target = try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: destination.currentPID,
+                                     learnFrom: learn ? text : nil)
     } catch {
       let failedAt = monotonicMs()
       record.status = "paste_failed"

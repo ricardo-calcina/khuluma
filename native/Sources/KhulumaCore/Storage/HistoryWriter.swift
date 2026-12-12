@@ -32,6 +32,7 @@ public struct HistoryWriter: Sendable {
     /// False for a take whose paste failed: written as `"delivered": false`
     /// (absent means delivered, as in the CLI's shape).
     public var delivered = true
+    public var scratchpad = false
     /// record_ms, speech_ms (only when known), transcribe_ms, clean_ms,
     /// paste_ms, total_ms, in that order.
     public var metrics: [(String, Int)]
@@ -153,6 +154,7 @@ public struct HistoryWriter: Sendable {
     if let model = entry.model?.trimmingCharacters(in: .whitespacesAndNewlines), !model.isEmpty {
       lines.append("  \"model\": \(Self.json(model))")
     }
+    if entry.scratchpad { lines.append("  \"scratchpad\": true") }
     if !entry.delivered { lines.append("  \"delivered\": false") }
     if !entry.metrics.isEmpty {
       let body = entry.metrics.map { "    \"\($0.0)\": \($0.1)" }.joined(separator: ",\n")

@@ -10,13 +10,18 @@ public struct HistoryInsights: Sendable {
     public var id: String? { name }
   }
 
+  public let delivery: [ModelPerformance]
+  public let transcription: [ModelPerformance]
   public let hours: [Int]
   public let apps: [Destination]
   public let first: Date?
   public let last: Date?
   public var count: Int { hours.reduce(0, +) }
 
-  public init(entries: [(date: Date, app: String?)], includeApps: Bool, calendar: Calendar = .current) {
+  public init(entries: [(date: Date, app: String?)], includeApps: Bool, calendar: Calendar = .current,
+              timings: [ModelPerformance.Sample] = []) {
+    delivery = ModelPerformance.summarize(timings, transcription: false)
+    transcription = ModelPerformance.summarize(timings, transcription: true)
     var hours = Array(repeating: 0, count: 24)
     var counts: [String?: Int] = [:]
     for entry in entries {
@@ -40,7 +45,9 @@ public struct HistoryInsights: Sendable {
   /// modification time when the timestamp is missing.
   private struct Metadata: Decodable {
     static let includeApps = CodingUserInfoKey(rawValue: "includeApps")!
-    enum Keys: CodingKey { case timestamp, delivered, app, raw, processed }
+    enum Keys: CodingKey { case timestamp, delivered, app, raw, processed, versions, model, metrics }
+    enum Metrics: CodingKey { case record_ms, total_ms, transcribe_ms }
+    let timing: ModelPerformance.Sample?
     let timestamp: String?
     let app: String?
 
@@ -48,11 +55,23 @@ public struct HistoryInsights: Sendable {
       let values = try decoder.container(keyedBy: Keys.self)
       guard values.contains(.raw) || values.contains(.processed),
             try values.decodeIfPresent(Bool.self, forKey: .delivered) != false else {
+        timing = nil
         timestamp = nil
         app = nil
         return
       }
       timestamp = try values.decode(String.self, forKey: .timestamp)
+      // Transcribe again can replace the model but keeps the original timings.
+      if !values.contains(.versions),
+         let model = try? values.decode(String.self, forKey: .model),
+         let metrics = try? values.nestedContainer(keyedBy: Metrics.self, forKey: .metrics),
+         let recording = try? metrics.decode(Int.self, forKey: .record_ms),
+         let total = try? metrics.decode(Int.self, forKey: .total_ms) {
+        timing = ModelPerformance.Sample(model: model, recordingMs: recording, totalMs: total,
+          transcriptionMs: try? metrics.decode(Int.self, forKey: .transcribe_ms))
+      } else {
+        timing = nil
+      }
       if decoder.userInfo[Self.includeApps] as? Bool == true {
         app = try? values.decode(String.self, forKey: .app)
       } else {
@@ -80,13 +99,15 @@ public struct HistoryInsights: Sendable {
     decoder.userInfo[Metadata.includeApps] = includeApps
     let formatter = ISO8601DateFormatter()
     var entries: [(Date, String?)] = []
+    var timings: [ModelPerformance.Sample] = []
     for url in candidates {
       try Task.checkCancellation()
       guard let data = try? Data(contentsOf: url),
             let item = try? decoder.decode(Metadata.self, from: data),
             let timestamp = item.timestamp, let date = formatter.date(from: timestamp) else { continue }
+      if let timing = item.timing { timings.append(timing) }
       entries.append((date, item.app))
     }
-    return Self(entries: entries, includeApps: includeApps, calendar: calendar)
+    return Self(entries: entries, includeApps: includeApps, calendar: calendar, timings: timings)
   }
 }

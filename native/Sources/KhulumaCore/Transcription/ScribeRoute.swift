@@ -39,7 +39,8 @@ public struct ScribeRoute: Sendable {
 
   /// `status` is "ok" for a live take and "recovered" for a saved one.
   public func run(samples: [Float], takeId: String, status: String = "ok", app: String?, recordMs: Int,
-                  startupMs: Int, startedAtMs: Int?, resolveCleanup: (() -> CleanupSettings)? = nil) -> Outcome {
+                  startupMs: Int, startedAtMs: Int?, resolveCleanup: (() -> CleanupSettings)? = nil,
+                  onTranscript: (String) -> Void = { _ in }) -> Outcome {
     let startedAt = Self.nowMs()
     let wav = directory.appendingPathComponent("khuluma-\(UUID().uuidString).wav")
     guard FileManager.default.createFile(atPath: wav.path, contents: WAVEncoder.encode(samples: samples),
@@ -61,6 +62,7 @@ public struct ScribeRoute: Sendable {
       return .failed(ScribeClient.Failure.couldNotComplete.localizedDescription)
     }
     let transcribedAt = Self.nowMs()
+    onTranscript(transcript)
 
     var record = TakeRecord(takeId: takeId, status: status, delivered: false)
     record.app = app

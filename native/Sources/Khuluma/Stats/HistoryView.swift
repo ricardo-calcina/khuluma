@@ -83,7 +83,8 @@ struct HistoryView: View {
   }
 
   private func row(_ item: DictationHistory.Item) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
+    let comparing = item.rawDiffers && model.comparing.contains(item.id)
+    return VStack(alignment: .leading, spacing: 4) {
       HStack(alignment: .center, spacing: 4) {
         Text("\(timeFormatter.string(from: item.date)) · \(item.app.isEmpty ? "-" : item.app) · \(WordCount.count(item.text)) words")
           .font(.caption).foregroundStyle(.secondary)
@@ -101,17 +102,25 @@ struct HistoryView: View {
             .overlay(Capsule().strokeBorder(Ink.rule, lineWidth: 0.5))
         }
         if !item.delivered {
-          Text("Not pasted")
+          Text(item.scratchpad ? "Scratchpad" : "Not pasted")
             .font(.caption).foregroundStyle(Ember.accent)
             .fixedSize()
         }
         Spacer(minLength: 8)
         if item.rawDiffers {
-          Button(model.showingRaw.contains(item.id) ? "Cleaned" : "Raw") { toggle(&model.showingRaw, item.id) }
+          if !comparing {
+            Button(model.showingRaw.contains(item.id) ? "Cleaned" : "Raw") { toggle(&model.showingRaw, item.id) }
+              .buttonStyle(.plain)
+              .font(.caption)
+              .foregroundStyle(Ember.accent)
+              .help(model.showingRaw.contains(item.id) ? "Show the cleaned text" : "Show the raw transcript")
+          }
+          Button(comparing ? "Done" : "Compare") { toggle(&model.comparing, item.id) }
             .buttonStyle(.plain)
             .font(.caption)
             .foregroundStyle(Ember.accent)
-            .help(model.showingRaw.contains(item.id) ? "Show the cleaned text" : "Show the raw transcript")
+            .padding(.leading, 4)
+            .accessibilityLabel(comparing ? "Close comparison" : "Compare raw and cleaned text")
         }
         if item.keptWAV != nil, model.transcribeAgain != nil {
           if model.transcribing.contains(item.id) {
@@ -129,22 +138,26 @@ struct HistoryView: View {
           Image(systemName: model.copiedID == item.id ? "checkmark" : "doc.on.doc")
         }
         .buttonStyle(KhulumaIconButtonStyle())
-        .help("Copy")
+        .help("Copy cleaned text")
         .accessibilityLabel("Copy dictation")
       }
-      Text(model.showingRaw.contains(item.id) ? item.raw : item.text)
-        .font(.callout)
-        .foregroundStyle(model.showingRaw.contains(item.id) ? .secondary : .primary)
-        .lineLimit(model.expanded.contains(item.id) ? nil : 3)
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
+      if comparing {
+        HistoryComparison(raw: item.raw, cleaned: item.text)
+      } else {
+        Text(model.showingRaw.contains(item.id) ? item.raw : item.text)
+          .font(.callout)
+          .foregroundStyle(model.showingRaw.contains(item.id) ? .secondary : .primary)
+          .lineLimit(model.expanded.contains(item.id) ? nil : 3)
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
       if let message = model.rowMessages[item.id] {
         Text(message).font(.caption).foregroundStyle(Ember.accent)
       }
     }
     .padding(.vertical, 7)
     .contentShape(Rectangle())
-    .onTapGesture { toggle(&model.expanded, item.id) }
+    .onTapGesture { if !comparing { toggle(&model.expanded, item.id) } }
   }
 
   /// Exact label width capped at 148 pt (160 pt with capsule padding), matching
@@ -158,5 +171,57 @@ struct HistoryView: View {
 
   private func toggle(_ set: inout Set<String>, _ id: String) {
     if set.contains(id) { set.remove(id) } else { set.insert(id) }
+  }
+}
+
+private struct HistoryComparison: View {
+  let raw: String
+  let cleaned: String
+
+  var body: some View {
+    let diff = HistoryDiff(raw: raw, cleaned: cleaned)
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .top, spacing: 12) {
+        column(raw, changes: diff?.removed, original: true)
+        column(cleaned, changes: diff?.added, original: false)
+      }
+      if let diff {
+        if diff.removed.isEmpty && diff.added.isEmpty {
+          Text("Only spacing or line breaks changed.")
+        }
+      } else {
+        Text("This dictation is too long for word highlighting.")
+      }
+    }
+    .font(.caption)
+    .foregroundStyle(.secondary)
+  }
+
+  private func column(_ text: String, changes: [Substring]?, original: Bool) -> some View {
+    var value = AttributedString(text)
+    for word in changes ?? [] {
+      guard let range = Range(word.startIndex..<word.endIndex, in: value) else { continue }
+      value[range].backgroundColor = Color.primary.opacity(0.10)
+      if original {
+        value[range].strikethroughStyle = .single
+      } else {
+        value[range].underlineStyle = .single
+      }
+    }
+    return VStack(alignment: .leading, spacing: 5) {
+      HStack {
+        Text(original ? "Raw" : "Cleaned").fontWeight(.medium)
+        if let count = changes?.count, count > 0 {
+          Text(original ? "\(count) removed" : "\(count) added")
+        }
+      }
+      Text(value)
+        .font(.callout)
+        .foregroundStyle(.primary)
+        .textSelection(.enabled)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(10)
+    .background(Ink.track, in: RoundedRectangle(cornerRadius: 8))
   }
 }

@@ -326,7 +326,8 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   /// See `QuitRecoveryCoordinator`: Quit never discards a dictation.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    quit.shouldTerminate()
+    guard MainActor.assumeIsolated({ ScratchpadController.shared.confirmQuit() }) else { return .terminateCancel }
+    return quit.shouldTerminate()
   }
 
   /// Last chance to put the output back and drop the wake block; `end` is
@@ -498,6 +499,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         chime: chime
       )
       take?.locked = locked
+      take?.developerMode = settingsModel.developerMode
+      take?.scratchpadEnabled = settingsModel.scratchpadEnabled
+      take?.learnCorrections = settingsModel.learnCorrections
       take?.cloudCleanup = settingsModel.cloudCleanupEnabled
       take?.silenceGate = settingsModel.silenceGate
       if settingsModel.screenContextHints {
@@ -613,6 +617,9 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// Shows how a take ended.
   private func finish(_ ending: TakeProcessor.Ending) {
     switch ending {
+    case .result(.drafted):
+      sounds.play(.stop)
+      finishProcessing(error: nil, note: "Added to Scratchpad")
     case .result(.delivered):
       sounds.play(.stop)
       menu.clearPermission(.keyboard)

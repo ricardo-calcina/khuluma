@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compare raw and cleaned text side by side in History. See model timings for transcription and delivery in Stats.
+- Save local snippets in Settings → Snippets and say “insert my signature” to use a trigger named “my signature”.
+- Settings → Text adds three optional tools. Developer mode turns “camel case user profile” into `userProfile`. Scratchpad lets you edit several takes before pasting. Learn from corrections suggests vocabulary changes for review after supported pastes.
+
 - The bundled `khuluma` helper can inspect status, search recent history, report stats and show sanitised logs. Transcript text requires `--text`. Agents can change selected settings and add vocabulary corrections with the same validation as the app.
 
 - Drop audio or video files into History or use Choose Files to transcribe locally. Show in Finder reveals the new text files.

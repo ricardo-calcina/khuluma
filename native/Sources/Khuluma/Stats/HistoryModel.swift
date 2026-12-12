@@ -15,6 +15,7 @@ final class HistoryModel: ObservableObject {
   @Published var expanded: Set<String> = []
   /// Rows showing the raw transcript instead of the cleaned text.
   @Published var showingRaw: Set<String> = []
+  @Published var comparing: Set<String> = []
   /// Rows being transcribed again.
   @Published private(set) var transcribing: Set<String> = []
   /// A row's last Transcribe again failure, shown inline.
@@ -134,6 +135,7 @@ final class HistoryModel: ObservableObject {
         self.rowMessages[id] = failure
         if saved {
           self.showingRaw.remove(id)
+          self.comparing.remove(id)
           self.reload()
         }
       }

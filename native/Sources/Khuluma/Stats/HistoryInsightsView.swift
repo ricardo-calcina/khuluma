@@ -17,6 +17,19 @@ struct HistoryInsightsView: View {
   }
 
   var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      activity
+      if let data = model.data, data.count > 0 {
+        SectionRule()
+        ModelPerformanceView(data: data)
+      }
+    }
+    .task(id: Request(updatedAt: updatedAt, includeApps: model.showApps)) {
+      await model.reload()
+    }
+  }
+
+  private var activity: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
         Text("Time of day").font(.headline)
@@ -36,9 +49,6 @@ struct HistoryInsightsView: View {
       } else {
         Text(model.message).font(.callout).foregroundStyle(.secondary)
       }
-    }
-    .task(id: Request(updatedAt: updatedAt, includeApps: model.showApps)) {
-      await model.reload()
     }
   }
 
@@ -167,6 +177,15 @@ private final class HistoryInsightsModel: ObservableObject {
       let date = day.addingTimeInterval(Double(hour - 12) * 3600)
       for i in 0..<count { entries.append((date, names[i % names.count])) }
     }
-    return HistoryInsights(entries: entries, includeApps: includeApps)
+    var timings: [ModelPerformance.Sample] = []
+    for (name, count, base) in [("parakeet-v3", 28, 340), ("cohere", 22, 540), ("scribe-v2", 8, 1020)] {
+      for i in 0..<count {
+        let recording = 2500 + i * 580
+        let wait = base + i * 14 + (i % 9 == 0 ? 520 : 0)
+        timings.append(.init(model: name, recordingMs: recording, totalMs: recording + wait,
+                             transcriptionMs: wait - 180)!)
+      }
+    }
+    return HistoryInsights(entries: entries, includeApps: includeApps, timings: timings)
   }
 }

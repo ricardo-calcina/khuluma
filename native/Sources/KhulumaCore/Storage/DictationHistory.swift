@@ -16,6 +16,7 @@ public enum DictationHistory {
     public let text: String
     /// False only when the record says `"delivered": false`.
     public let delivered: Bool
+    public let scratchpad: Bool
     /// `metrics.record_ms`, when the record has it.
     public let recordMs: Int?
     /// The record's `raw` transcript ("" when absent).
@@ -37,7 +38,7 @@ public enum DictationHistory {
 
     public init(id: String, date: Date, app: String, text: String,
                 delivered: Bool, recordMs: Int?, raw: String = "", keptWAV: URL? = nil,
-                model: String? = nil) {
+                model: String? = nil, scratchpad: Bool = false) {
       self.id = id
       self.date = date
       self.app = app
@@ -47,6 +48,7 @@ public enum DictationHistory {
       self.raw = raw
       self.keptWAV = keptWAV
       self.model = model
+      self.scratchpad = scratchpad
     }
   }
 
@@ -190,6 +192,6 @@ public enum DictationHistory {
     return Item(id: id, date: date, app: object["app"] as? String ?? "",
                 text: text, delivered: delivered,
                 recordMs: metrics?["record_ms"] as? Int, raw: raw, keptWAV: wav,
-                model: model)
+                model: model, scratchpad: object["scratchpad"] as? Bool == true)
   }
 }

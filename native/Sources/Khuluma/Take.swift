@@ -32,6 +32,9 @@ struct Take {
   var live: LiveTake?
   /// "Skip silent takes" as it was at take start.
   var silenceGate = false
+  var developerMode = false
+  var scratchpadEnabled = false
+  var learnCorrections = false
   var cloudCleanup = false
   /// Started by a hold-key double-tap: releasing the key doesn't end it.
   var locked = false
@@ -56,7 +59,7 @@ struct Take {
   func destination(_ config: AppConfig) -> Destination {
     let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication }
     var delivery = config.delivery
-    let reactivates = delivery.pasteTarget == "restore" || retargeted
+    let reactivates = scratchpadEnabled || delivery.pasteTarget == "restore" || retargeted
     let bundleID = reactivates ? originalApp?.bundleIdentifier ?? front?.bundleIdentifier : front?.bundleIdentifier
     var rule: String?
     if !config.usingFallbackDefaults {

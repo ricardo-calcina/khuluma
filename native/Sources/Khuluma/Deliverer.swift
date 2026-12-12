@@ -117,14 +117,16 @@ enum Deliverer {
   /// Call from a background worker. Holds the delivery queue through the
   /// paste and any send delay. Returns the name of the app that got Cmd+V.
   @discardableResult
-  static func perform(_ steps: [DeliveryStep], originalApp: NSRunningApplication?, currentPID: Int32?) throws -> String? {
+  static func perform(_ steps: [DeliveryStep], originalApp: NSRunningApplication?, currentPID: Int32?,
+                      learnFrom: String? = nil) throws -> String? {
     try queue.sync {
-      try performOnQueue(steps, originalApp: originalApp, currentPID: currentPID)
+      try performOnQueue(steps, originalApp: originalApp, currentPID: currentPID, learnFrom: learnFrom)
     }
   }
 
   private static func performOnQueue(_ steps: [DeliveryStep], originalApp: NSRunningApplication?,
-                                     currentPID: Int32?) throws -> String? {
+                                     currentPID: Int32?, learnFrom: String?) throws -> String? {
+    CorrectionLearner.cancel()
     // Copy first, then require Accessibility for activation and key events.
     var remaining = steps[...]
     let restoring = steps.contains { if case .restoreClipboard = $0 { return true }; return false }
@@ -185,6 +187,10 @@ enum Deliverer {
       case .wait(let milliseconds):
         usleep(DeliveryDelay.microseconds(milliseconds))
       case .shortcut(let character, let command, let control):
+        let watch = learnFrom.flatMap { text -> CorrectionLearner? in
+          guard command, character == "v", AppRuntimePaths.defaults.bool(forKey: "learnCorrections") else { return nil }
+          return CorrectionLearner.prepare(text: text, pid: intendedPID)
+        }
         try postIfFocused(command: command, control: control) {
           guard let code = KeyboardLayout.keyCode(for: character) else {
             throw NSError(domain: "Khuluma", code: 3, userInfo: [
@@ -193,6 +199,7 @@ enum Deliverer {
           }
           return code
         }
+        watch?.start()
       case .key(let code, let command, let control):
         try postIfFocused(command: command, control: control) { code }
       case .restoreClipboard(let afterMs):

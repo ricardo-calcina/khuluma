@@ -26,6 +26,11 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 
 ## Decisions
 
+- In Settings → Text, Scratchpad, Developer mode and Learn from corrections start off. Scratchpad collects takes for the first app in a floating editor. Each original take stays in History under Scratchpad and is excluded from delivery counts. Draft edits live in memory. Paste restores the app and never sends.
+- An exact “insert” command takes priority over Developer mode. Save the trigger without “insert” in Settings → Snippets. Snippet bodies and Developer mode output skip OpenAI cleanup, screen hints, Auto-send and correction learning. The selected transcription provider still handles the spoken audio. Expanded text can appear in History and on the clipboard.
+- Learn from corrections uses Accessibility for up to 15 seconds after ordinary pastes with Auto-send off. It checks the pasted range at the end of supported text fields for a single word change. Fast edits and edits to the last word can be missed. Up to five suggestions stay in memory. Choose Add to draft in Vocabulary, then Save Changes to apply a rule.
+- History → Compare shows both saved versions when they differ. Stats → Model performance uses original delivered takes with valid timings from recent History. Compare median recording length alongside latency. P95 appears from 20 samples per model and timing type.
+
 - Local agent commands use the same validated stores as the app and send a reload notification without data. History content requires `--text`. The helper cannot start recording, enable uploads or change Auto-send.
 - Test cases with retained fixtures now own a private directory. Passing cases remove it. Failures and older artifacts remain available.
 

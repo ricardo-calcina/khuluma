@@ -192,13 +192,15 @@ struct ScribeRouteTests {
     let fake = FakeScribeTransport()
     fake.body = Data(#"{"text":"point one, new line point two"}"#.utf8)
     let scribe = route(fake, directory: dir)
+    var heard = ""
     let outcome = scribe.run(samples: samples, takeId: "formatted", app: "Notes", recordMs: 1000,
-                             startupMs: 0, startedAtMs: nil) {
+                             startupMs: 0, startedAtMs: nil, resolveCleanup: {
       #expect(fake.requests.count == 1)
       var settings = scribe.cleanup
       settings.spokenFormatting = "1"
       return settings
-    }
+    }, onTranscript: { heard = $0 })
+    #expect(heard == "point one, new line point two")
     guard case .text(let text, let record) = outcome else { Issue.record("Missing text"); return }
     #expect(text == "point one\nPoint two")
     #expect(record.text == text)

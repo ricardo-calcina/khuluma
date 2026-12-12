@@ -175,6 +175,8 @@ enum StatsSnapshot {
       history.retentionProvider = { 14 }
       history.adopt(entries)
       save("history", view: AnyView(HistoryView(model: history)), width: 560, height: 634)
+      history.comparing = [entries[0].id]
+      save("history-compare", view: AnyView(HistoryView(model: history)), width: 560, height: 634)
       let emptyHistory = HistoryModel()
       emptyHistory.fileService = history.fileService
       emptyHistory.adopt([])

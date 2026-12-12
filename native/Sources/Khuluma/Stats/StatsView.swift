@@ -101,7 +101,7 @@ private struct StatsContent: View {
 }
 
 /// A faint full-width hairline between sections, with equal space around it.
-private struct SectionRule: View {
+struct SectionRule: View {
   var body: some View {
     Divider()
       .opacity(0.6)

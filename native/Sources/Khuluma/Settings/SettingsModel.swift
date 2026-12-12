@@ -21,6 +21,9 @@ final class SettingsModel: ObservableObject {
   /// A hold-key double-tap starts a hands-free take. Off by default.
   @Published private(set) var holdDoubleTapLock: Bool
   /// Drops takes with no speech before transcription. Off by default.
+  @Published private(set) var developerMode: Bool
+  @Published private(set) var scratchpadEnabled: Bool
+  @Published private(set) var learnCorrections: Bool
   @Published private(set) var silenceGate: Bool
   /// Reads on-screen names as spelling hints (local only). Off by default.
   @Published private(set) var screenContextHints: Bool
@@ -178,6 +181,9 @@ final class SettingsModel: ObservableObject {
                                        legacyMute: defaults.bool(forKey: Self.legacyMuteKey))
     cancelHotkey = defaults.string(forKey: Self.cancelHotkeyKey) ?? ""
     holdDoubleTapLock = defaults.bool(forKey: Self.holdDoubleTapLockKey)
+    developerMode = defaults.bool(forKey: "developerMode")
+    scratchpadEnabled = defaults.bool(forKey: "scratchpadEnabled")
+    learnCorrections = defaults.bool(forKey: "learnCorrections")
     silenceGate = defaults.bool(forKey: Self.silenceGateKey)
     screenContextHints = defaults.bool(forKey: Self.screenContextHintsKey)
     keepAwakeWhileRecording = defaults.bool(forKey: Self.keepAwakeWhileRecordingKey)
@@ -482,6 +488,22 @@ final class SettingsModel: ObservableObject {
   }
 
   /// Read when each take starts, so a change applies from the next take.
+  func setDeveloperMode(_ on: Bool) {
+    developerMode = on
+    if !preview || isolated { defaults.set(on, forKey: "developerMode") }
+  }
+
+  func setScratchpadEnabled(_ on: Bool) {
+    scratchpadEnabled = on
+    if !preview || isolated { defaults.set(on, forKey: "scratchpadEnabled") }
+  }
+
+  func setLearnCorrections(_ on: Bool) {
+    learnCorrections = on
+    if !preview || isolated { defaults.set(on, forKey: "learnCorrections") }
+    if !on && !preview { CorrectionLearner.cancel(clearSuggestions: true) }
+  }
+
   func setSilenceGate(_ on: Bool) {
     silenceGate = on
     if !preview || isolated { defaults.set(on, forKey: Self.silenceGateKey) }

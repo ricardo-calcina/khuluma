@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// The Settings tab's pages, in sidebar order.
 enum SettingsPage: String, CaseIterable, Identifiable {
-  case general, recording, sounds, transcription, text, cloud, advanced, labs
+  case general, recording, sounds, transcription, text, snippets, cloud, advanced, labs
   var id: String { rawValue }
 
   var title: String {
@@ -15,6 +15,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .sounds: "Sounds"
     case .transcription: "Transcription"
     case .text: "Text"
+    case .snippets: "Snippets"
     case .cloud: "Cloud"
     case .advanced: "Advanced"
     case .labs: "Labs"
@@ -28,6 +29,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .sounds: "speaker.wave.2"
     case .transcription: "waveform"
     case .text: "text.alignleft"
+    case .snippets: "text.quote"
     case .cloud: "cloud"
     case .advanced: "wrench.and.screwdriver"
     case .labs: "flask"
@@ -122,6 +124,7 @@ struct SettingsView: View {
     case .sounds: sounds
     case .transcription: transcription
     case .text: text
+    case .snippets: SnippetsSettingsView(preview: model.preview)
     case .cloud: cloud
     case .advanced: advanced
     case .labs: labs
@@ -875,6 +878,21 @@ struct SettingsView: View {
                isOn: setting("inline.restore_clipboard", model.config?.inline.restoreClipboard ?? false))
           .labelsHidden()
           .disabled(!model.editable)
+      }
+    }
+    SettingsCard("Dictation tools") {
+      SettingsRow("Scratchpad", note: "Collect takes in an editable draft before pasting. Original takes stay in History. Edits last until you close the draft. Auto-send stays off.", first: true) {
+        Button("Open") { ScratchpadController.shared.show() }.disabled(model.preview)
+        Toggle("Scratchpad", isOn: Binding(get: { model.scratchpadEnabled }, set: model.setScratchpadEnabled))
+          .labelsHidden().disabled(!model.editable)
+      }
+      SettingsRow("Developer mode", note: "Say “camel case user profile” or “git status double dash short” on its own. Skips cloud cleanup, screen hints and Auto-send.") {
+        Toggle("Developer mode", isOn: Binding(get: { model.developerMode }, set: model.setDeveloperMode))
+          .labelsHidden().disabled(!model.editable)
+      }
+      SettingsRow("Learn from corrections", note: "With Auto-send off, use Accessibility for up to 15 seconds to check edits to the pasted text at the end of supported fields. Review suggestions in Vocabulary before saving.") {
+        Toggle("Learn from corrections", isOn: Binding(get: { model.learnCorrections }, set: model.setLearnCorrections))
+          .labelsHidden().disabled(!model.editable)
       }
     }
     appRulesCard(rules)

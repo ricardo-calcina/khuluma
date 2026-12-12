@@ -169,6 +169,16 @@ struct StorageTests {
     #expect((try usage(rec)["delivered_dictations"] as? [String: Any])?["count"] as? Int == 1)
   }
 
+  @Test func scratchpadHistoryRetainsItsLabelWithoutUsage() throws {
+    let rec = recorder(try makeRoot())
+    let draft = take("draft", status: "scratchpad", delivered: false)
+    #expect(rec.record(draft) == .init(history: .written, usage: .notNeeded))
+    let item = try #require(DictationHistory.latest(directory: rec.historyDirectory))
+    #expect(item.scratchpad && !item.delivered)
+    #expect(item.text == draft.text)
+    #expect(!FileManager.default.fileExists(atPath: rec.usageURL.path))
+  }
+
   @Test func pasteFailedTakeKeepsHistoryMarkedUndeliveredAndIsNeverCounted() throws {
     let root = try makeRoot()
     let rec = recorder(root)
