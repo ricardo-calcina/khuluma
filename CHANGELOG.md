@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stats keeps totals, streaks and milestone progress together. Switch to Hours or Models in the chart selector for reports from recent History.
+- Settings has larger labels and clearer notes. Recording → More shortcuts groups hold to talk, paste last dictation and cancel recording. Search opens the group for you.
+
 - Experimental T3 delivery rechecks the original composer, including visible drafts and attachments, and recognises chats created by agents.
 - A second launch now skips live recordings still owned by another process. Restoring a long recording uses less memory.
 - The local timing report groups warm Cohere deliveries by build. It includes the cost of retries and distinguishes short and full final passes.

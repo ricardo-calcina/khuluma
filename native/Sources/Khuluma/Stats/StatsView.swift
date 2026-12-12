@@ -49,15 +49,13 @@ private struct StatsContent: View {
   let minimumHeight: CGFloat?
 
   /// Space either side of a section's hairline.
-  static let sectionGap: CGFloat = 16
+  static let sectionGap: CGFloat = 12
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Hero(lifetime: stats.lifetime)
       SectionRule()
       activitySection
-      SectionRule()
-      HistoryInsightsView(updatedAt: model.updatedAt, fixture: model.fixture)
       SectionRule()
       Highlights(stats: stats)
       SectionRule()
@@ -72,23 +70,52 @@ private struct StatsContent: View {
         Notice(symbol: "exclamationmark.triangle",
                text: "Couldn't refresh. Showing the last available stats.")
       }
-      switch stats.dailyStatus {
-      case nil, "unreadable":
-        Text("Activity").font(.headline)
-        Notice(symbol: "exclamationmark.triangle",
-               text: "Daily stats couldn't be read. Lifetime totals are unaffected.")
-      default:
-        if stats.dailyStatus == "not_started" {
-          Notice(symbol: "calendar.badge.clock", text: "Daily stats start with your next dictation.")
+      HStack(spacing: 8) {
+        KhulumaSegments(label: "Chart", options: ActivityView.allCases.map { ($0, $0.title) },
+                        selection: $model.activityView, compact: true, maxWidth: 350)
+        Spacer(minLength: 0)
+        if recent {
+          Text("Recent History").font(.callout).foregroundStyle(.secondary)
+        } else if stats.dailyStatus != nil && stats.dailyStatus != "unreadable" {
+          KhulumaSegments(label: "Range in days", options: StatsModel.ranges.map { ($0, "\($0)d") },
+                          selection: $model.rangeDays, compact: true, maxWidth: 150)
         }
-        Activity(stats: stats, rangeDays: $model.rangeDays, view: $model.activityView)
-        if !stats.coverageComplete {
-          Notice(symbol: "info.circle",
-                 text: "\(stats.untrackedDeliveries.formatted()) dictation\(stats.untrackedDeliveries == 1 ? " was" : "s were") "
-                   + "recorded without a day (by an earlier version), so daily figures are lower bounds.")
+      }
+      if recent {
+        HistoryInsightsView(updatedAt: model.updatedAt, fixture: model.fixture,
+                            performance: model.activityView == .models)
+          .frame(minHeight: chartBodyHeight, alignment: .top)
+      } else {
+        switch stats.dailyStatus {
+        case nil, "unreadable":
+          Notice(symbol: "exclamationmark.triangle",
+                 text: "Daily stats couldn't be read. Lifetime totals are unaffected.")
+        default:
+          if stats.dailyStatus == "not_started" {
+            Notice(symbol: "calendar.badge.clock", text: "Daily stats start with your next dictation.")
+          }
+          Activity(stats: stats, rangeDays: $model.rangeDays, view: $model.activityView, cellHeight: cellHeight)
+          if !stats.coverageComplete {
+            Notice(symbol: "info.circle",
+                   text: "\(stats.untrackedDeliveries.formatted()) dictation\(stats.untrackedDeliveries == 1 ? " was" : "s were") "
+                     + "recorded without a day (by an earlier version), so daily figures are lower bounds.")
+          }
         }
       }
     }
+  }
+
+  private var recent: Bool { model.activityView == .hours || model.activityView == .models }
+
+  // Grow the plot in taller windows. Labels and controls keep their type size.
+  private var cellHeight: CGFloat {
+    // Reserve 449 points for figures, controls, labels, gaps and progress.
+    let space = (minimumHeight ?? 610) - (model.celebrating == nil ? 0 : 24)
+    return min(32, max(18, floor((space - 449) / 7)))
+  }
+
+  private var chartBodyHeight: CGFloat {
+    Heatmap.monthRow + 7 * (cellHeight + Heatmap.gap) + 51
   }
 
   private var progressSection: some View {
@@ -158,7 +185,7 @@ private struct Hero: View {
       Ink.label(title)
       Text(caption ?? " ")
         .font(.caption)
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(.secondary)
         .lineLimit(1)
     }
     .frame(maxWidth: .infinity)
@@ -194,14 +221,15 @@ private struct Activity: View {
   static let width: CGFloat = 520
   /// The chart area, the same for every range and view so the panel never
   /// jumps: the heatmap's month row and seven rows of cells.
-  static let chartHeight: CGFloat = Heatmap.monthRow + 7 * (Heatmap.cellHeight + Heatmap.gap)
+  let cellHeight: CGFloat
+  private var chartHeight: CGFloat { Heatmap.monthRow + 7 * (cellHeight + Heatmap.gap) }
 
   /// Cells stay near square; the heatmap is centred when the weeks don't
   /// need the full width.
   private func cellSize(weeks: Int) -> CGSize {
     let columns = CGFloat(max(weeks, 1))
     let fit = ((Self.width - Heatmap.labelColumn) / columns - Heatmap.gap).rounded(.down)
-    return CGSize(width: min(fit, (Heatmap.cellHeight * 1.3).rounded()), height: Heatmap.cellHeight)
+    return CGSize(width: min(fit, (cellHeight * 1.55).rounded()), height: cellHeight)
   }
 
   var body: some View {
@@ -209,14 +237,6 @@ private struct Activity: View {
     let weeks = stats.heatmap(days: rangeDays)
     let days = weeks.joined().filter { $0.state != .outsideRange && $0.state != .future }
     VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 8) {
-        Text("Activity").font(.headline)
-        Spacer()
-        KhulumaSegments(label: "Chart", options: ActivityView.allCases.map { ($0, $0.title) },
-                        selection: $view, size: .small, compact: true)
-        KhulumaSegments(label: "Range", options: StatsModel.ranges.map { ($0, "\($0) days") },
-                        selection: $rangeDays, size: .small, compact: true)
-      }
       // The range's totals, or the hovered day's figures in their place. A
       // fixed frame and no scaling, so the text can never move anything.
       Text(hover.week.map(Format.weekLine)
@@ -230,6 +250,7 @@ private struct Activity: View {
         .frame(width: Self.width, height: 18, alignment: .leading)
       Group {
         switch view {
+        case .hours, .models: EmptyView()
         case .heatmap:
           Heatmap(weeks: weeks, today: stats.today, coverageComplete: stats.coverageComplete,
                   cellSize: cellSize(weeks: weeks.count), hover: hover)
@@ -240,7 +261,7 @@ private struct Activity: View {
                       pace: view == .pace, average: range.wordsPerMinute, hover: hover)
         }
       }
-      .frame(width: Self.width, height: Self.chartHeight, alignment: .top)
+      .frame(width: Self.width, height: chartHeight, alignment: .top)
       .padding(.top, 2)
       // Keep the same height when switching charts.
       HStack {
@@ -304,7 +325,6 @@ private struct Heatmap: View {
   let cellSize: CGSize
   @ObservedObject var hover: Hover
 
-  static let cellHeight: CGFloat = 32
   static let gap: CGFloat = 3
   /// The month labels' row.
   static let monthRow: CGFloat = 14
@@ -683,7 +703,7 @@ private struct Highlights: View {
   private func tile(_ title: String, symbol: String, value: String, detail: String,
                     help: String) -> some View {
     VStack(alignment: .leading, spacing: 10) {
-      RingMark(symbol: symbol)
+      RingMark(symbol: symbol, size: 22)
       VStack(alignment: .leading, spacing: 4) {
         Text(value)
           .font(.system(size: 18, weight: .semibold, design: .rounded))
@@ -693,7 +713,7 @@ private struct Highlights: View {
         Ink.label(title)
         Text(detail)
           .font(.caption)
-          .foregroundStyle(.tertiary)
+          .foregroundStyle(.secondary)
           .lineLimit(1)
           .minimumScaleFactor(0.8)
       }
@@ -715,7 +735,7 @@ private struct RecordingTime: View {
       Text("Recording time")
       Spacer(minLength: 0)
       figure(Format.duration(ms: stats.lifetime.recordingMs), label: "all time")
-      Text("·").foregroundStyle(.tertiary)
+      Text("·").foregroundStyle(.secondary)
       figure(today, label: "today")
     }
     .font(.callout)

@@ -6,7 +6,7 @@ import KhulumaCore
 /// zone change, on wake and from the Refresh button. Never polls.
 /// Activity's chart. Stored by raw value, so more views can be added.
 enum ActivityView: String, CaseIterable {
-  case heatmap, bars, weeks, pace
+  case heatmap, bars, weeks, pace, hours, models
 
   var title: String {
     switch self {
@@ -14,6 +14,8 @@ enum ActivityView: String, CaseIterable {
     case .bars: "Days"
     case .weeks: "Weeks"
     case .pace: "WPM"
+    case .hours: "Hours"
+    case .models: "Models"
     }
   }
 }

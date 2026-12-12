@@ -72,7 +72,7 @@ struct SettingsView: View {
               if hasQuery { results(proxy) } else { page }
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 60)
+            .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
           }
           .id(hasQuery ? model.search : "page-" + model.page.rawValue)
@@ -157,9 +157,9 @@ struct SettingsView: View {
         Button { open(item, proxy) } label: {
           HStack {
             VStack(alignment: .leading, spacing: 3) {
-              Text(item.title).font(.system(size: 13, weight: .medium))
+              Text(item.title).font(.system(size: 14, weight: .medium))
               Text(resultLocation(item)).fixedSize(horizontal: false, vertical: true)
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer()
             Image(systemName: "chevron.right").foregroundStyle(.secondary)
@@ -261,12 +261,13 @@ struct SettingsView: View {
 
   @ViewBuilder private var general: some View {
     SettingsCard("Appearance") {
-      SettingsRow("Window theme", note: "Default follows your Mac’s light or dark appearance.",
+      SettingsRow("Window theme",
                   first: true, stacked: true) {
         KhulumaSegments(label: "Window theme",
                         options: AppTheme.allCases.map { (value: $0, title: $0.title) },
                         selection: Binding(get: { model.appTheme }, set: model.selectAppTheme),
                         compact: true, maxWidth: Self.controlWidth)
+          .help("Default follows your Mac’s light or dark appearance.")
       }
     }
     SettingsCard("Startup") {
@@ -291,19 +292,15 @@ struct SettingsView: View {
           .help("Keep Khuluma in the Dock when its window is closed.")
       }
     }
-    SettingsCard("Menu bar") {
-      SettingsRow("Menu bar icons",
-                  note: "Both use the same Ready emblem. Full emblem keeps the symbol visible while recording and processing.",
-                  first: true, stacked: true) {
+    SettingsCard("Menu bar and Stats") {
+      SettingsRow("Icon style", first: true) {
         KhulumaSegments(label: "Menu bar icons",
                         options: StatusIconTheme.allCases.map { (value: $0, title: $0.title) },
                         selection: Binding(get: { model.iconTheme }, set: model.selectIconTheme),
                         compact: true, maxWidth: Self.controlWidth)
-          .help("Changes immediately, including during dictation.")
+          .help("Full emblem keeps the symbol visible while recording and processing.")
       }
-      SettingsRow("Menu figures",
-                  note: "Words, time saved and words per minute cover all time or today.",
-                  stacked: true) {
+      SettingsRow("Menu figures") {
         KhulumaSegments(label: "Menu figures",
                         options: MenuFigures.allCases.map { (value: $0, title: $0.title) },
                         selection: Binding(get: { model.menuFigures }, set: model.selectMenuFigures),
@@ -313,6 +310,9 @@ struct SettingsView: View {
       SettingsRow("Show last 7 days in menu") {
         Toggle("Show last 7 days in menu", isOn: Binding(get: { model.menuShowsWeek }, set: model.setMenuShowsWeek))
           .labelsHidden()
+      }
+      SettingsRow("Typing speed", note: "For time saved in Stats.") {
+        TypingSpeedField(model: model)
       }
     }
     SettingsCard("History") {
@@ -327,7 +327,7 @@ struct SettingsView: View {
           .disabled(!model.editable)
       }
       SettingsRow("Keep audio for",
-                  note: "Recordings for Transcribe again, kept while Diagnostic logging is on. Never longer than history.") {
+                  note: "Requires Diagnostic logging. Audio expires with History or sooner.") {
         KhulumaDropdown(Self.audioDaysTitle(model.history.audioRetentionDays),
                         items: Self.options([0, 1, 2, 7], current: model.history.audioRetentionDays).map { days in
                           .choice(Self.audioDaysTitle(days), String(days),
@@ -340,70 +340,67 @@ struct SettingsView: View {
           .disabled(!model.editable)
       }
     }
-    SettingsCard("Stats") {
-      SettingsRow("Typing speed", note: "Used to estimate time saved in Stats.", first: true) {
-        TypingSpeedField(model: model)
-      }
-    }
   }
 
   @ViewBuilder private var recording: some View {
     SettingsCard("Shortcuts") {
-      SettingsRow("Shortcut", note: "Press once to start, again to finish. Control–Escape cancels.", first: true) {
+      SettingsRow("Dictation shortcut", footnote: "Press to start and stop. Control–Escape cancels.", first: true) {
         ShortcutRecorder("Dictation shortcut", value: model.config?.hotkey ?? "", isEnabled: model.editable,
                          onCapture: { model.save("app.hotkey", $0) },
                          onRecordingChange: model.onShortcutRecordingChange)
           .fixedSize()
       }
       .help("Click to record a shortcut. Press it once to start dictation, then again to finish. Control–Escape cancels dictation.")
-      SettingsRow("Hold to talk", note: "Hold to record, release to finish.") {
-        HStack(spacing: 8) {
-          ShortcutRecorder("Hold to talk shortcut", value: model.holdHotkey, isEnabled: model.editable,
-                           onCapture: { model.setHoldHotkey($0) },
-                           onRecordingChange: model.onShortcutRecordingChange)
-            .fixedSize()
-          if !model.holdHotkey.isEmpty {
-            Button("Clear") { model.setHoldHotkey("") }
-              .accessibilityLabel("Clear hold to talk shortcut")
+      details("More shortcuts", summary: "Hold to talk, paste, cancel") {
+        SettingsRow("Hold to talk", note: "Hold to record, release to finish.") {
+          HStack(spacing: 8) {
+            ShortcutRecorder("Hold to talk shortcut", value: model.holdHotkey, isEnabled: model.editable,
+                             onCapture: { model.setHoldHotkey($0) },
+                             onRecordingChange: model.onShortcutRecordingChange)
               .fixedSize()
+            if !model.holdHotkey.isEmpty {
+              Button("Clear") { model.setHoldHotkey("") }
+                .accessibilityLabel("Clear hold to talk shortcut")
+                .fixedSize()
+            }
           }
         }
-      }
-      .help("A second shortcut: hold it to record, release to finish. A quick tap discards the take.")
-      // Disclosed: locking only means something once hold-to-talk is set.
-      if !model.holdHotkey.isEmpty {
-        SettingsRow("Double-tap to lock",
-                    note: "Tap twice quickly to keep recording hands-free; press again to finish.",
-                    child: true) {
-          Toggle("Double-tap to lock", isOn: Binding(get: { model.holdDoubleTapLock },
-                                                     set: model.setHoldDoubleTapLock))
-            .labelsHidden()
-        }
-      }
-      SettingsRow("Paste last dictation", note: "Paste again without sending.") {
-        HStack(spacing: 8) {
-          ShortcutRecorder("Paste last dictation shortcut", value: model.pasteLastHotkey, isEnabled: model.editable,
-                           onCapture: { model.setPasteLastHotkey($0) },
-                           onRecordingChange: model.onShortcutRecordingChange)
-            .fixedSize()
-          if !model.pasteLastHotkey.isEmpty {
-            Button("Clear") { model.setPasteLastHotkey("") }
-              .accessibilityLabel("Clear paste last dictation shortcut")
-              .fixedSize()
+        .help("A second shortcut: hold it to record, release to finish. A quick tap discards the take.")
+        // Disclosed: locking only means something once hold-to-talk is set.
+        if !model.holdHotkey.isEmpty {
+          SettingsRow("Double-tap to lock",
+                      note: "Tap twice quickly to keep recording hands-free; press again to finish.",
+                      child: true) {
+            Toggle("Double-tap to lock", isOn: Binding(get: { model.holdDoubleTapLock },
+                                                       set: model.setHoldDoubleTapLock))
+              .labelsHidden()
           }
         }
-      }
-      SettingsRow("Cancel recording",
-                  note: "Another shortcut to discard a take.") {
-        HStack(spacing: 8) {
-          ShortcutRecorder("Cancel recording shortcut", value: model.cancelHotkey, isEnabled: model.editable,
-                           onCapture: { model.setCancelHotkey($0) },
-                           onRecordingChange: model.onShortcutRecordingChange)
-            .fixedSize()
-          if !model.cancelHotkey.isEmpty {
-            Button("Clear") { model.setCancelHotkey("") }
-              .accessibilityLabel("Clear cancel recording shortcut")
+        SettingsRow("Paste last dictation", note: "Paste again without sending.") {
+          HStack(spacing: 8) {
+            ShortcutRecorder("Paste last dictation shortcut", value: model.pasteLastHotkey, isEnabled: model.editable,
+                             onCapture: { model.setPasteLastHotkey($0) },
+                             onRecordingChange: model.onShortcutRecordingChange)
               .fixedSize()
+            if !model.pasteLastHotkey.isEmpty {
+              Button("Clear") { model.setPasteLastHotkey("") }
+                .accessibilityLabel("Clear paste last dictation shortcut")
+                .fixedSize()
+            }
+          }
+        }
+        SettingsRow("Cancel recording",
+                    note: "Another shortcut to discard a take.") {
+          HStack(spacing: 8) {
+            ShortcutRecorder("Cancel recording shortcut", value: model.cancelHotkey, isEnabled: model.editable,
+                             onCapture: { model.setCancelHotkey($0) },
+                             onRecordingChange: model.onShortcutRecordingChange)
+              .fixedSize()
+            if !model.cancelHotkey.isEmpty {
+              Button("Clear") { model.setCancelHotkey("") }
+                .accessibilityLabel("Clear cancel recording shortcut")
+                .fixedSize()
+            }
           }
         }
       }
@@ -412,9 +409,7 @@ struct SettingsView: View {
       microphoneRow
     }
     SettingsCard("While recording") {
-      SettingsRow("Other audio while recording",
-                  note: "Lower or mute audio after the start sound.",
-                  first: true, stacked: true) {
+      SettingsRow("Other audio", first: true) {
         KhulumaSegments(label: "Other audio while recording",
                         options: AudioDucking.allCases.map { (value: $0, title: $0.title) },
                         selection: Binding(get: { model.audioDucking }, set: model.selectAudioDucking),
@@ -424,15 +419,14 @@ struct SettingsView: View {
         Toggle("Skip silent takes", isOn: Binding(get: { model.silenceGate }, set: model.setSilenceGate))
           .labelsHidden()
       }
-      SettingsRow("Keep Mac awake", note: "Stops the Mac sleeping during long dictation.") {
+      SettingsRow("Keep Mac awake") {
         Toggle("Keep Mac awake", isOn: Binding(get: { model.keepAwakeWhileRecording },
                                                set: model.setKeepAwakeWhileRecording))
           .labelsHidden()
       }
     }
     SettingsCard("On-screen indicator") {
-      SettingsRow("Show on-screen indicator",
-                  note: "A small recording and transcribing marker on the screen.", first: true) {
+      SettingsRow("Show on-screen indicator", first: true) {
         Toggle("Show on-screen indicator", isOn: Binding(get: { model.showRecordingHUD },
                                                          set: model.setShowRecordingHUD))
           .labelsHidden()
@@ -703,7 +697,7 @@ struct SettingsView: View {
     let inherited = global ? "Default (On)" : "Default (Off)"
     let selected = value.map { $0 ? "true" : "false" } ?? "default"
     return VStack(alignment: .leading, spacing: 4) {
-      Text(title).font(.caption).foregroundStyle(.secondary)
+      Text(title).font(.system(size: 12)).foregroundStyle(.secondary)
       KhulumaDropdown(value.map { $0 ? "On" : "Off" } ?? inherited,
                       items: [.choice(inherited, "default"), .choice("On", "true"), .choice("Off", "false")],
                       selected: selected, expands: true, maxWidth: 135,
@@ -881,7 +875,7 @@ struct SettingsView: View {
 
   @ViewBuilder private var cloud: some View {
     Text("Audio only leaves this Mac when you choose Scribe or Transcribe with Cloud.")
-      .font(.caption).foregroundStyle(.secondary)
+      .font(.system(size: 12)).foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true)
       .padding(.top, 8)
     SettingsCard("OpenAI") {
@@ -982,10 +976,10 @@ struct SettingsView: View {
       get: { model.openDetails.contains(title) },
       set: { if $0 { model.openDetails.insert(title) } else { model.openDetails.remove(title) } }
     ), content: content) {
-      Text(title).fixedSize(horizontal: false, vertical: true)
+      Text(title).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
       if !summary.isEmpty {
-        Text(summary).font(.caption).foregroundStyle(.secondary)
+        Text(summary).font(.system(size: 12)).foregroundStyle(.secondary)
           .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
       }
     }
@@ -1222,7 +1216,7 @@ struct SettingsView: View {
           ProgressView(value: fraction ?? 0)
             .progressViewStyle(.linear)
           Text(fraction.map { "\(Int(($0 * 100).rounded()))%" } ?? "Starting…")
-            .font(.caption)
+            .font(.system(size: 12))
             .foregroundStyle(.secondary)
             .frame(width: 62, alignment: .trailing)
             .monospacedDigit()
@@ -1256,7 +1250,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 2) {
           Text("Manage Vocabulary")
           Text("Edit fillers, brands, other words and examples.")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.system(size: 12)).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
         Spacer(minLength: 10)
@@ -1390,7 +1384,7 @@ struct SettingsView: View {
       items.append(.choice(microphoneLabel(option), option.uid ?? "", enabled: option.connected))
     }
     let selected = choice.options.first { ($0.uid ?? "") == tag }
-    return SettingsRow("", footnote: choice.note ?? "A change applies from the next take.",
+    return SettingsRow("", footnote: choice.note,
                        first: true, stacked: true) {
       KhulumaDropdown(selected.map { microphoneLabel($0) } ?? "System Default",
                       items: items, selected: tag, expands: true,
@@ -1488,7 +1482,7 @@ private struct SidebarRow: View {
         RingMark(symbol: page.symbol, size: 22, tint: selected ? Ember.accent : Ink.color.opacity(0.7))
         if !collapsed {
           Text(page.title)
-            .font(.system(size: 14, weight: selected ? .semibold : .regular))
+            .font(.system(size: 15, weight: selected ? .semibold : .medium))
             .foregroundStyle(selected ? Ember.selectedText : ThemeColor.primary)
             .lineLimit(1)
         }
@@ -1529,7 +1523,7 @@ private struct SettingsCard<Content: View>: View {
     let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
     VStack(spacing: 0) {
       Text(title)
-        .font(.system(size: 13, weight: .semibold))
+        .font(.system(size: 14, weight: .semibold))
         .foregroundStyle(.primary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
@@ -1540,7 +1534,7 @@ private struct SettingsCard<Content: View>: View {
     }
     .clipShape(shape)
     .overlay(shape.strokeBorder(Ink.rule, lineWidth: 0.5))
-    .padding(.top, 14)
+    .padding(.top, 11)
     .id(title)
   }
 }
@@ -1591,21 +1585,21 @@ private struct SettingsRow<Control: View>: View {
             control.frame(maxWidth: .infinity, alignment: .leading)
           }
         } else {
-          HStack(alignment: .center, spacing: 16) {
+          HStack(alignment: .center, spacing: 6) {
             text
-            Spacer(minLength: 8)
+            Spacer(minLength: 2)
             control
           }
         }
         if let footnote {
-          Text(footnote).font(.caption).foregroundStyle(.secondary)
+          Text(footnote).font(.system(size: 12)).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 5)
         }
       }
       .padding(.horizontal, 14)
-      .padding(.vertical, 9)
+      .padding(.vertical, 8)
       .background(child ? Surface.well.opacity(0.6) : ThemeColor.clear)
     }
   }
@@ -1623,12 +1617,12 @@ private struct SettingsRow<Control: View>: View {
           // Long titles wrap: a fixed width would push the row past the page,
           // squashing the sidebar's icons.
           Text(title)
-            .fontWeight(warning ? .semibold : .regular)
+            .font(.system(size: 14, weight: warning ? .semibold : .regular))
             .fixedSize(horizontal: false, vertical: true)
         }
       }
       if let note {
-        Text(note).font(.caption).foregroundStyle(.secondary)
+        Text(note).font(.system(size: 12)).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
       }
     }
@@ -1659,10 +1653,10 @@ private struct ModelTile: View {
           .padding(.top, 1)
         VStack(alignment: .leading, spacing: 1) {
           Text(title)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 14, weight: .semibold))
             .fixedSize(horizontal: false, vertical: true)
           Text(detail)
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.system(size: 12)).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
         Spacer(minLength: 0)

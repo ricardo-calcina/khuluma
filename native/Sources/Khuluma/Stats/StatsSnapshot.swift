@@ -102,6 +102,10 @@ enum StatsSnapshot {
         model.page = page
         save("settings-\(page.rawValue)", view: AnyView(SettingsView(model: model)), width: 560, height: 634)
       }
+      let shortcuts = try UISettingsFixture().model()
+      shortcuts.page = .recording
+      shortcuts.openDetails.insert("More shortcuts")
+      save("settings-shortcuts", view: AnyView(SettingsView(model: shortcuts)), width: 560, height: 634)
       let searchSettings = try UISettingsFixture().model()
       searchSettings.search = "paste"
       save("settings-search", view: AnyView(SettingsView(model: searchSettings)), width: 560, height: 420)
@@ -322,6 +326,8 @@ enum StatsSnapshot {
       ("90-days", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 90, celebrating: 50_000)),
       ("30-days", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 30)),
       ("60-days", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 60)),
+      ("hours", StatsModel(stats: fullStats, updatedAt: updated, activityView: .hours)),
+      ("models", StatsModel(stats: fullStats, updatedAt: updated, activityView: .models)),
       ("30-days-bars", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 30, activityView: .bars)),
       ("60-days-bars", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 60, activityView: .bars)),
       ("90-days-bars", StatsModel(stats: fullStats, updatedAt: updated, rangeDays: 90, activityView: .bars)),

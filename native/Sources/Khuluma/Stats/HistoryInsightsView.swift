@@ -4,10 +4,12 @@ import SwiftUI
 /// Recent History can cover a different period from the ledger charts.
 struct HistoryInsightsView: View {
   let updatedAt: Date?
+  let performance: Bool
   @StateObject private var model: HistoryInsightsModel
 
-  init(updatedAt: Date?, fixture: Bool, previewApps: Bool = false) {
+  init(updatedAt: Date?, fixture: Bool, performance: Bool = false, previewApps: Bool = false) {
     self.updatedAt = updatedAt
+    self.performance = performance
     _model = StateObject(wrappedValue: HistoryInsightsModel(fixture: fixture, previewApps: previewApps))
   }
 
@@ -18,10 +20,14 @@ struct HistoryInsightsView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      activity
-      if let data = model.data, data.count > 0 {
-        SectionRule()
-        ModelPerformanceView(data: data)
+      if performance {
+        if let data = model.data, data.count > 0 {
+          ModelPerformanceView(data: data)
+        } else {
+          Text(model.message).font(.callout).foregroundStyle(.secondary)
+        }
+      } else {
+        activity
       }
     }
     .task(id: Request(updatedAt: updatedAt, includeApps: model.showApps)) {
@@ -56,11 +62,12 @@ struct HistoryInsightsView: View {
     let start = first.formatted(date: .abbreviated, time: .omitted)
     let end = last.formatted(date: .abbreviated, time: .omitted)
     let dates = start == end ? start : "\(start) – \(end)"
-    return "Recent History · \(count) dictation\(count == 1 ? "" : "s") · \(dates) · Up to \(HistoryInsights.fileLimit) files"
+    return "\(count) dictation\(count == 1 ? "" : "s") · \(dates) · Up to \(HistoryInsights.fileLimit) files"
   }
 
   private func hours(_ counts: [Int]) -> some View {
     let peak = max(1, counts.max() ?? 0)
+    let height: CGFloat = model.showApps ? 48 : 122
     return HStack(alignment: .bottom, spacing: 4) {
       ForEach(counts.indices, id: \.self) { hour in
         let count = counts[hour]
@@ -72,10 +79,10 @@ struct HistoryInsightsView: View {
             shape.fill(Ink.track).frame(height: 3)
             if count > 0 {
               shape.fill(Ember.vertical)
-                .frame(height: max(4, 48 * CGFloat(count) / CGFloat(peak)))
+                .frame(height: max(4, height * CGFloat(count) / CGFloat(peak)))
             }
           }
-          .frame(height: 48, alignment: .bottom)
+          .frame(height: height, alignment: .bottom)
           Text(hour.isMultiple(of: 3) ? String(label.prefix(2)) : " ")
             .monospacedDigit().font(.caption2).foregroundStyle(.secondary)
         }
