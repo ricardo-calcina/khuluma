@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Experimental T3 delivery rechecks the original composer, including visible drafts and attachments, and recognises chats created by agents.
+- A second launch now skips live recordings still owned by another process. Restoring a long recording uses less memory.
+- The local timing report groups warm Cohere deliveries by build. It includes the cost of retries and distinguishes short and full final passes.
+
 - Find settings with ⌘F. Delivery has its own page for pasting, sending and app rules. Keep microphone ready moved to Advanced → Experiments.
 - Local agents can find controls by name, preview settings without saving and adjust more preferences, including Sentence undo, live transcription and sound events.
 

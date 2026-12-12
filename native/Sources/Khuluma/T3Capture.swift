@@ -39,15 +39,26 @@ enum T3Capture {
     }
   }
 
-  static func isFocused(_ app: NSRunningApplication, target: T3Target) -> Bool {
-    guard let now = capture(app) else { return false }
-    return now.address == target.address
-      && CFEqual(now.field, target.field)
+  static func route(_ app: NSRunningApplication, target: T3Target, autoSend: Bool,
+                    afterPaste: Bool = false) -> StartingRoute {
+    guard let current = inspect(app, pinned: target.field),
+          current.target.address == target.address,
+          !afterPaste || current.hasText else { return .keep }
+    return StartingRoute.decide(.t3(startedEmpty: target.empty, stillEmpty: current.target.empty),
+                                focused: current.focused, autoSend: autoSend, afterPaste: afterPaste)
   }
 
   static func capture(_ app: NSRunningApplication) -> T3Target? {
-    guard app.bundleIdentifier == bundleID, app.isActive, !app.isTerminated, AXIsProcessTrusted()
-    else { return nil }
+    guard let current = inspect(app, pinned: nil), current.focused == true else { return nil }
+    return current.target
+  }
+
+  /// Re-read the original field even while looking at a different app or
+  /// an in-window preview. Never substitute the editor that has focus now.
+  private static func inspect(_ app: NSRunningApplication, pinned: AXUIElement?)
+    -> (target: T3Target, focused: Bool?, hasText: Bool)? {
+    guard app.bundleIdentifier == bundleID, !app.isTerminated, AXIsProcessTrusted(),
+          pinned != nil || app.isActive else { return nil }
     let deadline = ContinuousClock.now + .milliseconds(30)
     func read(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
       guard ContinuousClock.now < deadline, AXUIElementSetMessagingTimeout(node, 0.01) == .success
@@ -64,22 +75,19 @@ enum T3Capture {
       (read(node, "AXDOMClassList") as? [String])?.contains(name) == true
     }
     let root = AXUIElementCreateApplication(app.processIdentifier)
-    guard let field = element(root, kAXFocusedUIElementAttribute),
+    guard let field = pinned ?? element(root, kAXFocusedUIElementAttribute),
           read(field, kAXRoleAttribute) as? String == kAXTextAreaRole,
           hasClass(field, "composer-tiptap") else { return nil }
 
     // Empty ProseMirror editors can report one character for the trailing
     // break. Require the empty paragraph and placeholder, never read AXValue.
-    func emptyEditor() -> Bool {
-      guard let length = read(field, kAXNumberOfCharactersAttribute) as? Int, (0...1).contains(length),
-            let children = read(field, kAXChildrenAttribute) as? [AXUIElement], children.count == 1,
-            read(children[0], kAXSubroleAttribute) as? String == "AXEmptyGroup",
-            let parent = element(field, kAXParentAttribute),
-            let grid = read(parent, kAXChildrenAttribute) as? [AXUIElement], grid.count == 2,
-            CFEqual(grid[0], field), hasClass(grid[1], "pointer-events-none") else { return false }
-      return true
-    }
-    var empty = emptyEditor()
+    let length = read(field, kAXNumberOfCharactersAttribute) as? Int
+    guard let length, let children = read(field, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
+    let paragraph = children.count == 1 && children.first.flatMap {
+      read($0, kAXSubroleAttribute) as? String
+    } == "AXEmptyGroup"
+    var placeholder = false
+    var empty = false
     var composer = false
     var node = field
     for _ in 0..<36 {
@@ -87,21 +95,25 @@ enum T3Capture {
             let role = read(parent, kAXRoleAttribute) as? String else { return nil }
       if role == "AXWebArea" {
         guard composer, let url = read(parent, kAXURLAttribute) as? URL,
-              let address = T3Address(url),
-              let focused = element(root, kAXFocusedUIElementAttribute), CFEqual(focused, field),
-              app.isActive, ContinuousClock.now < deadline else { return nil }
-        return T3Target(address: address, empty: empty, field: field)
+              let address = T3Address(url) else { return nil }
+        let active = app.isActive
+        let focused: Bool? = active
+          ? element(root, kAXFocusedUIElementAttribute).map { CFEqual($0, field) }
+          : false
+        guard active == app.isActive, !app.isTerminated, ContinuousClock.now < deadline else { return nil }
+        return (T3Target(address: address, empty: empty, field: field), focused, length > 0 && !paragraph)
       }
-      if !composer {
-        if hasClass(parent, "group/composer-surface") {
-          composer = true
-          // An extra context row may hold attachments. Unknown layouts must
-          // stay on the foreground path so submission uses T3's own editor.
-          if empty {
-            guard let rows = read(parent, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
-            empty = rows.count == 2 && CFEqual(rows[0], node)
-              && read(rows[1], kAXSubroleAttribute) as? String == "AXEmptyGroup"
-          }
+      if CFEqual(node, field), paragraph,
+         let grid = read(parent, kAXChildrenAttribute) as? [AXUIElement], grid.count == 2 {
+        placeholder = CFEqual(grid[0], field) && hasClass(grid[1], "pointer-events-none")
+      }
+      if !composer, hasClass(parent, "group/composer-surface") {
+        composer = true
+        if placeholder, let rows = read(parent, kAXChildrenAttribute) as? [AXUIElement] {
+          empty = StartingRoute.emptyComposer(
+            characterCount: length, emptyParagraph: paragraph, placeholder: placeholder,
+            rowCount: rows.count, editorFirst: rows.first.map { CFEqual($0, node) } == true,
+            emptyFooter: rows.count == 2 && read(rows[1], kAXSubroleAttribute) as? String == "AXEmptyGroup")
         }
       }
       node = parent

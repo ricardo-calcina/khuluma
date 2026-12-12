@@ -42,7 +42,14 @@ public struct NativeTranscriber: Sendable {
 
     public init() {}
 
-    public func pass(_ flow: String) -> PassTiming? { passes.first { $0.flow == flow } }
+    /// A live final pass can issue more than one request with the same flow.
+    public func pass(_ flow: String) -> PassTiming? {
+      let matching = passes.filter { $0.flow == flow }
+      guard !matching.isEmpty else { return nil }
+      let model = matching.compactMap(\.daemonMs)
+      return PassTiming(flow: flow, elapsedMs: matching.reduce(0) { $0 + $1.elapsedMs },
+                        daemonMs: model.count == matching.count ? model.reduce(0, +) : nil)
+    }
   }
 
   public struct Result: Equatable, Sendable {

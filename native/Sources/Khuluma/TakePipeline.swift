@@ -89,6 +89,8 @@ final class TakePipeline {
         line.add("live_covered", livePrefix.coveredSamples * 1000 / AudioPrep.sampleRate)
         line.add("live_asr", livePrefix.asrMs)
         line.add("live_context", finalContextMs)
+        line.add("live_window", finalWindow?.rawValue)
+        line.add("live_tail", (samples.count - livePrefix.coveredSamples) * 1000 / AudioPrep.sampleRate)
         if finalFallback { line.add("live_final", "tail_only") }
       } else if live != nil {
         line.add("live", "fallback")
@@ -113,6 +115,7 @@ final class TakePipeline {
     // with still match.
     var livePrefix: LiveSession.Prefix?
     var liveReason: String?
+    var finalWindow: LiveTranscript.FinalPass.Window?
     var finalContextMs: Int?
     var finalFallback = false
     if let live {
@@ -163,6 +166,7 @@ final class TakePipeline {
             provider: transcription.provider, covered: covered, total: samples.count,
             prefix: prefix.text, forced: livePrefix.forced > 0
           ) { try pass(from: $0, spans: windowSpans, settings: windowSettings) }
+          finalWindow = final.window
           let windowStartMs = final.start * 1000 / AudioPrep.sampleRate
           var result = final.result
           finalContextMs = coveredMs - windowStartMs
@@ -181,7 +185,10 @@ final class TakePipeline {
             // No shared words: the tail on its own, as before.
             finalFallback = true
             let tailSpans = SpansBox()
+            let prior = result.timings
             result = try pass(from: covered, spans: tailSpans, settings: transcription)
+            result.timings.prepMs += prior.prepMs
+            result.timings.passes += prior.passes
             let joined = LiveTranscript.join(livePrefix.parts + [
               .init(text: result.transcript, wordSpansMs: tailSpans.value, startMs: coveredMs)])
             result.transcript = joined.text

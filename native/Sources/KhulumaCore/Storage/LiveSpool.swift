@@ -1,5 +1,4 @@
 import Darwin
-import Darwin
 import Foundation
 
 /// The recording on disk while it is being made ("transcribe while
@@ -21,12 +20,21 @@ public struct LiveSpool: Sendable {
     try DataFiles.ensureDirectory(directory)
     let url = directory.appendingPathComponent("\(takeId).pcm")
     let path = url.path
-    let fd = DataFiles.openRetrying(path, O_WRONLY | O_CREAT | O_NOFOLLOW, DataFiles.fileMode)
+    // A second launch can see this name before the first append. Acquire
+    // the lock as part of open, before either side can truncate or recover.
+    let fd = DataFiles.openRetrying(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK,
+                                    DataFiles.fileMode)
     guard fd >= 0 else {
       let code = errno
       throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: path])
     }
-    guard fchmod(fd, DataFiles.fileMode) == 0, ftruncate(fd, 0) == 0 else {
+    var info = stat()
+    guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_nlink == 1,
+          info.st_size == 0 else {
+      close(fd)
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(EEXIST), userInfo: [NSFilePathErrorKey: path])
+    }
+    guard fchmod(fd, DataFiles.fileMode) == 0 else {
       let code = errno
       close(fd)
       throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: path])
@@ -40,15 +48,25 @@ public struct LiveSpool: Sendable {
     return names.filter { $0.hasSuffix(".pcm") }
   }
 
-  /// Turn the listed launch spool files into recovered takes and delete
-  /// it. Returns how many were recovered; a failure leaves the file for the
-  /// next launch, an empty file is just deleted.
+  /// Adopt only closed spool files. A failure leaves the source for the
+  /// next launch. An empty file is just deleted.
   @discardableResult
   public func recoverAll(into recovered: RecoveredTakes, only names: [String]) -> Int {
     var count = 0
-    for name in names where name.hasSuffix(".pcm") {
+    for name in names where name.hasSuffix(".pcm") && !name.contains("/") {
       let url = directory.appendingPathComponent(name)
-      guard let data = try? Data(contentsOf: url) else { continue }
+      let fd = DataFiles.openRetrying(url.path, O_RDONLY | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK)
+      guard fd >= 0 else { continue }
+      defer { close(fd) }
+      var info = stat()
+      guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_nlink == 1,
+            info.st_size <= Int64(UInt32.max) - 36 else { continue }
+      // Read the locked descriptor itself. A short read must never replace
+      // the full recording with a partial WAV.
+      let reader = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+      let data: Data
+      do { data = try reader.readToEnd() ?? Data() } catch { continue }
+      guard data.count == info.st_size else { continue }
       let usable = data.count & ~1
       if usable == 0 {
         try? FileManager.default.removeItem(at: url)
@@ -105,10 +123,11 @@ public struct LiveSpool: Sendable {
 
     public func remove() {
       lock.withLock {
+        // Unlink while still holding the exclusive lock.
+        try? FileManager.default.removeItem(at: url)
         try? handle?.close()
         handle = nil
       }
-      try? FileManager.default.removeItem(at: url)
     }
   }
 }

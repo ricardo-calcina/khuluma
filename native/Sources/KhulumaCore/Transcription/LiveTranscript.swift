@@ -72,12 +72,14 @@ public enum LiveTranscript {
       return max(0, coveredSamples - context)
     }
 
+    public enum Window: String { case normal, short, retry }
+
     /// On a clean pause, try less repeated audio for short Cohere tails.
     /// Keep at least four seconds of overlap. Weak matches and silence
     /// get the original pass before the caller considers a tail-only retry.
     public static func recognize(provider: String, covered: Int, total: Int, prefix: String,
                                  forced: Bool, pass: (Int) throws -> NativeTranscriber.Result)
-      rethrows -> (start: Int, result: NativeTranscriber.Result, merged: String?) {
+      rethrows -> (start: Int, result: NativeTranscriber.Result, merged: String?, window: Window) {
       let normal = windowStart(coveredSamples: covered, totalSamples: total,
                                maxWindowMs: maxWindowMs(provider: provider))
       let rate = AudioPrep.sampleRate
@@ -86,15 +88,15 @@ public enum LiveTranscript {
          prefix.split(whereSeparator: { $0.isWhitespace }).count >= 5 {
         let first = try pass(short)
         if let text = merge(prefix: prefix, window: first.transcript, strict: true) {
-          return (short, first, text)
+          return (short, first, text, .short)
         }
         var retry = try pass(normal)
         retry.timings.prepMs += first.timings.prepMs
         retry.timings.passes += first.timings.passes
-        return (normal, retry, merge(prefix: prefix, window: retry.transcript))
+        return (normal, retry, merge(prefix: prefix, window: retry.transcript), .retry)
       }
       let result = try pass(normal)
-      return (normal, result, merge(prefix: prefix, window: result.transcript))
+      return (normal, result, merge(prefix: prefix, window: result.transcript), .normal)
     }
 
     /// The prefix text extended by the window's words after the cut; the

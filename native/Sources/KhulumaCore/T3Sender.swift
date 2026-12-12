@@ -9,9 +9,18 @@ public struct T3Address: Equatable, Sendable {
     let prefix = "t3code://app/#/"
     guard url.absoluteString.hasPrefix(prefix) else { return nil }
     let parts = url.absoluteString.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
-    guard parts.count == 2, parts.allSatisfy({ UUID(uuidString: String($0)) != nil }) else { return nil }
+    guard parts.count == 2, UUID(uuidString: String(parts[0])) != nil else { return nil }
+    // T3 creates agent-launched conversations with a namespaced identifier.
+    // Accept only this exact form or a UUID, never arbitrary URL components.
+    let id = String(parts[1]).replacingOccurrences(of: "%3A", with: ":")
+    if UUID(uuidString: id) == nil {
+      let prefix = "mcp:launch:"
+      let digest = id.dropFirst(prefix.count)
+      guard id.hasPrefix(prefix), digest.utf8.count == 64,
+            digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+    }
     environmentID = String(parts[0])
-    threadID = String(parts[1])
+    threadID = id
   }
 }
 

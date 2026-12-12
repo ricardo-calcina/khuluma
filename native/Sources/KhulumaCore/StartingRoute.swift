@@ -21,18 +21,33 @@ public enum StartingRoute: Equatable {
   }
 
   public enum Capture {
-    case unavailable, nativeField, t3(empty: Bool)
+    case unavailable, nativeField, t3(startedEmpty: Bool, stillEmpty: Bool)
+  }
+
+  /// Require the standard two-row layout. An attachment adds a context row.
+  /// Even a single character may be a draft without the empty paragraph and placeholder.
+  public static func emptyComposer(characterCount: Int?, emptyParagraph: Bool, placeholder: Bool,
+                                   rowCount: Int, editorFirst: Bool, emptyFooter: Bool) -> Bool {
+    guard let characterCount, (0...1).contains(characterCount) else { return false }
+    return emptyParagraph && placeholder && rowCount == 2 && editorFirst && emptyFooter
   }
 
   case foreground, submitThread, insertText, keep
 
-  public static func decide(_ capture: Capture, focused: Bool, autoSend: Bool) -> Self {
+  public static func decide(_ capture: Capture, focused: Bool?, autoSend: Bool,
+                            afterPaste: Bool = false) -> Self {
+    // An AX timeout is not evidence of focus moving to a preview.
+    guard let focused else { return .keep }
     switch capture {
     case .unavailable: return .keep
     case .nativeField: return focused ? .foreground : .insertText
-    case .t3(let empty):
+    case .t3(let startedEmpty, let stillEmpty):
+      // A draft or attachment appearing during dictation invalidates the
+      // empty target. After our paste, new contents are expected instead.
+      if afterPaste { return focused && !stillEmpty ? .foreground : .keep }
+      guard startedEmpty == stillEmpty else { return .keep }
       if focused { return .foreground }
-      return empty && autoSend ? .submitThread : .keep
+      return startedEmpty && autoSend ? .submitThread : .keep
     }
   }
 }

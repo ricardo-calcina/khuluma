@@ -23,6 +23,9 @@ struct LiveFinalPassTests {
         return .init(transcript: starts.count == 1 ? first : prefix + " Keep the green logo.")
       }
       #expect(starts == seconds)
+      let expected: LiveTranscript.FinalPass.Window = seconds.count > 1 ? .retry :
+        (seconds == [17] || tail == 12 ? .normal : .short)
+      #expect(final.window == expected)
       #expect(final.merged == prefix + " Keep the green logo.")
     }
     let good = "final report on Thursday morning. Keep the green logo."

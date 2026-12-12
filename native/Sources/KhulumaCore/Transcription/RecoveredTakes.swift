@@ -78,10 +78,12 @@ public struct RecoveredTakes: Sendable {
     let data = try Data(contentsOf: url)
     guard data.count >= 44 else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path]) }
     let usable = data.count & ~1
-    let pcm = data.withUnsafeBytes { bytes in
-      Array(UnsafeRawBufferPointer(rebasing: bytes[44..<usable]).bindMemory(to: Int16.self))
+    // Convert directly from the WAV buffer. A ten-minute take otherwise
+    // needs another 19.2 MB of PCM while allocating the Float samples.
+    return data.withUnsafeBytes { bytes in
+      UnsafeRawBufferPointer(rebasing: bytes[44..<usable]).bindMemory(to: Int16.self)
+        .map { Float($0) / 32767 }
     }
-    return pcm.map { Float($0) / 32767 }
   }
 
   /// The take id encoded in a saved file's name.

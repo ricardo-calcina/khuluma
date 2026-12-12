@@ -6,6 +6,10 @@ Use this page for quick diagnosis and high-confidence fixes.
 
 Khuluma shows errors on its menu's first line, and logs each one in `~/Library/Logs/Khuluma/app.log` (**Open Log** in the menu). `tools/khuluma-report.sh` summarises recent takes without printing any text.
 
+**Checking transcription speed**
+
+Run `tools/khuluma-report.sh` for warm Cohere recognition and stop-to-delivery medians by build. A short window reuses the earlier transcript. A retry includes both the short attempt and the longer pass. Open audio is the duration since the last completed segment. Compare similar tail lengths and include retries. Earlier builds do not report window type. Changes to cleanup or Auto-send waits can affect delivery time independently of recognition.
+
 **"Accessibility permission missing: text is on the clipboard"**
 - Fix: in System Settings → Privacy & Security → Accessibility, turn Khuluma on. The text of that take is on the clipboard; paste it by hand.
 - Rebuilding with a different signing identity resets the permission. Use `tools/make-signing-identity.sh` once, so rebuilds keep it.

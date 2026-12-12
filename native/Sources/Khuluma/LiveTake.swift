@@ -76,7 +76,8 @@ final class LiveTake: @unchecked Sendable {
         fed += remaining.count
         feed(remaining)
       }
-      writer?.close()
+      // Keep ownership through transcription or handoff. A second launch
+      // must not recover a take still being processed by this instance.
     }
   }
 
@@ -98,7 +99,8 @@ final class LiveTake: @unchecked Sendable {
       timer?.cancel()
       timer = nil
       session.cancel()
-      writer?.close()
+      // Keep ownership through transcription or handoff. A second launch
+      // must not recover a take still being processed by this instance.
     }
   }
 

@@ -77,6 +77,16 @@ struct TakeDaemonStateTests {
 struct TranscriberTimingTests {
   private let settings = TranscriptionSettings(socketPath: "/s", modelPath: "/m")
 
+  @Test func includesEveryFinalWindowAttempt() {
+    var timings = NativeTranscriber.Timings()
+    timings.passes = [.init(flow: "inline", elapsedMs: 200, daemonMs: 190),
+                      .init(flow: "inline", elapsedMs: 300, daemonMs: 280)]
+    #expect(timings.pass("inline")?.elapsedMs == 500)
+    #expect(timings.pass("inline")?.daemonMs == 470)
+    timings.passes.append(.init(flow: "inline", elapsedMs: 25, daemonMs: nil))
+    #expect(timings.pass("inline")?.daemonMs == nil)
+  }
+
   @Test func recordsEachPassWithTheDaemonsTime() throws {
     let samples = [Float](repeating: 0, count: 16_000 * 13)
     let result = try NativeTranscriber(settings: settings).transcribeTimed(samples: samples, passes: { _, flow in

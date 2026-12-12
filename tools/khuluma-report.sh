@@ -91,6 +91,7 @@ warmups = []        # (ms, trigger)
 unavailable = Counter()
 retries = Counter()
 first_day = last_day = None
+build = None
 
 with open(log_path, encoding="utf-8", errors="replace") as handle:
     for raw in handle:
@@ -98,15 +99,19 @@ with open(log_path, encoding="utf-8", errors="replace") as handle:
         if not match:
             continue
         day = local_day(match.group(1))
+        message = match.group(2)
+        if message.startswith("launch: Khuluma "):
+            launched = re.search(r"[(]build (\d+)[,)]", message)
+            build = int(launched.group(1)) if launched else None
         if day is None or (since and day < since):
             continue
-        message = match.group(2)
         first_day = first_day or day
         last_day = day
 
         if message.startswith("take: "):
             fields = parse_pairs(message[6:])
             fields["_day"] = day
+            fields["_build"] = build
             takes.append(fields)
         elif message.startswith("stop: "):
             found = re.search(r"hotkey→first audio ([\d.]+)ms", message)
@@ -236,7 +241,7 @@ print(f"Native takes delivered: {len(delivered)} ({len(timed)} with daemon timin
 if incomplete:
     print(f"  {incomplete} without daemon timings for every pass (older daemon or a failed tail pass): left out")
 if warm:
-    print(f"  overhead, warm (stop to delivered, minus Parakeet and delivery waits): {spread([overhead(t) for t in warm])}")
+    print(f"  overhead, warm (stop to delivered, minus model time and delivery waits): {spread([overhead(t) for t in warm])}")
     for label, low, high in BUCKETS:
         bucket = [overhead(t) for t in warm if low <= (num(t, "record") or 0) < high]
         if bucket:
@@ -247,7 +252,7 @@ if not_warm:
     print(f"  overhead, not warm ({states_seen}): {spread([overhead(t) for t in not_warm])}")
 if timed:
     print(f"  stop to delivered: {spread([num(t, 'total') for t in timed])}")
-    print(f"  Parakeet (daemon): {spread([num(t, 'full_daemon') + (num(t, 'tail_daemon') or 0) for t in timed])}")
+    print(f"  Speech model (daemon): {spread([num(t, 'full_daemon') + (num(t, 'tail_daemon') or 0) for t in timed])}")
     # The plan's in-process trigger: WAV plus socket cost on warm takes. The
     # residual is request time minus model time, so it also holds any wait
     # behind a request that arrived after the stop-time ping.
@@ -270,6 +275,28 @@ if timed:
 cold = [t for t in delivered if t.get("state") == "cold"]
 if cold:
     print(f"  cold takes, stop to delivered: {spread([num(t, 'total') for t in cold])}")
+
+# Compare delivered warm requests by launch build. ASR includes queueing
+# inside the live session and every stop-time retry, but excludes cleanup.
+cohere = [t for t in delivered if t.get("model") == "cohere-transcribe-2.0-nano"
+          and t.get("state") == "warm" and t["_build"] is not None
+          and num(t, "asr") is not None and num(t, "total") is not None]
+if cohere:
+    print()
+    print("Warm Cohere deliveries by build (median)")
+    for version in sorted({t["_build"] for t in cohere}):
+        group = [t for t in cohere if t["_build"] == version]
+        def summary(rows):
+            return (f"n={len(rows)}  recognition {ms(median([num(t, 'asr') for t in rows]))}"
+                    f"  stop to delivery {ms(median([num(t, 'total') for t in rows]))}")
+        print(f"  {version}: {summary(group)}")
+        for mode in ("short", "retry", "normal"):
+            rows = [t for t in group if t.get("live_window") == mode]
+            if rows:
+                tails = [num(t, "live_tail") for t in rows if num(t, "live_tail") is not None]
+                print(f"    {mode}: {summary(rows)}  open audio {ms(median(tails))}")
+    if build is not None and not any(t["_build"] == build for t in cohere):
+        print(f"  {build}: no warm Cohere deliveries in this window")
 
 # --- Capture start ------------------------------------------------------------
 if first_audio or capturing:

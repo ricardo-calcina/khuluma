@@ -19,6 +19,20 @@ struct T3SenderTests {
     }
   }
 
+  @Test func acceptsOnlyCanonicalAgentLaunchedChats() throws {
+    let root = "t3code://app/#/\(environment)/"
+    let id = "mcp:launch:" + String(repeating: "a0", count: 32)
+    for valid in [id, id.replacingOccurrences(of: ":", with: "%3A")] {
+      let url = try #require(URL(string: root + valid))
+      #expect(T3Address(url)?.threadID == id)
+    }
+    for invalid in [String(id.dropLast()), id + "a", id + "?x", id + "/draft",
+                    id.replacingOccurrences(of: "a0", with: "zz"), "mcp:other:" + id] {
+      let url = try #require(URL(string: root + invalid))
+      #expect(T3Address(url) == nil)
+    }
+  }
+
   private func fixture() throws -> T3Address {
     for name in ["userdata", "bin"] {
       try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)

@@ -20,18 +20,16 @@ enum StartingTarget {
   }
 
   func isFocused(afterPaste: Bool) -> Bool {
-    switch self {
-    case .thread(let app, let target): return T3Capture.isFocused(app, target: target)
-    case .field(let field): return field.isFocused(afterPaste: afterPaste)
-    case .unavailable: return false
-    }
+    route(autoSend: false, afterPaste: afterPaste) == .foreground
   }
 
-  private var captureKind: StartingRoute.Capture {
+  private func route(autoSend: Bool, afterPaste: Bool) -> StartingRoute {
     switch self {
-    case .thread(_, let target): return .t3(empty: target.empty)
-    case .field: return .nativeField
-    case .unavailable: return .unavailable
+    case .thread(let app, let target):
+      return T3Capture.route(app, target: target, autoSend: autoSend, afterPaste: afterPaste)
+    case .field(let field):
+      return StartingRoute.decide(.nativeField, focused: field.isFocused(afterPaste: afterPaste), autoSend: autoSend)
+    case .unavailable: return .keep
     }
   }
 
@@ -43,8 +41,8 @@ enum StartingTarget {
 
   /// Only the foreground path can use the clipboard or post keys.
   func deliver(_ text: String, autoSend: Bool, foreground: () throws -> String?) throws -> String? {
-    let focused = DispatchQueue.main.sync { isFocused(afterPaste: false) }
-    switch StartingRoute.decide(captureKind, focused: focused, autoSend: autoSend) {
+    let destination = DispatchQueue.main.sync { route(autoSend: autoSend, afterPaste: false) }
+    switch destination {
     case .foreground:
       return try foreground()
     case .submitThread:

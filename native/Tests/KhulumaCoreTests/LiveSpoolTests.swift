@@ -76,6 +76,59 @@ struct LiveSpoolTests {
     #expect(try wavPCM(wav) == [123, -456])
   }
 
+  @Test func secondLaunchSkipsAnOpenRecordingEvenBeforeItsFirstSample() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let spool = LiveSpool(directory: dir.appendingPathComponent("live"))
+    let recovered = RecoveredTakes(directory: dir.appendingPathComponent("recovered"))
+    let writer = try spool.open(takeId: "active")
+    defer { writer.close() }
+    let names = spool.snapshotNames()
+    #expect(names == ["active.pcm"])
+    #expect(spool.recoverAll(into: recovered, only: names) == 0)
+    #expect(writer.append([0.25]))
+    #expect(spool.recoverAll(into: recovered, only: names) == 0)
+    #expect(recovered.all().isEmpty)
+    #expect(writer.append([-0.5]))
+    writer.close()
+    #expect(spool.recoverAll(into: recovered, only: names) == 1)
+    let wav = try #require(recovered.all().first)
+    #expect(try wavPCM(wav) == WAVEncoder.pcm16([0.25, -0.5]))
+  }
+
+  @Test func duplicateWriterAndFailedHandoffPreserveTheOriginalRecording() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let spool = LiveSpool(directory: dir.appendingPathComponent("live"))
+    let writer = try spool.open(takeId: "pending")
+    #expect(writer.append([0.25, -0.5]))
+    writer.close()
+    #expect(throws: (any Error).self) { try spool.open(takeId: "pending").close() }
+
+    let blocked = dir.appendingPathComponent("blocked")
+    try Data().write(to: blocked)
+    let names = spool.snapshotNames()
+    #expect(spool.recoverAll(into: RecoveredTakes(directory: blocked), only: names) == 0)
+    #expect(try Data(contentsOf: writer.url).count == 4)
+    let recovered = RecoveredTakes(directory: dir.appendingPathComponent("recovered"))
+    #expect(spool.recoverAll(into: recovered, only: names) == 1)
+    let wav = try #require(recovered.all().first)
+    #expect(try wavPCM(wav) == WAVEncoder.pcm16([0.25, -0.5]))
+  }
+
+  @Test func recoverySkipsSymbolicLinks() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let spool = LiveSpool(directory: dir)
+    let target = dir.appendingPathComponent("other")
+    try Data([1, 2]).write(to: target)
+    try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("link.pcm"), withDestinationURL: target)
+    let recovered = RecoveredTakes(directory: dir.appendingPathComponent("recovered"))
+    #expect(spool.recoverAll(into: recovered, only: spool.snapshotNames()) == 0)
+    #expect(recovered.all().isEmpty)
+    #expect(spool.snapshotNames() == ["link.pcm"])
+  }
+
   @Test func openingASpoolsSymbolicLinkLeavesItsTargetUntouched() throws {
     let dir = try scratch()
     defer { try? FileManager.default.removeItem(at: dir) }
