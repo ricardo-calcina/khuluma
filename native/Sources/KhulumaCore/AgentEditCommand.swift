@@ -10,7 +10,10 @@ public enum AgentEditCommand {
     if let issue = AppRuntimePaths.isolationIssue(environment: environment, home: home) {
       throw DataFiles.Failure(issue)
     }
-    return try run(args, folder: AppRuntimePaths.support)
+    let defaults = AppRuntimePaths.isolated ? AppRuntimePaths.defaults
+      : UserDefaults(suiteName: "com.ricardo-nth.khuluma")
+    guard let defaults else { throw Invalid("Cannot open Khuluma preferences.") }
+    return try run(args, folder: AppRuntimePaths.support, defaults: defaults)
   }
 
   /// Called after a successful command to decide whether to notify the app.
@@ -19,7 +22,7 @@ public enum AgentEditCommand {
     return command == ["settings", "set"] || command == ["vocab", "add"]
   }
 
-  static func run(_ args: [String], folder: URL) throws -> String {
+  static func run(_ args: [String], folder: URL, defaults: UserDefaults? = nil) throws -> String {
     var fields = args
     let json = fields.contains("--json")
     if let index = fields.firstIndex(of: "--json") { fields.remove(at: index) }
@@ -29,12 +32,14 @@ public enum AgentEditCommand {
       throw Invalid("Unknown or misplaced option.")
     }
     switch (fields.first, fields.dropFirst().first, fields.count, brand) {
-    case ("settings", "list", 2, false), ("settings", "get", 3, false), ("settings", "set", 4, false):
-      return try settings(fields, folder: folder, json: json)
+    case ("settings", "find", _, false):
+      return try find(fields.dropFirst(2).joined(separator: " "), folder: folder, defaults: defaults, json: json)
+    case ("settings", "preview", 4, false), ("settings", "list", 2, false), ("settings", "get", 3, false), ("settings", "set", 4, false):
+      return try settings(fields, folder: folder, defaults: defaults, json: json)
     case ("vocab", "list", 2, false), ("vocab", "add", 4, _):
       return try vocabulary(fields, folder: folder, brand: brand, json: json)
     default:
-      throw Invalid("Use settings list, get KEY or set KEY VALUE, or vocab list or add HEARD WRITE [--brand].")
+      throw Invalid("Use settings find [WORDS], list, get KEY, preview KEY VALUE or set KEY VALUE, or vocab list or add HEARD WRITE [--brand].")
     }
   }
 
@@ -50,9 +55,11 @@ public enum AgentEditCommand {
 
   /// Only explicitly listed scalar values are visible or writable. Never serialize
   /// the full document, which can include personal paths and unknown keys.
-  private static func values(_ s: AppSettings) -> [String: Any] {
+  private static func values(_ s: AppSettings, defaults: UserDefaults?) -> [String: Any] {
     let level = CleanupLevel(enabled: s.cleanup.enabled, repeatsLevel: String(s.cleanup.repeatsLevel))
-    return [
+    var result: [String: Any] = [
+      "inline.restore_clipboard": s.inline.restoreClipboard,
+      "transcription.language": s.transcription.language,
       "audio.sounds.enabled": s.sounds.enabled,
       "history.typing_wpm": s.history.typingWpm,
       "cleanup.level": level?.rawValue ?? "custom",
@@ -69,13 +76,55 @@ public enum AgentEditCommand {
       "hud.no_speech_style": s.hud.noSpeechStyle.rawValue,
       "hud.transcribing_casing": s.hud.transcribingCasing.rawValue,
     ]
+    for event in AppSettings.soundEvents {
+      result["audio.sounds.\(event).enabled"] = s.sounds.sound(event).enabled
+    }
+    for topic in SettingTopic.all {
+      if let pref = topic.preference, let key = topic.key {
+        result[key] = defaults?.bool(forKey: pref) ?? false
+      }
+    }
+    return result
   }
 
-  private static func settings(_ fields: [String], folder: URL, json: Bool) throws -> String {
-    var result = values(try readSettings(folder))
+  private static func find(_ query: String, folder: URL, defaults: UserDefaults?, json: Bool) throws -> String {
+    let current = values(try readSettings(folder), defaults: defaults)
+    let topics = SettingTopic.find(query)
+    let rows: [[String: Any]] = topics.map { topic in
+      var item: [String: Any] = ["title": topic.title, "page": topic.page, "section": topic.card,
+                                 "hint": topic.hint, "writable": topic.key != nil]
+      item["disclosure"] = topic.disclosure
+      if let key = topic.key {
+        item["key"] = key
+        item["value"] = current[key]
+        item["choices"] = topic.choices
+      }
+      return item
+    }
+    if json {
+      return String(decoding: try JSONSerialization.data(withJSONObject: rows, options: .sortedKeys), as: UTF8.self)
+    }
+    if topics.isEmpty { return "No settings found. Try fewer words." }
+    return topics.map { topic in
+      let path = [topic.page, topic.card, topic.disclosure, topic.title].compactMap { $0 }
+        .reduce(into: [String]()) { if $0.last != $1 { $0.append($1) } }.joined(separator: " → ")
+      var line = path + "  (in app)"
+      if let key = topic.key, let value = current[key] {
+        line = path + "  " + key + " = " + String(describing: value)
+        if !topic.choices.isEmpty { line += "  [" + topic.choices.joined(separator: ", ") + "]" }
+      }
+      return topic.hint.isEmpty ? line : line + "\n  " + topic.hint
+    }.joined(separator: "\n")
+  }
+
+  private static func settings(_ fields: [String], folder: URL, defaults: UserDefaults?, json: Bool) throws -> String {
+    var saved = try readSettings(folder)
+    var result = values(saved, defaults: defaults)
     if fields.count >= 3 {
       let key = fields[2]
-      guard result[key] != nil else { throw Invalid("Unsupported setting. See settings list.") }
+      guard result[key] != nil, let topic = SettingTopic.all.first(where: { $0.key == key }) else {
+        throw Invalid("Unsupported setting. Use settings find to locate the control.")
+      }
       if fields.count == 4 {
         // Some cleanup controls use a shorter key inside the app.
         let storeKey: String
@@ -84,10 +133,29 @@ public enum AgentEditCommand {
           storeKey = "clean." + key.dropFirst("cleanup.".count)
         default: storeKey = key
         }
-        let saved = try SettingsStore(folder: folder).set(storeKey, value: fields[3])
-        result = values(saved)
+        let preview = fields[1] == "preview"
+        if let pref = topic.preference {
+          guard let defaults, let value = Bool(fields[3]) else { throw Invalid("Use true or false.") }
+          if !preview {
+            defaults.set(value, forKey: pref)
+            guard defaults.synchronize(), defaults.bool(forKey: pref) == value else {
+              throw Invalid("Could not verify the preference. Check Settings.")
+            }
+          }
+          result[key] = value
+        } else {
+          if preview {
+            let apply = try SettingsStore.validate(storeKey, fields[3], directoryExists: { _ in false }, home: "")
+            apply(&saved)
+          } else {
+            saved = try SettingsStore(folder: folder).set(storeKey, value: fields[3])
+          }
+          result = values(saved, defaults: defaults)
+        }
       }
-      result = result.filter { $0.key == key }
+      // Presets also change enabled and repeat level. Show both effects in previews.
+      let related = ["cleanup.level", "cleanup.enabled", "cleanup.repeats_level"]
+      result = result.filter { $0.key == key || (fields[1] == "preview" && related.contains(key) && related.contains($0.key)) }
     }
     if json {
       let data = try JSONSerialization.data(withJSONObject: result, options: .sortedKeys)

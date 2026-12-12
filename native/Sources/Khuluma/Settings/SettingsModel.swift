@@ -34,7 +34,7 @@ final class SettingsModel: ObservableObject {
   @Published private(set) var keepAwakeWhileRecording: Bool
   @Published private(set) var showRecordingHUD: Bool
   @Published private(set) var liveTranscription: Bool
-  /// Labs: run the microphone between takes for a 0.5 s pre-roll. Off by default.
+  /// Experiments: run the microphone between takes for a 0.5 s pre-roll. Off by default.
   @Published private(set) var keepMicReady: Bool
   /// The chosen input (nil = System Default), as UID and the name it had.
   @Published private(set) var microphone: AudioInput?
@@ -54,8 +54,10 @@ final class SettingsModel: ObservableObject {
   private var statusClear: DispatchWorkItem?
   @Published var loginStatus = LoginItem.status
   /// The Settings tab's page. Kept here so it survives tab switches; not saved.
+  @Published var search = ""
+  @Published var openDetails: Set<String> = []
   @Published var page: SettingsPage = .recording {
-    didSet { clearKeyDrafts() }
+    didSet { clearKeyDrafts(); openDetails.removeAll() }
   }
   /// Where the ElevenLabs key was found (never the key itself).
   @Published private(set) var keySource: ScribeCredential.Source?
@@ -492,6 +494,18 @@ final class SettingsModel: ObservableObject {
   }
 
   /// Read when each take starts, so a change applies from the next take.
+  func reloadHelperPreferences() {
+    defaults.synchronize()
+    voiceEditing = defaults.bool(forKey: "voiceEditing")
+    liveTranscription = defaults.bool(forKey: Self.liveTranscriptionKey)
+    keepAwakeWhileRecording = defaults.bool(forKey: Self.keepAwakeWhileRecordingKey)
+    let visible = defaults.bool(forKey: Self.showRecordingHUDKey)
+    if visible != showRecordingHUD {
+      showRecordingHUD = visible
+      onWhileRecordingChange()
+    }
+  }
+
   func setVoiceEditing(_ on: Bool) {
     voiceEditing = on
     if !preview || isolated { defaults.set(on, forKey: "voiceEditing") }

@@ -17,7 +17,7 @@ import KhulumaCore
 /// engines and the notice our own selection posts are ignored
 /// (`InputEnginePolicy`). Never losing a take comes first.
 ///
-/// "Keep microphone ready" (Settings › Labs, off by default) runs the
+/// "Keep microphone ready" (Settings › Advanced, off by default) runs the
 /// engine while idle: its buffers go only into a 500 ms `PreRollRing`, and
 /// a take that starts on that running engine begins with the ring's
 /// contents. Off, or whenever the idle engine isn't usable, a take starts

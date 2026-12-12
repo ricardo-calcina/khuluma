@@ -25,7 +25,7 @@ Khuluma shows errors on its menu's first line, and logs each one in `~/Library/L
 - Khuluma never pastes into its own windows (e.g. Stats). Paste the text by hand.
 
 **Text pasted but not sent, or sent with the wrong key**
-- Check Auto-send in the menu footer, the paste-without-sending key and the App rules on Settings → Text.
+- Check Auto-send in the menu footer, the paste-without-sending key and the App rules on Settings → Delivery.
 - If `settings.json` doesn't parse, Khuluma warns in the menu and uses the last valid settings, or, with none, the defaults with paste-only delivery. Fix the file (**Open Config**), then **Reload Settings**.
 
 ## File transcription

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Find settings with ⌘F. Delivery has its own page for pasting, sending and app rules. Keep microphone ready moved to Advanced → Experiments.
+- Local agents can find controls by name, preview settings without saving and adjust more preferences, including Sentence undo, live transcription and sound events.
+
 - Cohere can finish long dictations faster by reusing more of the transcript after a natural pause. Uncertain overlaps retry with more context.
 - Experimental “T3 or starting app” pins the original T3 chat and brings other apps back to the front to paste. It leaves existing paste targets unchanged.
 

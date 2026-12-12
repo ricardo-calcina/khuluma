@@ -30,13 +30,19 @@ Status checks the local daemon. Logs include selected diagnostic fields. History
 ## Change only what the user requested
 
 ```sh
+khuluma settings find "dictation undo" --json
+khuluma settings find --json
 khuluma settings list --json
 khuluma settings get cleanup.level --json
+khuluma settings preview cleanup.level balanced --json
 khuluma settings set cleanup.level balanced --json
+khuluma settings get cleanup.level --json
 khuluma vocab list --json
 khuluma vocab add "sample brand" "SampleBrand" --brand --json
 ```
 
-Check the current setting before changing it and confirm the result. Cleanup levels are `off`, `light`, `balanced` and `strong`. A manual combination can read as `custom`. Omit `--brand` for an ordinary correction. Vocabulary lists may include personal names. Avoid reading the whole list when adding one requested correction.
+Find controls with the user’s words. Check the current value, preview the requested change, then set it and read it back. Preview does not save. A cleanup preset also changes filler and repeat settings. Explain any relevant side effect. Use the returned page, section and disclosure for app-only controls. Never infer a writable key from a label. The search index includes both editable and app-only controls. Only write entries with `writable: true`. If the installed version lacks find or preview, use settings list and get to discover supported keys. Sentence undo uses `text.sentence_undo`. Live transcription uses `transcription.live` and saves local audio to disk while recording. Cloud, Auto-send, destination, retention and keys stay in the app.
+
+Cleanup levels are `off`, `light`, `balanced` and `strong`. A manual combination can read as `custom`. Omit `--brand` for an ordinary correction. Vocabulary lists may include personal names. Avoid reading the whole list when adding one requested correction.
 
 The app receives a reload signal after a successful change. If validation fails, preserve existing data and report the issue. Use the app for other controls, credentials and resolving unsaved edits. Never edit private JSON files directly or pass secrets as command arguments.

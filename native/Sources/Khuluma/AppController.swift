@@ -98,7 +98,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     // A new choice, or the chosen device coming and going, rebuilds the
     // engine while idle; during a take it waits for the take to end.
     settings.observeMicrophoneChoice { [weak self] in self?.recorder.inputChoiceChanged() }
-    // Labs › Keep microphone ready: the idle engine follows the setting, and
+    // Advanced › Experiments › Keep microphone ready: the idle engine follows the setting, and
     // stops for sleep (restarting on wake while still on).
     settings.onKeepMicReadyChange = { [weak self] in
       self?.recorder.setKeepReady(settings.keepMicReady, reason: settings.keepMicReady ? "setting on" : "setting off")
@@ -157,6 +157,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   @objc private func helperDidWrite(_ notification: Notification) {
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.quit.quitting else { return }
+      self.settingsModel.reloadHelperPreferences()
       self.settingsFile.reload()
       self.statsWindow?.refreshCleanVocabulary()
     }

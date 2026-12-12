@@ -102,6 +102,9 @@ enum StatsSnapshot {
         model.page = page
         save("settings-\(page.rawValue)", view: AnyView(SettingsView(model: model)), width: 560, height: 634)
       }
+      let searchSettings = try UISettingsFixture().model()
+      searchSettings.search = "paste"
+      save("settings-search", view: AnyView(SettingsView(model: searchSettings)), width: 560, height: 420)
       let textSettings = try UISettingsFixture().model()
       textSettings.page = .text
       textSettings.setVoiceEditing(true)
@@ -145,7 +148,7 @@ enum StatsSnapshot {
         ["bundle_id": "com.example.draftpad", "name": "Draftpad", "spoken_formatting": true],
       ])
       let textRules = try textFixture.model()
-      textRules.page = .text
+      textRules.page = .delivery
       save("settings-text-rules", view: AnyView(SettingsView(model: textRules)), width: 560, height: 634)
       // A long app name wraps its title rather than squeezing the sidebar.
       var longRuleFixture = UISettingsFixture()
@@ -154,7 +157,7 @@ enum StatsSnapshot {
          "autosend": true],
       ])
       let longRule = try longRuleFixture.model()
-      longRule.page = .text
+      longRule.page = .delivery
       save("settings-text-long-rule", view: AnyView(SettingsView(model: longRule)), width: 560, height: 634)
 
       // History: today/yesterday/older, a long entry, a not-pasted one and

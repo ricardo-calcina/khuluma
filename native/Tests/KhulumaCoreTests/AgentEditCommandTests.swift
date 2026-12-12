@@ -14,6 +14,47 @@ import Testing
     return try #require(value as? [String: Any])
   }
 
+  @Test func finderMatchesTheActualAllowlistAndProtectsPrivateControls() throws {
+    let list = try object(run("settings", "list", "--json"))
+    let keys = SettingTopic.all.compactMap(\.key)
+    #expect(Set(keys) == Set(list.keys))
+    #expect(keys.count == list.count)
+    #expect(Set(SettingTopic.all.map(\.id)).count == SettingTopic.all.count)
+    #expect(SettingTopic.find("clipboard").first?.key == "inline.restore_clipboard")
+    #expect(SettingTopic.find("auto-send").first?.title == "Auto-send")
+    #expect(SettingTopic.find("dictation undo").first?.key == "text.sentence_undo")
+    #expect(SettingTopic.find("clipboard restore").first?.key == "inline.restore_clipboard")
+    #expect(SettingTopic.find("auto send").allSatisfy { $0.key == nil })
+    #expect(try run("settings", "find", "OpenAI", "--json").contains(#""writable":false"#))
+    #expect(try run("settings", "find", "unknown-option", "--json") == "[]")
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+  }
+
+  @Test func previewsValidateWithoutPersistingOrReloading() throws {
+    let args = ["settings", "preview", "cleanup.level", "strong", "--json"]
+    #expect(!AgentEditCommand.mutation(args))
+    let result = try object(AgentEditCommand.run(args, folder: folder))
+    #expect(result["cleanup.repeats_level"] as? Int == 5)
+    #expect(throws: (any Error).self) { try run("settings", "preview", "hud.position", "middle") }
+    #expect(throws: (any Error).self) { try run("settings", "preview", "inline.autosend", "true") }
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+  }
+
+  @Test func preferenceWritesUseOnlyTheGivenSuite() throws {
+    let suite = "com.ricardo-nth.khuluma.test." + UUID().uuidString
+    let prefs = try #require(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+    for item in SettingTopic.all {
+      guard let key = item.key, let pref = item.preference else { continue }
+      for verb in ["preview", "set"] {
+        _ = try AgentEditCommand.run(["settings", verb, key, "true"], folder: folder, defaults: prefs)
+        #expect(prefs.bool(forKey: pref) == (verb == "set"))
+      }
+      #expect(try AgentEditCommand.run(["settings", "get", key], folder: folder, defaults: prefs) == key + " = true")
+    }
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+  }
+
   @Test func reloadOnlyAfterWrites() {
     #expect(AgentEditCommand.mutation(["settings", "--json", "set", "hud.show_timer", "true"]))
     #expect(AgentEditCommand.mutation(["vocab", "add", "a", "b", "--brand", "--json"]))

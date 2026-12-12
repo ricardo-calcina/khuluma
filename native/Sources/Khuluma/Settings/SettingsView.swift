@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// The Settings tab's pages, in sidebar order.
 enum SettingsPage: String, CaseIterable, Identifiable {
-  case general, recording, sounds, transcription, text, snippets, cloud, advanced, labs
+  case recording, transcription, text, delivery, snippets, sounds, general, cloud, advanced
   var id: String { rawValue }
 
   var title: String {
@@ -18,7 +18,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .snippets: "Snippets"
     case .cloud: "Cloud"
     case .advanced: "Advanced"
-    case .labs: "Labs"
+    case .delivery: "Delivery"
     }
   }
 
@@ -32,7 +32,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .snippets: "text.quote"
     case .cloud: "cloud"
     case .advanced: "wrench.and.screwdriver"
-    case .labs: "flask"
+    case .delivery: "paperplane"
     }
   }
 }
@@ -43,6 +43,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 struct SettingsView: View {
   @ObservedObject var model: SettingsModel
   @FocusState private var sidebarFocused: Bool
+  @FocusState private var searching: Bool
+  private var hasQuery: Bool { !model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
   /// The control column of a card row at the 560-point minimum window:
   /// 560 − 165 sidebar − 1 rule − 40 page insets − 2 card border − 28 row
@@ -53,20 +55,29 @@ struct SettingsView: View {
     HStack(spacing: 0) {
       sidebar
       Rectangle().fill(Ink.rule).frame(width: 1)
-      ScrollView {
-        VStack(alignment: .leading, spacing: 0) {
-          Text(model.page.title)
-            .font(.system(size: 20, weight: .semibold, design: .rounded))
-            .accessibilityAddTraits(.isHeader)
-          page
+      ScrollViewReader { proxy in
+        VStack(spacing: 0) {
+          HStack {
+            Text(hasQuery ? "Results" : model.page.title)
+              .font(.system(size: 20, weight: .semibold, design: .rounded))
+              .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 6)
+            searchField(proxy)
+          }
+          .padding(.horizontal, 20)
+          .padding(.top, 16)
+          .padding(.bottom, 4)
+          ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+              if hasQuery { results(proxy) } else { page }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 60)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .id(hasQuery ? model.search : "page-" + model.page.rawValue)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 60)
-        .frame(maxWidth: .infinity, alignment: .leading)
       }
-      // Start each page at its title, even after scrolling a longer one.
-      .id(model.page)
       // A toast, not a footer: saves and errors float over the page and never
       // change its height.
       .overlay(alignment: .bottom) { toast }
@@ -78,6 +89,90 @@ struct SettingsView: View {
     .background(Surface.canvas)
   }
 
+  private func searchField(_ proxy: ScrollViewProxy) -> some View {
+    HStack(spacing: 5) {
+      Button {
+        searching = true
+      } label: {
+        Image(systemName: "magnifyingglass")
+      }
+      .keyboardShortcut("f", modifiers: .command)
+      .accessibilityLabel("Find a setting")
+      .buttonStyle(.plain)
+      TextField("Find a setting", text: $model.search)
+        .textFieldStyle(.plain)
+        .focused($searching)
+        .onSubmit {
+          if hasQuery, let item = SettingTopic.find(model.search).first { open(item, proxy) }
+        }
+        .onExitCommand { model.search = ""; searching = false }
+      if !model.search.isEmpty {
+        Button { model.search = ""; searching = true } label: {
+          Image(systemName: "xmark.circle.fill")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clear search")
+      }
+    }
+    .font(.system(size: 13))
+    .padding(.horizontal, 8)
+    .frame(width: 160, height: 27)
+    .background(Surface.well, in: RoundedRectangle(cornerRadius: 7))
+    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(searching ? Ember.accent : Ink.rule,
+                                                            lineWidth: searching ? 2 : 0.5))
+  }
+
+  private func open(_ item: SettingTopic, _ proxy: ScrollViewProxy) {
+    guard let destination = SettingsPage.allCases.first(where: { $0.title == item.page }) else { return }
+    select(destination)
+    if let disclosure = item.disclosure { model.openDetails.insert(disclosure) }
+    DispatchQueue.main.async {
+      proxy.scrollTo(item.card, anchor: .top)
+      if let disclosure = item.disclosure { proxy.scrollTo(disclosure, anchor: .top) }
+    }
+  }
+
+  private func resultLocation(_ item: SettingTopic) -> String {
+    let path = [item.page, item.disclosure ?? item.card].joined(separator: " › ")
+    if item.disclosure == "Appearance and position" && !model.showRecordingHUD {
+      return path + " · Turn on the indicator first"
+    }
+    if item.disclosure == "Repetition settings" && model.config?.cleanup.clean != "1" {
+      return path + " · Choose a cleanup level first"
+    }
+    if item.title == "Language" && !showsLanguage { return path + " · Cohere or Scribe only" }
+    if item.title == "Label sounds" && model.provider != "elevenlabs" { return path + " · Scribe only" }
+    if item.title == "Paste without sending", model.config?.inline.autosend != true,
+       !model.appRules.contains(where: { $0.autosend == true }) { return path + " · Requires Auto-send" }
+    return path
+  }
+
+  @ViewBuilder private func results(_ proxy: ScrollViewProxy) -> some View {
+    let matches = SettingTopic.find(model.search)
+    if matches.isEmpty {
+      Text("No settings found. Try a shorter search.")
+        .foregroundStyle(.secondary).padding(.top, 18)
+    } else {
+      ForEach(matches) { item in
+        Button { open(item, proxy) } label: {
+          HStack {
+            VStack(alignment: .leading, spacing: 3) {
+              Text(item.title).font(.system(size: 13, weight: .medium))
+              Text(resultLocation(item)).fixedSize(horizontal: false, vertical: true)
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+          }
+          .padding(.vertical, 10)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        Rule()
+      }
+    }
+  }
+
   // MARK: Sidebar
 
   private var sidebar: some View {
@@ -86,7 +181,7 @@ struct SettingsView: View {
     return VStack(spacing: 0) {
       VStack(spacing: 3) {
         ForEach(SettingsPage.allCases) { page in
-          SidebarRow(page: page, collapsed: collapsed, selected: model.page == page,
+          SidebarRow(page: page, collapsed: collapsed, selected: !hasQuery && model.page == page,
                      focused: sidebarFocused && model.page == page) {
             select(page)
           }
@@ -131,6 +226,8 @@ struct SettingsView: View {
   }
 
   private func select(_ page: SettingsPage) {
+    searching = false
+    model.search = ""
     model.page = page
     sidebarFocused = true
   }
@@ -156,7 +253,7 @@ struct SettingsView: View {
     case .snippets: SnippetsSettingsView(preview: model.preview)
     case .cloud: cloud
     case .advanced: advanced
-    case .labs: labs
+    case .delivery: deliveryCard
     }
   }
 
@@ -881,7 +978,10 @@ struct SettingsView: View {
 
   private func details<Content: View>(_ title: String, summary: String = "",
                                       @ViewBuilder content: @escaping () -> Content) -> some View {
-    DisclosureGroup(content: content) {
+    DisclosureGroup(isExpanded: Binding(
+      get: { model.openDetails.contains(title) },
+      set: { if $0 { model.openDetails.insert(title) } else { model.openDetails.remove(title) } }
+    ), content: content) {
       Text(title).fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
       if !summary.isEmpty {
@@ -890,6 +990,7 @@ struct SettingsView: View {
       }
     }
     .disclosureGroupStyle(SettingsDisclosureStyle())
+    .id(title)
   }
 
   private func pasteTargetNote(_ target: String) -> String? {
@@ -906,7 +1007,6 @@ struct SettingsView: View {
   }
 
   @ViewBuilder private var text: some View {
-    deliveryCard
     dictationCard
     cleanupCard
   }
@@ -917,7 +1017,7 @@ struct SettingsView: View {
     let options = [("enter", "Return"), ("ctrl_j", "Control–J"), ("cmd_enter", "Command–Return")]
     let selected = model.config?.inline.sendMode ?? "enter"
     let keyTitle = options.first { $0.0 == selected }?.1 ?? "Return"
-    return SettingsCard("Delivery") {
+    return SettingsCard("Paste and send") {
       SettingsRow("Auto-send", note: rules.contains { $0.autosend != nil }
                   ? "App rules can override Auto-send." : "Send after pasting.", first: true) {
         Toggle("Auto-send", isOn: setting("inline.autosend", autosend))
@@ -1172,7 +1272,7 @@ struct SettingsView: View {
     .accessibilityLabel("Manage Vocabulary")
   }
 
-  // MARK: Advanced and Labs
+  // MARK: Advanced
 
   @ViewBuilder private var advanced: some View {
     SettingsCard("Diagnostics") {
@@ -1198,14 +1298,7 @@ struct SettingsView: View {
           .help("Read changes to your configuration and shell environment.")
       }
     }
-  }
-
-  @ViewBuilder private var labs: some View {
-    Text("Experiments. They may change or go away.")
-      .font(.caption)
-      .foregroundStyle(.secondary)
-      .padding(.top, 8)
-    SettingsCard("Microphone") {
+    SettingsCard("Experiments") {
       SettingsRow("Keep microphone ready",
                   note: "Starts recording instantly and keeps the first word. The microphone indicator stays on while Khuluma runs.",
                   first: true) {
@@ -1448,6 +1541,7 @@ private struct SettingsCard<Content: View>: View {
     .clipShape(shape)
     .overlay(shape.strokeBorder(Ink.rule, lineWidth: 0.5))
     .padding(.top, 14)
+    .id(title)
   }
 }
 

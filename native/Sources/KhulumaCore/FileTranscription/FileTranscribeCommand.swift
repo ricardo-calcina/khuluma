@@ -31,7 +31,7 @@ public struct FileTranscribeCommand {
       history                recent dictations (metadata unless --text)
       stats                  usage today and over the lifetime of the app
       logs                   sanitised diagnostics
-      settings               list | get KEY | set KEY VALUE
+      settings               find [WORDS] | list | get KEY | preview KEY VALUE | set KEY VALUE
       vocab                  list | add HEARD WRITE [--brand]
       cleanup-eval           measure the local tagger over history (khuluma cleanup-eval --help)
       help                   show this help
@@ -49,11 +49,11 @@ public struct FileTranscribeCommand {
       history [--search QUERY] [--app NAME] [--model MODEL] [--limit N] [--text]
       stats
       logs [--limit N]
-      settings list | get KEY | set KEY VALUE
+      settings find [WORDS] | list | get KEY | preview KEY VALUE | set KEY VALUE
       vocab list | add HEARD WRITE [--brand]
 
     Limits default to 20 (1–100). History omits transcript text unless --text is set.
-    Settings list shows supported keys. Changes persist locally and notify the running app.
+    Use settings find to see choices and app-only controls. Preview validates without saving. Changes persist locally and notify the running app.
 
     """
 
