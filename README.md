@@ -27,6 +27,8 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 
 ## Decisions
 
+- Microphone capture uses an AVAudioSinkNode for small input blocks and a serial queue for conversion. Stop drains captured blocks before handing off the take. With Keep microphone ready off, the engine prepares again while stopped. The ready chime still waits for captured audio under the existing timeout policy.
+
 - Starting app still checks the target process before each keystroke. When the starting app was already in front at recognition and remains active at delivery, skip activation and its delay. Keep the paste-to-send gap.
 
 - Settings → Text → Voice editing groups Sentence undo and Smart cleanup. Each is separately optional. Sentence undo runs on the recognised words first. Smart cleanup protects literal command phrases and keeps the original correction if removing “or rather” would duplicate a phrase. Sentence undo only edits the current live dictation. A cleared take stays in History as an undelivered original, counts no usage and triggers no paste, send or cloud text cleanup. File transcription and recovery stay literal with respect to these commands.
@@ -258,7 +260,6 @@ More fixes are in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md); the inte
 - `native/VERSION` is the app version.
 - `tools/` holds the app build, signing check, icon and log-report scripts, and `test-affected.sh`.
 - `tests/fixtures/` holds frozen golden files the Swift tests read (cleanup, settings, usage and vocabulary parity with the retired CLI); `tests/` also holds the Python tests for the build script and `test_affected.py`.
-- Pick up: T3 preview and attachment checks passed in a disposable chat · next: verify cold launch and real Codex question focus before promotion (#2893), measure warm Cohere deliveries (#2908) and recording startup without pre-roll (#3012) once available · branch: main.
 - Open work is on the shared `vb` board (`vb tasks --label project=khuluma`; anything waiting on Ricardo is in `proj/waiting-on-ricardo` with `status=awaiting_approval`). This file's [Status](#status) and [Decisions](#decisions) hold the current state. Historical plans remain under `docs/archive/` and `docs/plans/archive/`.
 
 ```bash

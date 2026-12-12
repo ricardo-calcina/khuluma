@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recording picks up the first audio in smaller blocks. With Keep microphone ready off, Khuluma prepares for the next press while the microphone stays off.
+
 - Recording uses a lighter microphone permission check at each press. The local timing report separates startup by build and excludes pre-roll from that comparison.
 
 - Stats → Hours fills the available chart height. Turn on Show apps to shorten the bars and make room for the destination list.
