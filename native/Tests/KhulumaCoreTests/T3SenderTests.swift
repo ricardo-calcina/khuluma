@@ -45,7 +45,7 @@ struct T3SenderTests {
     cd "$T3CODE_HOME"
     [ "$1" = thread ] && [ "$3" = "\(thread)" ] || exit 1
     case "$2" in
-      show) [ "$4" = --messages ] && [ "$5" = 0 ] && cat state ;;
+      show) [ "$4" = --messages ] && [ "$5" = 0 ] && touch checked && cat state ;;
       send) [ "$4" = - ] || exit 1
             cat >> received
             cat receipt ;;
@@ -70,11 +70,25 @@ struct T3SenderTests {
                   ready.replacingOccurrences(of: "false", with: "true"),
                   ready.replacingOccurrences(of: thread, with: UUID().uuidString), "{}"] {
       try Data(state.utf8).write(to: root.appendingPathComponent("state"))
-      #expect(throws: (any Error).self) { try T3Sender.send("test", to: target, root: root) }
+      #expect(throws: (any Error).self) { try T3Sender.send("test", to: target, root: root) { true } }
     }
     try Data(ready.utf8).write(to: root.appendingPathComponent("state"))
     try Data("another".utf8).write(to: root.appendingPathComponent("userdata/environment-id"))
-    #expect(throws: (any Error).self) { try T3Sender.send("test", to: target, root: root) }
+    #expect(throws: (any Error).self) { try T3Sender.send("test", to: target, root: root) { true } }
+    #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("received").path))
+  }
+
+  @Test func composerChangedWhileCheckingIdleThread() throws {
+    let target = try fixture()
+    try Data(ready.utf8).write(to: root.appendingPathComponent("state"))
+    var rechecked = false
+    #expect(throws: (any Error).self) {
+      try T3Sender.send("test", to: target, root: root) {
+        rechecked = FileManager.default.fileExists(atPath: root.appendingPathComponent("checked").path)
+        return false
+      }
+    }
+    #expect(rechecked)
     #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("received").path))
   }
 
@@ -85,9 +99,9 @@ struct T3SenderTests {
     let receipt = confirmed ? "{\"threadId\":\"\(thread)\",\"delivery\":\"started\"}" : "{}"
     try Data(receipt.utf8).write(to: root.appendingPathComponent("receipt"))
     if confirmed {
-      try T3Sender.send(text, to: target, root: root)
+      try T3Sender.send(text, to: target, root: root) { true }
     } else {
-      #expect(throws: (any Error).self) { try T3Sender.send(text, to: target, root: root) }
+      #expect(throws: (any Error).self) { try T3Sender.send(text, to: target, root: root) { true } }
     }
     #expect(try Data(contentsOf: root.appendingPathComponent("received")) == Data(text.utf8))
   }

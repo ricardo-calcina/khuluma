@@ -47,7 +47,9 @@ enum StartingTarget {
       return try foreground()
     case .submitThread:
       guard case .thread(let app, let target) = self, !app.isTerminated else { throw Self.unavailableError }
-      try T3Sender.send(text, to: target.address)
+      try T3Sender.send(text, to: target.address) {
+        DispatchQueue.main.sync { route(autoSend: autoSend, afterPaste: false) == .submitThread }
+      }
       return "T3 Code"
     case .insertText:
       guard case .field(let field) = self else { throw Self.unavailableError }

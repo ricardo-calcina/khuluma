@@ -55,12 +55,13 @@ public enum T3Sender {
     let delivery: String
   }
 
-  public static func send(_ text: String, to target: T3Address) throws {
+  public static func send(_ text: String, to target: T3Address, recheckComposer: () -> Bool) throws {
     guard !AppRuntimePaths.isolated else { throw Failure.unavailable }
-    try send(text, to: target, root: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3"))
+    try send(text, to: target, root: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3"),
+             recheckComposer: recheckComposer)
   }
 
-  static func send(_ text: String, to target: T3Address, root: URL) throws {
+  static func send(_ text: String, to target: T3Address, root: URL, recheckComposer: () -> Bool) throws {
     let id = target.threadID
     let environment = root.appendingPathComponent("userdata/environment-id")
     func local() -> Bool {
@@ -71,13 +72,17 @@ public enum T3Sender {
           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
           let data = try? run(root, ["show", id, "--messages", "0"]),
           let state = try? JSONDecoder().decode(Snapshot.self, from: data).thread,
-          state.threadId == id, local() else { throw Failure.unavailable }
+          state.threadId == id else { throw Failure.unavailable }
 
     // The CLI can interpret a message as an answer to a pending question.
     // Never deliberately queue against an active run or wake a settled thread.
     guard ["completed", "idle"].contains(state.status), state.activeRunId == nil,
           state.pendingRequestCount == 0, !state.archived, !state.settled,
           !state.snoozed, state.readOnly != true else { throw Failure.busy }
+
+    // The CLI lookup may take seconds. A draft, attachment or change of
+    // focus during that wait must invalidate the original background route.
+    guard recheckComposer(), local() else { throw Failure.unavailable }
 
     // Once launched, even a timeout can mean the prompt landed. Never retry.
     guard let output = try? run(root, ["send", id, "-"], input: Data(text.utf8)),

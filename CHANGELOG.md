@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Experimental T3 background delivery checks the original composer again after the chat status lookup. If the destination changes during the wait, the dictation stays in History.
+- The local timing report counts the full cost of Cohere short final passes, including retries, across builds.
+
 - Stats keeps totals, streaks and milestone progress together. Switch to Hours or Models in the chart selector for reports from recent History.
 - Settings has larger labels and clearer notes. Recording → More shortcuts groups hold to talk, paste last dictation and cancel recording. Search opens the group for you.
 

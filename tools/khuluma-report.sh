@@ -298,6 +298,20 @@ if cohere:
     if build is not None and not any(t["_build"] == build for t in cohere):
         print(f"  {build}: no warm Cohere deliveries in this window")
 
+# Compare the whole short-window strategy across launches. Successful short
+# passes alone exclude the most expensive cases and bias the reported time.
+attempts = [t for t in cohere if t["_build"] >= 574 and t.get("live_window") in ("short", "retry")]
+if attempts or (build is not None and build >= 574):
+    print()
+    print("Warm Cohere deliveries with a short final pass attempted (build 574 onward)")
+    if attempts:
+        retried = sum(t["live_window"] == "retry" for t in attempts)
+        print(f"  retries: {retried}/{len(attempts)} ({pct(retried, len(attempts))})")
+        print("  recognition including retries: " + spread([num(t, "asr") for t in attempts]))
+        print("  stop to delivery including retries: " + spread([num(t, "total") for t in attempts]))
+    else:
+        print("  No qualifying deliveries in this window.")
+
 # --- Capture start ------------------------------------------------------------
 if first_audio or capturing:
     print()
