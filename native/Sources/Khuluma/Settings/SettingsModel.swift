@@ -20,10 +20,12 @@ final class SettingsModel: ObservableObject {
   @Published private(set) var cancelHotkey: String
   /// A hold-key double-tap starts a hands-free take. Off by default.
   @Published private(set) var holdDoubleTapLock: Bool
-  /// Drops takes with no speech before transcription. Off by default.
+  @Published private(set) var sidebarCollapsed: Bool
+  @Published private(set) var voiceEditing: Bool
   @Published private(set) var developerMode: Bool
   @Published private(set) var scratchpadEnabled: Bool
   @Published private(set) var learnCorrections: Bool
+  /// Drops takes with no speech before transcription. Off by default.
   @Published private(set) var silenceGate: Bool
   /// Reads on-screen names as spelling hints (local only). Off by default.
   @Published private(set) var screenContextHints: Bool
@@ -181,6 +183,8 @@ final class SettingsModel: ObservableObject {
                                        legacyMute: defaults.bool(forKey: Self.legacyMuteKey))
     cancelHotkey = defaults.string(forKey: Self.cancelHotkeyKey) ?? ""
     holdDoubleTapLock = defaults.bool(forKey: Self.holdDoubleTapLockKey)
+    sidebarCollapsed = defaults.bool(forKey: "sidebarCollapsed")
+    voiceEditing = defaults.bool(forKey: "voiceEditing")
     developerMode = defaults.bool(forKey: "developerMode")
     scratchpadEnabled = defaults.bool(forKey: "scratchpadEnabled")
     learnCorrections = defaults.bool(forKey: "learnCorrections")
@@ -488,6 +492,16 @@ final class SettingsModel: ObservableObject {
   }
 
   /// Read when each take starts, so a change applies from the next take.
+  func setVoiceEditing(_ on: Bool) {
+    voiceEditing = on
+    if !preview || isolated { defaults.set(on, forKey: "voiceEditing") }
+  }
+
+  func setSidebarCollapsed(_ on: Bool) {
+    sidebarCollapsed = on
+    if !preview || isolated { defaults.set(on, forKey: "sidebarCollapsed") }
+  }
+
   func setDeveloperMode(_ on: Bool) {
     developerMode = on
     if !preview || isolated { defaults.set(on, forKey: "developerMode") }

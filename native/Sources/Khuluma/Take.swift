@@ -33,6 +33,7 @@ struct Take {
   var live: LiveTake?
   /// "Skip silent takes" as it was at take start.
   var silenceGate = false
+  var voiceEditing = false
   var developerMode = false
   var scratchpadEnabled = false
   var learnCorrections = false

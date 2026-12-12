@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Turn on Voice editing in Settings → Text and pause around “Scratch that.” or “Delete the last sentence.” to undo one sentence in the current dictation. The original stays in History.
+- Settings has larger sidebar labels and an optional icon-only view. Text puts common controls first and groups secondary options under expandable rows.
+
 - Choose Where I started in Settings → Text → Paste target to dictate feedback while viewing a mockup. Eligible local T3 Code conversations receive the prompt in the background. Supported native editors receive text without a send key. If Khuluma cannot verify the target, check History.
 
 - Compare raw and cleaned text side by side in History. See model timings for transcription and delivery in Stats.

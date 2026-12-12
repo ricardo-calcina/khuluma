@@ -4,6 +4,7 @@ import Foundation
 public enum TakeResult: Equatable, Sendable {
   /// `recorded`: its record is spooled (or the CLI saved it to history).
   case delivered(recorded: Bool)
+  case cleared(recorded: Bool)
   case drafted(recorded: Bool)
   case noSpeech
   case failed(String)
@@ -19,7 +20,7 @@ public enum TakeResult: Equatable, Sendable {
   /// other ending leaves a copy saved at Quit for the next launch to recover.
   public var settlesAudio: Bool {
     switch self {
-    case .delivered(let recorded), .drafted(let recorded): return recorded
+    case .delivered(let recorded), .drafted(let recorded), .cleared(let recorded): return recorded
     case .noSpeech: return true
     case .failed: return false
     case .pasteFailed(_, let recorded): return recorded

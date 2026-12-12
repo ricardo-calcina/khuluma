@@ -33,7 +33,7 @@ extension TakePipeline {
     var heard = ""
     lazy var destination = take.destination(config)
     switch route.run(samples: samples, takeId: takeId, app: appName, recordMs: recordMs,
-                     startupMs: take.startupMs, startedAtMs: take.startedEpochMs,
+                     startupMs: take.startupMs, startedAtMs: take.startedEpochMs, voiceEditing: take.voiceEditing,
                      resolveCleanup: { destination.cleanup }, onTranscript: { heard = $0 }) {
     case .failed(let message):
       // Fixed wording only: never the key or a response body.
@@ -41,13 +41,13 @@ extension TakePipeline {
       return .failed(message)
     case .noSpeech(var record):
       record.totalMs = recordMs + Int(monotonicMs() - stopAt)
-      logTake("no_speech") { line in
+      logTake(record.status) { line in
         line.add("asr", ms: Double(record.transcribeMs))
         line.add("tagger", taggerReport.report.outcome.rawValue)
         line.add("tagger_ms", ms: taggerReport.report.latencyMs)
       }
-      persister.persist(record)
-      return .noSpeech
+      let saved = persister.persist(record)
+      return record.status == "voice_cleared" ? .cleared(recorded: saved) : .noSpeech
     case .text(let cleaned, let record):
       return deliverAndPersist(
         text: cleaned, heard: heard, record: record, take: take, destination: destination, recordMs: recordMs, stopAt: stopAt,

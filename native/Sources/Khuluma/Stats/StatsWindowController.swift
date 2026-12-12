@@ -27,8 +27,9 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
     self.settingsModel = settings
     let vocabulary = VocabularyModel(settings: settings)
     self.vocabulary = vocabulary
+    let initialSize = NSSize(width: 600, height: 712)
     let window = StatsWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 560, height: 712),
+      contentRect: NSRect(origin: .zero, size: initialSize),
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered, defer: false)
     window.title = "Khuluma"
@@ -36,7 +37,7 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
     window.contentViewController = NSHostingController(rootView: AppView(
       stats: model, settings: settings, navigation: navigation,
       history: historyModel, vocabulary: vocabulary))
-    window.setContentSize(NSSize(width: 560, height: 712))
+    window.setContentSize(initialSize)
     window.contentMinSize = NSSize(width: 560, height: 420)
     window.center()
     if !AppRuntimePaths.isolated { window.setFrameAutosaveName("KhulumaStats") }

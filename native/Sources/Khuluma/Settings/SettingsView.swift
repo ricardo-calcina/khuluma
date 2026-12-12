@@ -65,6 +65,8 @@ struct SettingsView: View {
         .padding(.bottom, 60)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
+      // Start each page at its title, even after scrolling a longer one.
+      .id(model.page)
       // A toast, not a footer: saves and errors float over the page and never
       // change its height.
       .overlay(alignment: .bottom) { toast }
@@ -79,26 +81,53 @@ struct SettingsView: View {
   // MARK: Sidebar
 
   private var sidebar: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      ForEach(SettingsPage.allCases) { page in
-        SidebarRow(page: page, selected: model.page == page, focused: sidebarFocused && model.page == page) {
-          select(page)
+    let collapsed = model.sidebarCollapsed
+    let label = collapsed ? "Expand sidebar" : "Collapse sidebar"
+    return VStack(spacing: 0) {
+      VStack(spacing: 3) {
+        ForEach(SettingsPage.allCases) { page in
+          SidebarRow(page: page, collapsed: collapsed, selected: model.page == page,
+                     focused: sidebarFocused && model.page == page) {
+            select(page)
+          }
+          .focusable(false)
         }
-        .focusable(false)
       }
-      Spacer()
+      // One Tab stop for the pages. The disclosure is independently reachable.
+      .focusable()
+      .focusEffectDisabled()
+      .focused($sidebarFocused)
+      .onMoveCommand { move($0) }
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel("Settings pages")
+      Spacer(minLength: 6)
+      Rule()
+      Button {
+        model.setSidebarCollapsed(!collapsed)
+      } label: {
+        HStack(spacing: 9) {
+          Image(systemName: "sidebar.left")
+            .font(.system(size: 15, weight: .medium))
+            .frame(width: 22)
+          if !collapsed {
+            Text(label).font(.system(size: 12))
+          }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: 34, alignment: collapsed ? .center : .leading)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .foregroundStyle(.secondary)
+      .accessibilityLabel(label)
+      .help(label)
+      .padding(.top, 4)
     }
     .padding(.horizontal, 10)
-    .padding(.vertical, 18)
-    // Wide enough for "Transcription" on one line.
-    .frame(width: 165)
-    // A single Tab stop. Arrow keys follow the selected page.
-    .focusable()
-    .focusEffectDisabled()
-    .focused($sidebarFocused)
-    .onMoveCommand { move($0) }
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel("Settings pages")
+    .padding(.top, 14)
+    .padding(.bottom, 8)
+    .frame(width: collapsed ? 60 : 165)
+    .background(Surface.well)
   }
 
   private func select(_ page: SettingsPage) {
@@ -230,7 +259,7 @@ struct SettingsView: View {
           .fixedSize()
       }
       .help("Click to record a shortcut. Press it once to start dictation, then again to finish. Control–Escape cancels dictation.")
-      SettingsRow("Hold to talk", note: "Hold to record, release to finish. Off until you set a shortcut.") {
+      SettingsRow("Hold to talk", note: "Hold to record, release to finish.") {
         HStack(spacing: 8) {
           ShortcutRecorder("Hold to talk shortcut", value: model.holdHotkey, isEnabled: model.editable,
                            onCapture: { model.setHoldHotkey($0) },
@@ -254,7 +283,7 @@ struct SettingsView: View {
             .labelsHidden()
         }
       }
-      SettingsRow("Paste last dictation", note: "Pastes your most recent dictation again, without sending.") {
+      SettingsRow("Paste last dictation", note: "Paste again without sending.") {
         HStack(spacing: 8) {
           ShortcutRecorder("Paste last dictation shortcut", value: model.pasteLastHotkey, isEnabled: model.editable,
                            onCapture: { model.setPasteLastHotkey($0) },
@@ -268,7 +297,7 @@ struct SettingsView: View {
         }
       }
       SettingsRow("Cancel recording",
-                  note: "Discards the recording in progress, like Control–Escape. Off until you set a shortcut.") {
+                  note: "Another shortcut to discard a take.") {
         HStack(spacing: 8) {
           ShortcutRecorder("Cancel recording shortcut", value: model.cancelHotkey, isEnabled: model.editable,
                            onCapture: { model.setCancelHotkey($0) },
@@ -287,7 +316,7 @@ struct SettingsView: View {
     }
     SettingsCard("While recording") {
       SettingsRow("Other audio while recording",
-                  note: "Turns this Mac's sound output down or off while you dictate, after the start sound.",
+                  note: "Lower or mute audio after the start sound.",
                   first: true, stacked: true) {
         KhulumaSegments(label: "Other audio while recording",
                         options: AudioDucking.allCases.map { (value: $0, title: $0.title) },
@@ -313,62 +342,64 @@ struct SettingsView: View {
       }
       // Disclosed: position, style and timer only apply to a visible indicator.
       if model.showRecordingHUD {
-        SettingsRow("Indicator position", note: "Which edge of the screen it sits on.",
-                    child: true, stacked: true) {
-          KhulumaSegments(label: "Indicator position",
-                          options: HUDPosition.allCases.map { (value: $0, title: $0.title) },
-                          selection: Binding(get: { model.hud.position },
-                                             set: { model.save("hud.position", $0.rawValue) }),
-                          compact: true, maxWidth: Self.controlWidth)
-            .disabled(!model.editable)
-        }
-        SettingsRow("Indicator style", note: "Bars, or a dot-matrix scene that follows your voice.",
-                    child: true, stacked: true) {
-          KhulumaSegments(label: "Indicator style",
-                          options: HUDStyle.allCases.map { (value: $0, title: $0.title) },
-                          selection: Binding(get: { model.hud.style },
-                                             set: { model.save("hud.style", $0.rawValue) }),
-                          compact: true, maxWidth: Self.controlWidth)
-            .disabled(!model.editable)
-        }
-        SettingsRow("Indicator colour", note: "Ember, or a neutral grayscale.",
-                    child: true, stacked: true) {
-          KhulumaSegments(label: "Indicator colour",
-                          options: HUDPalette.allCases.map { (value: $0, title: $0.title) },
-                          selection: Binding(get: { model.hud.palette },
-                                             set: { model.save("hud.palette", $0.rawValue) }),
-                          compact: true, maxWidth: Self.controlWidth)
-            .disabled(!model.editable)
-        }
-        SettingsRow("Cancelled indicator",
-                    note: "How the indicator says goodbye when you discard a recording.",
-                    child: true, stacked: true) {
-          KhulumaSegments(label: "Cancelled indicator",
-                          options: HUDCancelStyle.allCases.map { (value: $0, title: $0.title) },
-                          selection: Binding(get: { model.hud.cancelStyle },
-                                             set: { model.save("hud.cancel_style", $0.rawValue) }),
-                          compact: true, maxWidth: Self.controlWidth)
-            .disabled(!model.editable)
-        }
-        SettingsRow("No speech indicator",
-                    note: "How the indicator says nothing was heard (skip silent takes).",
-                    child: true, stacked: true) {
-          KhulumaSegments(label: "No speech indicator",
-                          options: HUDNoSpeechStyle.allCases.map { (value: $0, title: $0.title) },
-                          selection: Binding(get: { model.hud.noSpeechStyle },
-                                             set: { model.save("hud.no_speech_style", $0.rawValue) }),
-                          compact: true, maxWidth: Self.controlWidth)
-            .disabled(!model.editable)
-        }
-        SettingsRow("Transcribing label",
-                    note: "Whether the transcribing pill reads Transcribing or TRANSCRIBING.",
-                    child: true, stacked: true) {
-          KhulumaSegments(label: "Transcribing label",
-                          options: HUDTranscribingCasing.allCases.map { (value: $0, title: $0.title) },
-                          selection: Binding(get: { model.hud.transcribingCasing },
-                                             set: { model.save("hud.transcribing_casing", $0.rawValue) }),
-                          compact: true, maxWidth: Self.controlWidth)
-            .disabled(!model.editable)
+        details("Appearance and position", summary: model.hud.style.title + " · " + model.hud.position.title) {
+          SettingsRow("Indicator position", note: "Which edge of the screen it sits on.",
+                      first: true, stacked: true) {
+            KhulumaSegments(label: "Indicator position",
+                            options: HUDPosition.allCases.map { (value: $0, title: $0.title) },
+                            selection: Binding(get: { model.hud.position },
+                                               set: { model.save("hud.position", $0.rawValue) }),
+                            compact: true, maxWidth: Self.controlWidth)
+              .disabled(!model.editable)
+          }
+          SettingsRow("Indicator style", note: "Bars, or a dot-matrix scene that follows your voice.",
+                      child: true, stacked: true) {
+            KhulumaSegments(label: "Indicator style",
+                            options: HUDStyle.allCases.map { (value: $0, title: $0.title) },
+                            selection: Binding(get: { model.hud.style },
+                                               set: { model.save("hud.style", $0.rawValue) }),
+                            compact: true, maxWidth: Self.controlWidth)
+              .disabled(!model.editable)
+          }
+          SettingsRow("Indicator colour", note: "Ember, or a neutral grayscale.",
+                      child: true, stacked: true) {
+            KhulumaSegments(label: "Indicator colour",
+                            options: HUDPalette.allCases.map { (value: $0, title: $0.title) },
+                            selection: Binding(get: { model.hud.palette },
+                                               set: { model.save("hud.palette", $0.rawValue) }),
+                            compact: true, maxWidth: Self.controlWidth)
+              .disabled(!model.editable)
+          }
+          SettingsRow("Cancelled indicator",
+                      note: "How the indicator says goodbye when you discard a recording.",
+                      child: true, stacked: true) {
+            KhulumaSegments(label: "Cancelled indicator",
+                            options: HUDCancelStyle.allCases.map { (value: $0, title: $0.title) },
+                            selection: Binding(get: { model.hud.cancelStyle },
+                                               set: { model.save("hud.cancel_style", $0.rawValue) }),
+                            compact: true, maxWidth: Self.controlWidth)
+              .disabled(!model.editable)
+          }
+          SettingsRow("No speech indicator",
+                      note: "How the indicator says nothing was heard (skip silent takes).",
+                      child: true, stacked: true) {
+            KhulumaSegments(label: "No speech indicator",
+                            options: HUDNoSpeechStyle.allCases.map { (value: $0, title: $0.title) },
+                            selection: Binding(get: { model.hud.noSpeechStyle },
+                                               set: { model.save("hud.no_speech_style", $0.rawValue) }),
+                            compact: true, maxWidth: Self.controlWidth)
+              .disabled(!model.editable)
+          }
+          SettingsRow("Transcribing label",
+                      note: "Whether the transcribing pill reads Transcribing or TRANSCRIBING.",
+                      child: true, stacked: true) {
+            KhulumaSegments(label: "Transcribing label",
+                            options: HUDTranscribingCasing.allCases.map { (value: $0, title: $0.title) },
+                            selection: Binding(get: { model.hud.transcribingCasing },
+                                               set: { model.save("hud.transcribing_casing", $0.rawValue) }),
+                            compact: true, maxWidth: Self.controlWidth)
+              .disabled(!model.editable)
+          }
         }
         SettingsRow("Show elapsed time", note: "Show the recording timer alongside the waveform.", child: true) {
           Toggle("Show elapsed time", isOn: setting("hud.show_timer", model.hud.showTimer))
@@ -522,9 +553,9 @@ struct SettingsView: View {
     }
   }
 
-  /// The rules list and the "Add App…" menu, under the Delivery card.
+  /// App-specific overrides live alongside the global delivery settings.
   @ViewBuilder private func appRulesCard(_ rules: [AppSettings.AppRule]) -> some View {
-    SettingsCard("App rules") {
+    details("App rules", summary: rules.isEmpty ? "None" : "\(rules.count)") {
       if rules.isEmpty {
         SettingsRow("No app rules",
                     note: "Add an app to change auto-send or spoken formatting for that app.",
@@ -819,57 +850,76 @@ struct SettingsView: View {
 
   // MARK: Text
 
-  private func pasteTargetNote(_ target: String) -> String {
+  /// Keep the label and current choice visible when secondary controls are closed.
+  private struct SettingsDisclosureStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+      VStack(spacing: 0) {
+        Rule().padding(.horizontal, 14)
+        Button { configuration.isExpanded.toggle() } label: {
+          HStack(spacing: 8) {
+            configuration.label
+            Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
+              .font(.system(size: 10, weight: .semibold))
+              .foregroundStyle(.secondary)
+              .frame(width: 12)
+              .accessibilityHidden(true)
+          }
+          .padding(.horizontal, 14)
+          .padding(.vertical, 10)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+        if configuration.isExpanded {
+          Rule().padding(.horizontal, 14)
+          VStack(spacing: 0) { configuration.content }
+            .background(Surface.well.opacity(0.6))
+        }
+      }
+    }
+  }
+
+  private func details<Content: View>(_ title: String, summary: String = "",
+                                      @ViewBuilder content: @escaping () -> Content) -> some View {
+    DisclosureGroup(content: content) {
+      Text(title).fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+      if !summary.isEmpty {
+        Text(summary).font(.caption).foregroundStyle(.secondary)
+          .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .disclosureGroupStyle(SettingsDisclosureStyle())
+  }
+
+  private func pasteTargetNote(_ target: String) -> String? {
     switch target {
     case "locked":
-      return "Background send requires an empty composer in an idle or completed local T3 Code thread, Auto-send and the T3 CLI. "
-        + "In the background, supported native fields get text without sending. Busy or unavailable targets go to History."
-    case "restore": return "Bring the app where you started dictating back to the front to paste."
-    default: return "Paste into the frontmost app when the transcript is ready."
+      return "Background send needs Auto-send, the T3 CLI and an empty composer in an idle or completed local T3 Code thread. "
+        + "Native fields only receive text. Busy or unavailable targets go to History."
+    case "restore": return "Bring the starting app forward to paste."
+    default: return nil
     }
   }
 
   @ViewBuilder private var text: some View {
+    deliveryCard
+    dictationCard
+    cleanupCard
+  }
+
+  private var deliveryCard: some View {
     let rules = model.appRules
     let autosend = model.config?.inline.autosend ?? false
-    SettingsCard("Delivery") {
-      SettingsRow("Auto-send",
-                  note: "Paste the transcript, then send it with your send key."
-                    + (rules.contains { $0.autosend != nil } ? " App rules can override this." : ""),
-                  first: true) {
+    let options = [("enter", "Return"), ("ctrl_j", "Control–J"), ("cmd_enter", "Command–Return")]
+    let selected = model.config?.inline.sendMode ?? "enter"
+    let keyTitle = options.first { $0.0 == selected }?.1 ?? "Return"
+    return SettingsCard("Delivery") {
+      SettingsRow("Auto-send", note: rules.contains { $0.autosend != nil }
+                  ? "App rules can override Auto-send." : "Send after pasting.", first: true) {
         Toggle("Auto-send", isOn: setting("inline.autosend", autosend))
           .labelsHidden()
           .disabled(!model.editable)
-          .help("Paste the transcript, then send it with your configured send key.")
-      }
-      SettingsRow("Send key", note: "Used for Auto-send and app rules that send.") {
-        let options = [("enter", "Return"), ("ctrl_j", "Control–J"), ("cmd_enter", "Command–Return")]
-        let selected = model.config?.inline.sendMode ?? "enter"
-        KhulumaDropdown(options.first { $0.0 == selected }?.1 ?? "Return",
-                        items: options.map { .choice($0.1, $0.0) },
-                        selected: selected,
-                        maxWidth: 150,
-                        accessibilityLabel: "Send key",
-                        onSelect: { model.save("inline.send_mode", $0) })
-          .disabled(!model.editable)
-      }
-      // Disclosed: paste-only only changes what auto-send does.
-      if autosend || rules.contains(where: { $0.autosend == true }) {
-        SettingsRow("Paste without sending",
-                    note: model.pasteOnlyModifier != .off ? pasteOnlyNote : nil,
-                    child: true) {
-          KhulumaDropdown(model.pasteOnlyModifier.title,
-                          items: PasteOnlyModifier.allCases.map { .choice($0.title, $0.rawValue) },
-                          selected: model.pasteOnlyModifier.rawValue,
-                          maxWidth: 140,
-                          accessibilityLabel: "Paste without sending",
-                          onSelect: { tag in
-                            guard let modifier = PasteOnlyModifier(rawValue: tag) else { return }
-                            model.selectPasteOnlyModifier(modifier)
-                          })
-            .disabled(!model.editable)
-            .help("Hold this key with your shortcut when you finish a take to paste it without sending.")
-        }
       }
       let target = model.config?.inline.pasteTarget ?? "current"
       SettingsRow("Paste target", footnote: pasteTargetNote(target)) {
@@ -882,36 +932,98 @@ struct SettingsView: View {
                         onSelect: { model.save("inline.paste_target", $0) })
           .disabled(!model.editable)
       }
-      SettingsRow("Restore clipboard after pasting",
-                  note: "Puts back what you had copied before the dictation. The dictation stays in History.") {
-        Toggle("Restore clipboard after pasting",
-               isOn: setting("inline.restore_clipboard", model.config?.inline.restoreClipboard ?? false))
+      details("Send key and clipboard", summary: keyTitle) {
+        SettingsRow("Send key", first: true) {
+          KhulumaDropdown(keyTitle,
+                          items: options.map { .choice($0.1, $0.0) },
+                          selected: selected,
+                          maxWidth: 150,
+                          accessibilityLabel: "Send key",
+                          onSelect: { model.save("inline.send_mode", $0) })
+            .disabled(!model.editable)
+        }
+        // Disclosed: paste-only only changes what auto-send does.
+        if autosend || rules.contains(where: { $0.autosend == true }) {
+          SettingsRow("Paste without sending",
+                      note: model.pasteOnlyModifier != .off ? pasteOnlyNote : nil,
+                      child: true) {
+            KhulumaDropdown(model.pasteOnlyModifier.title,
+                            items: PasteOnlyModifier.allCases.map { .choice($0.title, $0.rawValue) },
+                            selected: model.pasteOnlyModifier.rawValue,
+                            maxWidth: 140,
+                            accessibilityLabel: "Paste without sending",
+                            onSelect: { tag in
+                              guard let modifier = PasteOnlyModifier(rawValue: tag) else { return }
+                              model.selectPasteOnlyModifier(modifier)
+                            })
+              .disabled(!model.editable)
+              .help("Hold this key with your shortcut when you finish a take to paste it without sending.")
+          }
+        }
+        SettingsRow("Restore clipboard after pasting",
+                    note: "Keep your previous clipboard contents.") {
+          Toggle("Restore clipboard after pasting",
+                 isOn: setting("inline.restore_clipboard", model.config?.inline.restoreClipboard ?? false))
+            .labelsHidden()
+            .disabled(!model.editable)
+        }
+      }
+      appRulesCard(rules)
+    }
+  }
+
+  private var dictationCard: some View {
+    let enabled = [model.scratchpadEnabled, model.developerMode, model.learnCorrections].filter { $0 }.count
+    return SettingsCard("Dictation") {
+      SettingsRow("Voice editing", note: "Pause around “Scratch that” or “Delete the last sentence” to undo one sentence. The original stays in History.", first: true) {
+        Toggle("Voice editing", isOn: Binding(get: { model.voiceEditing }, set: model.setVoiceEditing))
+          .labelsHidden().disabled(!model.editable)
+      }
+      SettingsRow("Spoken formatting", note: "Say “new line” or “new paragraph”.") {
+        Toggle("Spoken formatting",
+               isOn: setting("clean.spoken_formatting", model.config?.cleanup.spokenFormattingEnabled ?? false))
           .labelsHidden()
           .disabled(!model.editable)
       }
+      details("Dictation tools", summary: enabled == 0 ? "Scratchpad and more" : "\(enabled) on") {
+        SettingsRow("Scratchpad", note: "Draft before pasting. Originals stay in History. Edits expire on close. No Auto-send.", first: true) {
+          Button("Open") { ScratchpadController.shared.show() }.disabled(model.preview)
+          Toggle("Scratchpad", isOn: Binding(get: { model.scratchpadEnabled }, set: model.setScratchpadEnabled))
+            .labelsHidden().disabled(!model.editable)
+        }
+        SettingsRow("Developer mode", note: "Say “camel case user profile” on its own. Skips cloud cleanup, screen hints and Auto-send.") {
+          Toggle("Developer mode", isOn: Binding(get: { model.developerMode }, set: model.setDeveloperMode))
+            .labelsHidden().disabled(!model.editable)
+        }
+        SettingsRow("Learn from corrections", note: "With Auto-send off, Accessibility checks edits to pasted text at the end of supported fields for up to 15 seconds. Review in Vocabulary before saving.") {
+          Toggle("Learn from corrections", isOn: Binding(get: { model.learnCorrections }, set: model.setLearnCorrections))
+            .labelsHidden().disabled(!model.editable)
+        }
+      }
     }
-    SettingsCard("Dictation tools") {
-      SettingsRow("Scratchpad", note: "Collect takes in an editable draft before pasting. Original takes stay in History. Edits last until you close the draft. Auto-send stays off.", first: true) {
-        Button("Open") { ScratchpadController.shared.show() }.disabled(model.preview)
-        Toggle("Scratchpad", isOn: Binding(get: { model.scratchpadEnabled }, set: model.setScratchpadEnabled))
-          .labelsHidden().disabled(!model.editable)
-      }
-      SettingsRow("Developer mode", note: "Say “camel case user profile” or “git status double dash short” on its own. Skips cloud cleanup, screen hints and Auto-send.") {
-        Toggle("Developer mode", isOn: Binding(get: { model.developerMode }, set: model.setDeveloperMode))
-          .labelsHidden().disabled(!model.editable)
-      }
-      SettingsRow("Learn from corrections", note: "With Auto-send off, use Accessibility for up to 15 seconds to check edits to the pasted text at the end of supported fields. Review suggestions in Vocabulary before saving.") {
-        Toggle("Learn from corrections", isOn: Binding(get: { model.learnCorrections }, set: model.setLearnCorrections))
-          .labelsHidden().disabled(!model.editable)
-      }
+  }
+
+  private func cleanupNote(_ level: CleanupLevel?) -> String? {
+    switch level {
+    case .off: return nil
+    case .light: return "Remove fillers from your vocabulary."
+    case .balanced: return "Remove fillers and repeated words, including intentional repeats."
+    case .strong: return "Remove fillers, repeated words, phrases and sentences, including intentional repeats."
+    case nil: return "Custom repetition settings may remove intentional repeats."
     }
-    appRulesCard(rules)
+  }
+
+  private var smartCleanupNote: String {
+    if case .ready = model.cleanupState { return "Model ready." }
+    return "Requires a 29 MB download."
+  }
+
+  private var cleanupCard: some View {
     SettingsCard("Cleanup") {
       let clean = model.config?.cleanup.clean == "1"
       let level = CleanupLevel(enabled: clean, repeatsLevel: model.config?.cleanup.repeatsLevel ?? "0")
       SettingsRow("Cleanup level",
-                  note: "Light removes fillers from your vocabulary. Balanced also removes repeated words. "
-                    + "Strong also removes repeated short phrases and sentences. You may lose intentional repeats.",
+                  footnote: cleanupNote(level),
                   first: true) {
         KhulumaDropdown(level?.rawValue.capitalized ?? "Custom",
                         items: CleanupLevel.allCases.map { .choice($0.rawValue.capitalized, $0.rawValue) },
@@ -920,44 +1032,39 @@ struct SettingsView: View {
                         onSelect: { model.save("clean.level", $0) })
           .disabled(!model.editable)
       }
-      // Disclosed: both options only apply to a cleaned-up transcript.
       if clean {
-        SettingsRow("Repeated sentences",
-                    note: "A sentence of five or more words said twice in a row is kept once.",
-                    child: true) {
-          Toggle("Repeated sentences", isOn: Binding(
-            get: { RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0").sentences },
-            set: { on in
-              var choice = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
-              choice.sentences = on
-              model.save("clean.repeats_level", choice.level)
-            }))
-            .labelsHidden()
-            .disabled(!model.editable)
+        details("Repetition settings") {
+          SettingsRow("Repeated sentences",
+                      note: "A sentence of five or more words said twice in a row is kept once.",
+                      first: true) {
+            Toggle("Repeated sentences", isOn: Binding(
+              get: { RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0").sentences },
+              set: { on in
+                var choice = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
+                choice.sentences = on
+                model.save("clean.repeats_level", choice.level)
+              }))
+              .labelsHidden()
+              .disabled(!model.editable)
+          }
+          SettingsRow("Repeated words", note: repeatedWordsNote, stacked: true) {
+            KhulumaSegments(label: "Repeated words",
+                            options: RepetitionChoice.Words.allCases.map { (value: $0, title: Self.wordsTitle($0)) },
+                            selection: Binding(
+                              get: { RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0").words },
+                              set: { words in
+                                var choice = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
+                                choice.words = words
+                                model.save("clean.repeats_level", choice.level)
+                              }),
+                            compact: true, maxWidth: Self.controlWidth)
+              .disabled(!model.editable)
+          }
         }
-        SettingsRow("Repeated words", note: repeatedWordsNote, child: true, stacked: true) {
-          KhulumaSegments(label: "Repeated words",
-                          options: RepetitionChoice.Words.allCases.map { (value: $0, title: Self.wordsTitle($0)) },
-                          selection: Binding(
-                            get: { RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0").words },
-                            set: { words in
-                              var choice = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
-                              choice.words = words
-                              model.save("clean.repeats_level", choice.level)
-                            }),
-                          compact: true, maxWidth: Self.controlWidth)
-            .disabled(!model.editable)
-        }
-      }
-      SettingsRow("Spoken formatting", note: "Say “new line” or “new paragraph” to break lines.") {
-        Toggle("Spoken formatting",
-               isOn: setting("clean.spoken_formatting", model.config?.cleanup.spokenFormattingEnabled ?? false))
-          .labelsHidden()
-          .disabled(!model.editable)
       }
       SettingsRow("Smart cleanup",
-                  note: "Removes self-corrections and restarts even when Cleanup level is Off. "
-                    + "Runs on this Mac after a one-time 29 MB download.") {
+                  note: "Remove restarts and self-corrections locally, even with Cleanup level off. "
+                    + smartCleanupNote) {
         Toggle("Smart cleanup", isOn: Binding(get: { model.smartCleanup }, set: model.setSmartCleanup))
           .labelsHidden()
           .disabled(!model.editable)
@@ -966,32 +1073,31 @@ struct SettingsView: View {
       if model.smartCleanup {
         smartCleanupModelRow
       }
-      SettingsRow("British spelling", note: "Use British spellings such as “colour” and “centre”.") {
-        Toggle("British spelling",
-               isOn: setting("cleanup.british_spelling", (model.config?.cleanup.britishSpelling ?? "1") == "1"))
-          .labelsHidden()
-          .disabled(!model.editable)
+      details("Spelling and vocabulary") {
+        SettingsRow("British spelling", first: true) {
+          Toggle("British spelling",
+                 isOn: setting("cleanup.british_spelling", (model.config?.cleanup.britishSpelling ?? "1") == "1"))
+            .labelsHidden()
+            .disabled(!model.editable)
+        }
+        SettingsRow("Vocabulary corrections",
+                    note: "Apply Brands and Other words replacements.") {
+          Toggle("Vocabulary corrections",
+                 isOn: setting("cleanup.vocabulary", (model.config?.cleanup.vocabClean ?? "1") == "1"))
+            .labelsHidden()
+            .disabled(!model.editable)
+        }
+        SettingsRow("Use on-screen names as spelling hints",
+                    note: "Reads the focused window's visible text on this Mac when Accessibility is allowed. Nothing is stored or sent.") {
+          Toggle("Use on-screen names as spelling hints",
+                 isOn: Binding(get: { model.screenContextHints }, set: model.setScreenContextHints))
+            .labelsHidden()
+        }
+        Rule().padding(.horizontal, 14)
+        manageVocabularyRow
       }
-    }
-    SettingsCard("Cloud") {
-      SettingsRow("Cloud cleanup", note: model.cloudCleanupEnabled ? "On · OpenAI" : "Off · OpenAI", first: true) {
+      SettingsRow("Cloud cleanup", note: model.cloudCleanupEnabled ? "On · OpenAI" : "Off · OpenAI") {
         Button("Open Cloud") { model.page = .cloud }
-      }
-    }
-    SettingsCard("Vocabulary") {
-      manageVocabularyRow
-      SettingsRow("Vocabulary corrections",
-                  note: "Apply your Brands and Other words replacements to dictation.") {
-        Toggle("Vocabulary corrections",
-               isOn: setting("cleanup.vocabulary", (model.config?.cleanup.vocabClean ?? "1") == "1"))
-          .labelsHidden()
-          .disabled(!model.editable)
-      }
-      SettingsRow("Use on-screen names as spelling hints",
-                  note: "Reads the focused window's visible text on this Mac when Accessibility is allowed. Nothing is stored or sent.") {
-        Toggle("Use on-screen names as spelling hints",
-               isOn: Binding(get: { model.screenContextHints }, set: model.setScreenContextHints))
-          .labelsHidden()
       }
     }
   }
@@ -1003,15 +1109,7 @@ struct SettingsView: View {
   /// for it: until the model is installed, dictations pass through untagged.
   @ViewBuilder private var smartCleanupModelRow: some View {
     switch model.cleanupState {
-    case .ready:
-      SettingsRow("Tagger model",
-                  note: "Installed. Dictations use it from the next take, and it unloads after a couple of minutes without one.",
-                  child: true) {
-        Label("Ready", systemImage: "checkmark.circle")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .labelStyle(.titleAndIcon)
-      }
+    case .ready: EmptyView()
     case .downloading(let fraction):
       SettingsRow("Tagger model",
                   note: "Downloading the 29 MB model. Dictations keep the current cleanup until it is ready.",
@@ -1053,7 +1151,7 @@ struct SettingsView: View {
         RingMark(symbol: "character.book.closed", size: 22)
         VStack(alignment: .leading, spacing: 2) {
           Text("Manage Vocabulary")
-          Text("One vocabulary for fillers, brands, other words and examples, in the Vocabulary tab.")
+          Text("Edit fillers, brands, other words and examples.")
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -1280,6 +1378,7 @@ struct SettingsView: View {
 /// A sidebar page: ring mark and title, tinted ember when selected.
 private struct SidebarRow: View {
   let page: SettingsPage
+  let collapsed: Bool
   let selected: Bool
   var focused = false
   let action: () -> Void
@@ -1289,14 +1388,17 @@ private struct SidebarRow: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 9) {
-        RingMark(symbol: page.symbol, size: 20, tint: selected ? Ember.accent : Ink.color.opacity(0.7))
-        Text(page.title)
-          .fontWeight(selected ? .semibold : .regular)
-          .foregroundStyle(selected ? Ember.selectedText : ThemeColor.primary)
-        Spacer(minLength: 0)
+        RingMark(symbol: page.symbol, size: 22, tint: selected ? Ember.accent : Ink.color.opacity(0.7))
+        if !collapsed {
+          Text(page.title)
+            .font(.system(size: 14, weight: selected ? .semibold : .regular))
+            .foregroundStyle(selected ? Ember.selectedText : ThemeColor.primary)
+            .lineLimit(1)
+        }
       }
       .padding(.horizontal, 8)
-      .padding(.vertical, 6)
+      // Keep all nine pages and the collapse control visible at 420 pt.
+      .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 40, alignment: collapsed ? .center : .leading)
       .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
         .fill(selected ? Ember.selection : hover.active ? Ink.track : .clear))
       .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -1305,6 +1407,7 @@ private struct SidebarRow: View {
     }
     .buttonStyle(.plain)
     .onHover { hover.active = $0 }
+    .help(page.title)
     .accessibilityLabel(page.title)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }

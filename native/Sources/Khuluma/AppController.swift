@@ -503,6 +503,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       )
       take?.startingTarget = anchor
       take?.locked = locked
+      take?.voiceEditing = settingsModel.voiceEditing
       take?.developerMode = settingsModel.developerMode
       take?.scratchpadEnabled = settingsModel.scratchpadEnabled
       take?.learnCorrections = settingsModel.learnCorrections
@@ -621,6 +622,9 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// Shows how a take ended.
   private func finish(_ ending: TakeProcessor.Ending) {
     switch ending {
+    case .result(.cleared):
+      sounds.play(.stop)
+      finishProcessing(error: nil, note: "Voice edit left nothing to paste")
     case .result(.drafted):
       sounds.play(.stop)
       finishProcessing(error: nil, note: "Added to Scratchpad")

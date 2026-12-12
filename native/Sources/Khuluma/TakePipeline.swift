@@ -258,25 +258,23 @@ final class TakePipeline {
     let destination = take.destination(config)
     let cleanup = destination.cleanup
     let taggedCleanup = TextPipeline(settings: cleanup, tagger: tagger(transcription.provider))
-      .processTagging(transcript: transcribed.transcript)
-    let outcome = taggedCleanup.formatted(cleanup)
+      .processDictation(transcript: transcribed.transcript, voiceEditing: take.voiceEditing, record: &record)
+    let outcome = taggedCleanup.outcome
     let cleanedAt = monotonicMs()
     record.cleanMs = Int(cleanedAt - transcribedAt)
 
     switch outcome {
     case .noSpeech:
-      record.status = "no_speech"
       record.totalMs = recordMs + Int(monotonicMs() - stopAt)
-      logTake("no_speech", endedAt: monotonicMs(), transcribed: transcribed) { line in
+      logTake(record.status, endedAt: monotonicMs(), transcribed: transcribed) { line in
         line.add("asr", ms: transcribedAt - startedAt)
         line.add("clean", ms: cleanedAt - transcribedAt)
         line.add("tagger", taggedCleanup.tagger.outcome.rawValue)
         line.add("tagger_ms", ms: taggedCleanup.tagger.latencyMs)
       }
-      persister.persist(record)
-      return .handled(.noSpeech)
-    case .text(let raw, let cleaned):
-      record.rawText = raw
+      let saved = persister.persist(record)
+      return .handled(record.status == "voice_cleared" ? .cleared(recorded: saved) : .noSpeech)
+    case .text(_, let cleaned):
       let delivered = deliverAndPersist(
         text: cleaned, heard: transcribed.transcript, record: record, take: take, destination: destination, recordMs: recordMs, stopAt: stopAt,
         cleanedAt: cleanedAt,

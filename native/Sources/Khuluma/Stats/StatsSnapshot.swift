@@ -102,6 +102,12 @@ enum StatsSnapshot {
         model.page = page
         save("settings-\(page.rawValue)", view: AnyView(SettingsView(model: model)), width: 560, height: 634)
       }
+      let textSettings = try UISettingsFixture().model()
+      textSettings.page = .text
+      textSettings.setVoiceEditing(true)
+      save("settings-text-wide", view: AnyView(SettingsView(model: textSettings)), width: 600, height: 634)
+      textSettings.setSidebarCollapsed(true)
+      save("settings-text-compact", view: AnyView(SettingsView(model: textSettings)), width: 560, height: 420)
       for (name, model) in [("transcription-cohere", cohere), ("transcription-cloud", cloud),
                             ("transcription-cloud-labels-off", labelsOff),
                             ("transcription-key-missing", missingKey)] {
@@ -441,6 +447,8 @@ private struct UISettingsFixture {
   func model() throws -> SettingsModel {
     let model = SettingsModel()
     model.preview = true
+    model.setSidebarCollapsed(false)
+    model.setVoiceEditing(false)
     model.loginStatus = .notRegistered
     let hud = self.hud
     model.hudProvider = { hud }

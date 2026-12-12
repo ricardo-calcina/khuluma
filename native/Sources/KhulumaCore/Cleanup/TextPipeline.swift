@@ -287,6 +287,24 @@ public struct TextPipeline: Sendable {
     processTagging(transcript: transcript, vocabulary: vocabulary).outcome
   }
 
+  /// Voice commands operate only on the current live take, before the tagger
+  /// or vocabulary can remove a command or manufacture one from another phrase.
+  /// For an edit, preserve exactly what was recognised, even on a full undo.
+  public func processDictation(transcript: String, voiceEditing: Bool, record: inout TakeRecord) -> TaggedCleanup {
+    let input = voiceEditing ? VoiceEditing.apply(transcript) : transcript
+    let tagged = processTagging(transcript: input)
+    let outcome = tagged.formatted(settings)
+    let edited = input != transcript
+    if edited { record.rawText = transcript }
+    if case .text(let raw, let text) = outcome, !PerlText.isBlank(text) {
+      if !edited { record.rawText = raw }
+      record.text = text
+      return TaggedCleanup(outcome: .text(raw: record.rawText, text: text), tagger: tagged.tagger)
+    }
+    record.status = edited ? "voice_cleared" : "no_speech"
+    return TaggedCleanup(outcome: .noSpeech, tagger: tagged.tagger)
+  }
+
   /// The take's cleaned text plus what the tagger did, for the `take:` log line.
   public func processTagging(transcript: String) -> TaggedCleanup {
     let vocabulary = cache.vocabulary(configDir: settings.configDir, onInvalidVocabulary: onInvalidVocabulary)

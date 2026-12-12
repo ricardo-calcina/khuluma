@@ -169,6 +169,41 @@ struct StorageTests {
     #expect((try usage(rec)["delivered_dictations"] as? [String: Any])?["count"] as? Int == 1)
   }
 
+  @Test func clearedTakeOnlyKeepsTheOriginalInHistory() throws {
+    let root = try makeRoot()
+    let rec = recorder(root)
+    var record = TakeRecord(takeId: "undo", status: "ok", delivered: false)
+    let text = "Make it blue. Scratch that."
+    let pipeline = TextPipeline(settings: CleanupSettings(configDir: root.path))
+    let result = pipeline.processDictation(transcript: text, voiceEditing: true, record: &record)
+    #expect(result.outcome == .noSpeech)
+    #expect(record.status == "voice_cleared" && record.text.isEmpty)
+    #expect(rec.record(record) == .init(history: .written, usage: .notNeeded))
+    let item = try #require(DictationHistory.latest(directory: rec.historyDirectory))
+    #expect(item.raw == text && !item.delivered)
+    #expect(TakeResult.cleared(recorded: false).keepsAudio)
+    #expect(TakeResult.cleared(recorded: true).settlesAudio)
+  }
+
+  @Test func voiceEditingPrecedesSmartCleanupAndPreservesOriginal() throws {
+    let root = try makeRoot()
+    var settings = CleanupSettings(configDir: root.path)
+    let original = "Make it blue. Scratch that. Make it green."
+    var record = TakeRecord(takeId: "undo", status: "ok", delivered: false)
+    let off = TextPipeline(settings: settings)
+    #expect(off.processDictation(transcript: original, voiceEditing: false, record: &record).outcome
+            == off.process(transcript: original))
+    settings.smartCleanup = "1"
+    let step = CleanupTaggerStep(asr: .qwen3) { request in
+      #expect(request.text == "Make it green.")
+      return .init(text: request.text, outcome: .ok, latencyMs: 1)
+    }
+    let pipeline = TextPipeline(settings: settings, tagger: step)
+    let edited = pipeline.processDictation(transcript: original, voiceEditing: true, record: &record)
+    #expect(edited.outcome == .text(raw: original, text: "Make it green."))
+    #expect(record.rawText == original && record.text == "Make it green.")
+  }
+
   @Test func scratchpadHistoryRetainsItsLabelWithoutUsage() throws {
     let rec = recorder(try makeRoot())
     let draft = take("draft", status: "scratchpad", delivered: false)

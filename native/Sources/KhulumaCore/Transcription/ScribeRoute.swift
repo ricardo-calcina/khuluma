@@ -39,7 +39,8 @@ public struct ScribeRoute: Sendable {
 
   /// `status` is "ok" for a live take and "recovered" for a saved one.
   public func run(samples: [Float], takeId: String, status: String = "ok", app: String?, recordMs: Int,
-                  startupMs: Int, startedAtMs: Int?, resolveCleanup: (() -> CleanupSettings)? = nil,
+                  startupMs: Int, startedAtMs: Int?, voiceEditing: Bool = false,
+                  resolveCleanup: (() -> CleanupSettings)? = nil,
                   onTranscript: (String) -> Void = { _ in }) -> Outcome {
     let startedAt = Self.nowMs()
     let wav = directory.appendingPathComponent("khuluma-\(UUID().uuidString).wav")
@@ -78,18 +79,13 @@ public struct ScribeRoute: Sendable {
 
     // Live dictation resolves its target after the network wait. Recovered takes use global settings.
     let cleanup = resolveCleanup?() ?? self.cleanup
-    let tagged = TextPipeline(settings: cleanup, tagger: tagger).processTagging(transcript: transcript)
+    let tagged = TextPipeline(settings: cleanup, tagger: tagger)
+      .processDictation(transcript: transcript, voiceEditing: voiceEditing && status == "ok", record: &record)
     onTagger(tagged.tagger)
-    let outcome = tagged.formatted(cleanup)
     record.cleanMs = Int(Self.nowMs() - transcribedAt)
-    switch outcome {
-    case .noSpeech:
-      record.status = "no_speech"
-      return .noSpeech(record)
-    case .text(let raw, let text):
-      record.rawText = raw
-      record.text = text
-      return .text(text, record)
+    switch tagged.outcome {
+    case .noSpeech: return .noSpeech(record)
+    case .text(_, let text): return .text(text, record)
     }
   }
 
