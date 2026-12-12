@@ -334,7 +334,7 @@ public struct SettingsStore: Sendable {
       return { $0.inline.sendMode = value }
     case "inline.paste_target":
       guard value == AppSettings.normalizedPasteTarget(value) else {
-        throw InvalidSetting("paste target must be current or restore")
+        throw InvalidSetting("paste target must be current, restore or locked")
       }
       return { $0.inline.pasteTarget = value }
     case "inline.restore_clipboard":

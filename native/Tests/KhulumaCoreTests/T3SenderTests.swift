@@ -1,0 +1,80 @@
+import Foundation
+@testable import KhulumaCore
+import KhulumaTestSupport
+import Testing
+
+@Suite(TestFixtures())
+struct T3SenderTests {
+  private let environment = UUID().uuidString.lowercased()
+  private let thread = UUID().uuidString.lowercased()
+  private var route: String { "t3code://app/#/\(environment)/\(thread)" }
+  private var root: URL { TestFixtures.root }
+
+  @Test func onlyAnExactConversationRouteIsAccepted() throws {
+    let address = try #require(T3Address(URL(string: route)!))
+    #expect(address.threadID == thread && address.environmentID == environment)
+    for invalid in [route + "/extra", route + "?edit", "t3code://app/#/\(thread)", "https://app/#/\(environment)/\(thread)",
+                    "t3code://app/#/\(environment)/draft"] {
+      #expect(T3Address(URL(string: invalid)!) == nil)
+    }
+  }
+
+  private func fixture() throws -> T3Address {
+    for name in ["userdata", "bin"] {
+      try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
+    }
+    try Data(environment.utf8).write(to: root.appendingPathComponent("userdata/environment-id"))
+    let cli = root.appendingPathComponent("bin/t3")
+    let script = """
+    #!/bin/sh
+    set -eu
+    cd "$T3CODE_HOME"
+    [ "$1" = thread ] && [ "$3" = "\(thread)" ] || exit 1
+    case "$2" in
+      show) [ "$4" = --messages ] && [ "$5" = 0 ] && cat state ;;
+      send) [ "$4" = - ] || exit 1
+            cat >> received
+            cat receipt ;;
+      *) exit 1 ;;
+    esac
+    """
+    try Data(script.utf8).write(to: cli)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+    return try #require(T3Address(URL(string: route)!))
+  }
+
+  private var ready: String {
+    """
+    {"thread":{"threadId":"\(thread)","status":"completed","pendingRequestCount":0,"archived":false,"settled":false,"snoozed":false}}
+    """
+  }
+
+  @Test func noSubmissionIfThreadIsUnsafeOrUnknown() throws {
+    let target = try fixture()
+    for state in [ready.replacingOccurrences(of: "completed", with: "running"),
+                  ready.replacingOccurrences(of: ":0", with: ":1"),
+                  ready.replacingOccurrences(of: "false", with: "true"),
+                  ready.replacingOccurrences(of: thread, with: UUID().uuidString), "{}"] {
+      try Data(state.utf8).write(to: root.appendingPathComponent("state"))
+      #expect(throws: (any Error).self) { try T3Sender.send("test", to: target, root: root) }
+    }
+    try Data(ready.utf8).write(to: root.appendingPathComponent("state"))
+    try Data("another".utf8).write(to: root.appendingPathComponent("userdata/environment-id"))
+    #expect(throws: (any Error).self) { try T3Sender.send("test", to: target, root: root) }
+    #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("received").path))
+  }
+
+  @Test(arguments: [true, false]) func exactInputAndNoRetry(confirmed: Bool) throws {
+    let target = try fixture()
+    let text = String(repeating: "🪄 $HOME 'feedback'\n", count: 5000)
+    try Data(ready.utf8).write(to: root.appendingPathComponent("state"))
+    let receipt = confirmed ? "{\"threadId\":\"\(thread)\",\"delivery\":\"started\"}" : "{}"
+    try Data(receipt.utf8).write(to: root.appendingPathComponent("receipt"))
+    if confirmed {
+      try T3Sender.send(text, to: target, root: root)
+    } else {
+      #expect(throws: (any Error).self) { try T3Sender.send(text, to: target, root: root) }
+    }
+    #expect(try Data(contentsOf: root.appendingPathComponent("received")) == Data(text.utf8))
+  }
+}

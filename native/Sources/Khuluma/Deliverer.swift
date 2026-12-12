@@ -118,15 +118,20 @@ enum Deliverer {
   /// paste and any send delay. Returns the name of the app that got Cmd+V.
   @discardableResult
   static func perform(_ steps: [DeliveryStep], originalApp: NSRunningApplication?, currentPID: Int32?,
-                      learnFrom: String? = nil) throws -> String? {
+                      learnFrom: String? = nil, startingTarget: StartingTarget? = nil) throws -> String? {
     try queue.sync {
-      try performOnQueue(steps, originalApp: originalApp, currentPID: currentPID, learnFrom: learnFrom)
+      try performOnQueue(steps, originalApp: originalApp, currentPID: currentPID, learnFrom: learnFrom,
+                         startingTarget: startingTarget)
     }
   }
 
   private static func performOnQueue(_ steps: [DeliveryStep], originalApp: NSRunningApplication?,
-                                     currentPID: Int32?, learnFrom: String?) throws -> String? {
+                                     currentPID: Int32?, learnFrom: String?,
+                                     startingTarget: StartingTarget?) throws -> String? {
     CorrectionLearner.cancel()
+    if let startingTarget, !DispatchQueue.main.sync(execute: { startingTarget.isFocused(afterPaste: false) }) {
+      throw StartingTarget.unavailableError
+    }
     // Copy first, then require Accessibility for activation and key events.
     var remaining = steps[...]
     let restoring = steps.contains { if case .restoreClipboard = $0 { return true }; return false }
@@ -145,6 +150,9 @@ enum Deliverer {
     var intendedPID = currentPID
     func postIfFocused(command: Bool, control: Bool, resolveCode: () throws -> UInt16) throws {
       try DispatchQueue.main.sync {
+        if let startingTarget, !startingTarget.isFocused(afterPaste: target != nil) {
+          throw StartingTarget.unavailableError
+        }
         let (down, up) = keyEvents(code: try resolveCode(), command: command, control: control)
         let front = NSWorkspace.shared.frontmostApplication
         guard DeliveryTarget.canPostKey(frontmostPID: front?.processIdentifier, intendedPID: intendedPID,

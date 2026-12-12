@@ -26,6 +26,9 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 
 ## Decisions
 
+- “Where I started” is an opt-in paste target. Khuluma captures the focused editor when recording starts and uses the starting app for formatting, Auto-send rules and History. It never redirects an unavailable target to the app showing the mockup. Scratchpad still collects drafts separately.
+- Background submission uses the local T3 CLI with the captured environment and conversation IDs. The editor must look empty at capture. The CLI checks thread state without fetching messages, then reads the prompt on stdin. These are separate calls. A thread can change state between them, and the CLI may queue a prompt or interpret it as an answer. Unconfirmed sends are never retried automatically. The app does not store conversation IDs in History.
+
 - In Settings → Text, Scratchpad, Developer mode and Learn from corrections start off. Scratchpad collects takes for the first app in a floating editor. Each original take stays in History under Scratchpad and is excluded from delivery counts. Draft edits live in memory. Paste restores the app and never sends.
 - An exact “insert” command takes priority over Developer mode. Save the trigger without “insert” in Settings → Snippets. Snippet bodies and Developer mode output skip OpenAI cleanup, screen hints, Auto-send and correction learning. The selected transcription provider still handles the spoken audio. Expanded text can appear in History and on the clipboard.
 - Learn from corrections uses Accessibility for up to 15 seconds after ordinary pastes with Auto-send off. It checks the pasted range at the end of supported text fields for a single word change. Fast edits and edits to the last word can be missed. Up to five suggestions stay in memory. Choose Add to draft in Vocabulary, then Save Changes to apply a rule.
@@ -205,12 +208,16 @@ The scripts in `labs/` are independent of the app. Use Python 3.11+ in an isolat
 
 Find Send key, Paste target, British spelling and Vocabulary corrections in **Settings → Text**. Set **Typing speed** under **Settings → General → Stats** and press Return or Apply. The same settings are available in `settings.json`.
 
+**Review a mockup while dictating.** Choose **Settings → Text → Paste target → Where I started**. Focus an empty composer in an existing local T3 Code conversation with Auto-send on, press the recording shortcut, switch to the mockup and press the shortcut again to finish. Leave the original draft and attachments alone during recording. The background path submits the transcript directly and leaves focus and the clipboard alone. It needs Accessibility, a ready T3 accessibility tree (allow a moment after opening T3), the desktop composer layout and the local launcher at `~/.t3/bin/t3`. Only idle or completed conversations without pending questions are eligible. New unsent chats, busy or settled threads, drafts and paste-only takes cannot be sent in the background. The empty-editor check uses layout metadata and cannot guarantee detection of every attachment.
+
+Supported native macOS text fields can receive text in the background without a send key. Khuluma checks the window, field, selection and character count. Edits that leave the same length and selection can be missed. If the original supported editor stays focused, Khuluma uses normal paste and send. Other starting fields, including generic browser tabs, or failed checks leave the take in History. Check the destination before retrying an uncertain send. To resume normal dictation anywhere, choose **Frontmost app**.
+
 | Key | Default | Effect |
 | --- | --- | --- |
 | `inline.send_mode` | `enter` | Choose Return, `ctrl_j` or `cmd_enter` for Auto-send, including per-app rules. |
 | `cleanup.british_spelling` | `true` | Set to `false` to skip British spelling conversion. |
 | `cleanup.vocabulary` | `true` | Set to `false` to skip Brands and Other words replacements while keeping the saved vocabulary. |
-| `inline.paste_target` | `current` | Use the app in front at delivery, or choose `restore` for the app where recording started. |
+| `inline.paste_target` | `current` | Use the app in front at delivery, `restore` to reactivate the starting app or `locked` for Where I started. |
 | `history.typing_wpm` | `40` | Set the typing speed used to estimate time saved. This does not change measured speaking pace. |
 
 Advanced overrides include `inline.activate_delay_ms`, `inline.send_delay_ms`, `transcription.model_path` and `transcription.model_version`. A separate `inline.process_sound` flag set to `false` can silence the recording-stop sound even when enabled in Sounds.

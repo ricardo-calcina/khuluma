@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose Where I started in Settings → Text → Paste target to dictate feedback while viewing a mockup. Eligible local T3 Code conversations receive the prompt in the background. Supported native editors receive text without a send key. If Khuluma cannot verify the target, check History.
+
 - Compare raw and cleaned text side by side in History. See model timings for transcription and delivery in Stats.
 - Save local snippets in Settings → Snippets and say “insert my signature” to use a trigger named “my signature”.
 - Settings → Text adds three optional tools. Developer mode turns “camel case user profile” into `userProfile`. Scratchpad lets you edit several takes before pasting. Learn from corrections suggests vocabulary changes for review after supported pastes.

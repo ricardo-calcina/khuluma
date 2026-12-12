@@ -132,6 +132,7 @@ enum StatsSnapshot {
       save("settings-sounds-long-name", view: AnyView(SettingsView(model: sounds)), width: 560, height: 634)
       // Text with two app rules and the clipboard restore switch on.
       var textFixture = UISettingsFixture()
+      textFixture.set("inline", key: "paste_target", value: "locked")
       textFixture.set("inline", key: "restore_clipboard", value: true)
       textFixture.set("inline", key: "app_rules", value: [
         ["bundle_id": "com.example.messages", "name": "Messages", "autosend": true, "spoken_formatting": false],

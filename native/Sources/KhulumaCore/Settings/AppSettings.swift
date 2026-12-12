@@ -90,7 +90,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autosend = true
     /// enter, ctrl_j or cmd_enter.
     public var sendMode = "enter"
-    /// current or restore.
+    /// current, restore or locked.
     public var pasteTarget = "current"
     public var processSound = true
     public var activateDelayMs = 90
@@ -329,10 +329,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
   }
 
-  /// `normalize_inline_paste_target`: only "current" stays; anything else
-  /// (origin, restore, unknown) restores the original app.
+  /// Unknown values keep the original restore-app behavior.
   public static func normalizedPasteTarget(_ value: String) -> String {
-    value == "current" ? "current" : "restore"
+    switch value {
+    case "current", "locked": return value
+    default: return "restore"
+    }
   }
 
   /// The hotkey rule of `khuluma app-settings set app.hotkey`: one key plus

@@ -334,6 +334,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// idempotent, so the take paths that already called it do nothing here.
   func applicationWillTerminate(_ notification: Notification) {
     DistributedNotificationCenter.default().removeObserver(self, name: FileTranscribeCommand.reloadNotification, object: nil)
+    T3Capture.shutdown()
     environment.end()
     recorder.setQuitting(true)
   }
@@ -479,6 +480,8 @@ final class AppController: NSObject, NSApplicationDelegate {
       lastExternal: lastExternalApp.flatMap { $0.isTerminated ? nil : $0 },
       isSelf: { $0.processIdentifier == getpid() })
     let retargeted = frontmost?.processIdentifier == getpid() && original != nil
+    let anchor: StartingTarget? = config?.inline.pasteTarget == "locked" && !settingsModel.scratchpadEnabled
+      ? StartingTarget.capture(frontmost) : nil
     let metering = settingsModel.showRecordingHUD && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     let outcome = starter.start(capture: {
       try recorder.start(metering: metering, onFirstAudio: { playChime("at first audio") })
@@ -498,6 +501,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         settings: SettingsFetch(queue: settingsQueue, load: settingsFile.loadResolved),
         chime: chime
       )
+      take?.startingTarget = anchor
       take?.locked = locked
       take?.developerMode = settingsModel.developerMode
       take?.scratchpadEnabled = settingsModel.scratchpadEnabled
@@ -727,6 +731,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     let firstSettings = self.config == nil
     let hudChanged = loadedSettings.hud != settings.hud
     self.config = config
+    prepareTarget(config)
     self.loadedSettings = settings
     adoptPersistence(config, history: settings.history)
     settingsModel.adopt(config)
@@ -768,6 +773,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     let hudChanged = settings.hud != loadedSettings.hud
     if fresh.config != config?.config { showConfigStatus(fresh) }
     config = fresh
+    prepareTarget(fresh)
     loadedSettings = settings
     adoptPersistence(fresh, history: settings.history)
     settingsModel.adopt(fresh)
@@ -816,6 +822,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     menu.showLogin(LoginItem.status)
   }
 
+  private func prepareTarget(_ config: AppConfig) {
+    guard config.inline.pasteTarget == "locked", !AppRuntimePaths.isolated else {
+      T3Capture.shutdown()
+      return
+    }
+    if let app = NSWorkspace.shared.frontmostApplication { T3Capture.warm(app) }
+  }
+
   /// Remembers the last active app other than Khuluma (see `startRecording`).
   private func trackExternalApps() {
     if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid() {
@@ -827,6 +841,9 @@ final class AppController: NSObject, NSApplicationDelegate {
       guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
             app.processIdentifier != getpid() else { return }
       self?.lastExternalApp = app
+      if self?.config?.inline.pasteTarget == "locked", !AppRuntimePaths.isolated {
+        T3Capture.warm(app)
+      }
     }
   }
 

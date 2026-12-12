@@ -164,8 +164,10 @@ import Testing
     for mode in ["enter", "ctrl_j", "cmd_enter"] {
       #expect(try store.set("inline.send_mode", value: mode).inline.sendMode == mode)
     }
-    for target in ["current", "restore"] {
+    #expect(store.load().settings.inline.pasteTarget == "current")
+    for target in ["current", "locked", "restore"] {
       #expect(try store.set("inline.paste_target", value: target).inline.pasteTarget == target)
+      #expect(store.load().settings.inline.pasteTarget == target)
     }
     try store.set("cleanup.british_spelling", value: "false")
     try store.set("cleanup.vocabulary", value: "0")
@@ -196,6 +198,7 @@ import Testing
     let bad: [(String, String)] = [
       ("inline.send_mode", "ctrl+j"), ("inline.send_mode", "Cmd_Enter"), ("inline.send_mode", "enter "),
       ("inline.paste_target", "origin"), ("inline.paste_target", "Restore"), ("inline.paste_target", ""),
+      ("inline.paste_target", "Locked"), ("inline.paste_target", "locked "),
       ("cleanup.british_spelling", "yes"), ("cleanup.vocabulary", "2"),
       ("history.typing_wpm", "0"), ("history.typing_wpm", "-1"), ("history.typing_wpm", "42.5"),
       ("history.typing_wpm", "75 "), ("history.typing_wpm", String(Int.max) + "0"),

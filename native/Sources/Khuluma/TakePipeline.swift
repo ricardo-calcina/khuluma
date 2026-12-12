@@ -364,10 +364,23 @@ final class TakePipeline {
     }
     let steps = DeliveryPlan.steps(text: text, delivery: delivery, hasOriginalApp: take.originalApp != nil)
     let target: String?
+    var waits = 0
     do {
       let learn = take.learnCorrections && output.allowsAutoSend && !delivery.autosend
-      target = try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: destination.currentPID,
-                                     learnFrom: learn ? text : nil)
+      func paste() throws -> String? {
+        waits = DeliveryPlan.waitMs(steps)
+        return try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: destination.currentPID,
+                                     learnFrom: learn ? text : nil, startingTarget: take.startingTarget)
+      }
+      if take.startingTarget != nil || delivery.pasteTarget == "locked" {
+        guard let anchor = take.startingTarget, delivery.pasteTarget == "locked" else {
+          throw StartingTarget.unavailableError
+        }
+        CorrectionLearner.cancel()
+        target = try anchor.deliver(text, autoSend: delivery.autosend, foreground: paste)
+      } else {
+        target = try paste()
+      }
     } catch {
       let failedAt = monotonicMs()
       record.status = "paste_failed"
@@ -386,7 +399,7 @@ final class TakePipeline {
     beforePersist(&record)
     log("delivered", deliveredAt) { line in
       line.add("deliver", ms: deliveredAt - deliveryStart)
-      line.add("waits", DeliveryPlan.waitMs(steps))
+      line.add("waits", waits)
       line.add("chars", text.count)
       line.add("target", target ?? "-")
       if let rule = destination.rule { line.add("rule", rule) }

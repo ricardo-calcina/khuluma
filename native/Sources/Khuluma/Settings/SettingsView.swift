@@ -819,6 +819,16 @@ struct SettingsView: View {
 
   // MARK: Text
 
+  private func pasteTargetNote(_ target: String) -> String {
+    switch target {
+    case "locked":
+      return "Background send requires an empty composer in an idle or completed local T3 Code thread, Auto-send and the T3 CLI. "
+        + "In the background, supported native fields get text without sending. Busy or unavailable targets go to History."
+    case "restore": return "Bring the app where you started dictating back to the front to paste."
+    default: return "Paste into the frontmost app when the transcript is ready."
+    }
+  }
+
   @ViewBuilder private var text: some View {
     let rules = model.appRules
     let autosend = model.config?.inline.autosend ?? false
@@ -861,13 +871,13 @@ struct SettingsView: View {
             .help("Hold this key with your shortcut when you finish a take to paste it without sending.")
         }
       }
-      SettingsRow("Paste target",
-                  note: "Use the frontmost app at delivery or return to the app where you started dictating.") {
-        let selected = model.config?.inline.pasteTarget ?? "current"
-        KhulumaDropdown(selected == "restore" ? "Starting app" : "Frontmost app",
-                        items: [.choice("Frontmost app", "current"), .choice("Starting app", "restore")],
-                        selected: selected,
-                        maxWidth: 145,
+      let target = model.config?.inline.pasteTarget ?? "current"
+      SettingsRow("Paste target", footnote: pasteTargetNote(target)) {
+        let options = [("current", "Frontmost app"), ("restore", "Starting app"), ("locked", "Where I started")]
+        KhulumaDropdown(options.first { $0.0 == target }?.1 ?? "Frontmost app",
+                        items: options.map { .choice($0.1, $0.0) },
+                        selected: target,
+                        maxWidth: 165,
                         accessibilityLabel: "Paste target",
                         onSelect: { model.save("inline.paste_target", $0) })
           .disabled(!model.editable)
