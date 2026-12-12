@@ -171,12 +171,11 @@ final class LiveSim: @unchecked Sendable {
       // The app's final pass: the open tail with covered audio before it,
       // merged on shared words (KHULUMA_LIVE_TAIL_ONLY=1: the old tail alone).
       if last, !tailOnly, !parts.isEmpty, from < to {
-        let windowStart = LiveTranscript.FinalPass.windowStart(
-          coveredSamples: from, totalSamples: to,
-          maxWindowMs: LiveTranscript.FinalPass.maxWindowMs(provider: provider))
-        let result = try noTailTranscriber.transcribeTimed(samples: Array(samples[windowStart..<to]), passes: pass)
-        let prefix = LiveTranscript.join(parts).text
-        if let merged = LiveTranscript.FinalPass.merge(prefix: prefix, window: result.transcript) {
+        let final = try LiveTranscript.FinalPass.recognize(
+          provider: provider, covered: from, total: to, prefix: LiveTranscript.join(parts).text,
+          forced: forced > 0
+        ) { try noTailTranscriber.transcribeTimed(samples: Array(samples[$0..<to]), passes: pass) }
+        if let merged = final.merged {
           segMs.append((to - from) * 1000 / 16_000)
           segAsrMs.append(Self.wallMs(mark))
           return merged

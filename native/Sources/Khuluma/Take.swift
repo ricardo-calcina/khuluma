@@ -29,6 +29,8 @@ struct Take {
   /// Stopped with the paste-only shortcut: paste, never send.
   var pasteOnly = false
   var startingTarget: StartingTarget?
+  var capturePolicy: String?
+  var startingPlan: StartingRoute.Plan = .ordinary
   /// "Transcribe while recording" side-band, when it was on at take start.
   var live: LiveTake?
   /// "Skip silent takes" as it was at take start.
@@ -62,7 +64,7 @@ struct Take {
     let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication }
     var delivery = config.delivery
     let useOriginal = scratchpadEnabled || startingTarget != nil || retargeted
-      || delivery.pasteTarget == "locked" || delivery.pasteTarget == "restore"
+      || StartingRoute.needsCapture(delivery.pasteTarget) || delivery.pasteTarget == "restore"
     let bundleID = useOriginal ? originalApp?.bundleIdentifier ?? front?.bundleIdentifier : front?.bundleIdentifier
     var rule: String?
     if !config.usingFallbackDefaults {

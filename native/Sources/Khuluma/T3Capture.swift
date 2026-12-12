@@ -13,7 +13,7 @@ struct T3Target {
 /// Electron only exposes the web area after its accessibility tree is ready.
 /// Prepare it on activation. Never infer the destination from a later lookup.
 enum T3Capture {
-  static let bundleID = "com.t3tools.t3code"
+  static let bundleID = StartingRoute.t3BundleID
   private static let manual = "AXManualAccessibility" as CFString
   private static var enabledByUs: NSRunningApplication?
 

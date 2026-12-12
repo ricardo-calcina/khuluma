@@ -894,6 +894,9 @@ struct SettingsView: View {
 
   private func pasteTargetNote(_ target: String) -> String? {
     switch target {
+    case "t3":
+      return "Experimental. Pin the T3 Code chat. Background send requires an empty, idle local chat and Auto-send. "
+        + "Other apps return to the front and paste at the active cursor."
     case "locked":
       return "Background send needs Auto-send, the T3 CLI and an empty composer in an idle or completed local T3 Code thread. "
         + "Native fields only receive text. Busy or unavailable targets go to History."
@@ -923,7 +926,8 @@ struct SettingsView: View {
       }
       let target = model.config?.inline.pasteTarget ?? "current"
       SettingsRow("Paste target", footnote: pasteTargetNote(target)) {
-        let options = [("current", "Frontmost app"), ("restore", "Starting app"), ("locked", "Where I started")]
+        let options = [("current", "Frontmost app"), ("restore", "Starting app"), ("locked", "Where I started"),
+                       ("t3", "T3 or starting app")]
         KhulumaDropdown(options.first { $0.0 == target }?.1 ?? "Frontmost app",
                         items: options.map { .choice($0.1, $0.0) },
                         selected: target,

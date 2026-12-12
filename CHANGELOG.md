@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Cohere can finish long dictations faster by reusing more of the transcript after a natural pause. Uncertain overlaps retry with more context.
+- Experimental “T3 or starting app” pins the original T3 chat and brings other apps back to the front to paste. It leaves existing paste targets unchanged.
+
 - Starting app skips the activation wait when the same app already has focus.
 
 - Smart cleanup sits beside Sentence undo in Voice editing. It protects mentions of “scratch that” and guards against duplicated wording in “or rather” corrections.

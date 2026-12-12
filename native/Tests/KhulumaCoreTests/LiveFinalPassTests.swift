@@ -12,6 +12,31 @@ struct LiveFinalPassTests {
                                          maxWindowMs: maxWindowMs)
   }
 
+  @Test func cohereShortensOnlyReliableOverlaps() {
+    let prefix = "Please send the final report on Thursday morning."
+    func check(_ first: String, _ seconds: [Int], provider: String = "cohere",
+               forced: Bool = false, tail: Int = 2) {
+      var starts = [Int]()
+      let final = LiveTranscript.FinalPass.recognize(provider: provider, covered: 30 * rate,
+        total: (30 + tail) * rate, prefix: prefix, forced: forced) { start in
+        starts.append(start / rate)
+        return .init(transcript: starts.count == 1 ? first : prefix + " Keep the green logo.")
+      }
+      #expect(starts == seconds)
+      #expect(final.merged == prefix + " Keep the green logo.")
+    }
+    let good = "final report on Thursday morning. Keep the green logo."
+    check(good, [24])
+    check(good, [26], tail: 6)
+    check(good, [26], tail: 12)
+    check(good, [17], provider: "parakeet")
+    check(good, [17], forced: true)
+    for weak in ["", prefix, "on Thursday morning. Keep the green logo.", good + " " + good,
+                 "Please send the final report on Friday."] {
+      check(weak, [24, 17])
+    }
+  }
+
   @Test func aShortTailIsWidenedToFifteenSeconds() {
     // 128.7 s take, last cut at 120.8 s: the window starts at 113.7 s.
     #expect(LiveTranscript.FinalPass.windowStart(coveredSamples: 1_932_800, totalSamples: 2_059_200,

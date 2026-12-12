@@ -158,15 +158,16 @@ final class TakePipeline {
           }
         }
         if covered < samples.count {
-          let windowStart = LiveTranscript.FinalPass.windowStart(
-            coveredSamples: covered, totalSamples: samples.count,
-            maxWindowMs: LiveTranscript.FinalPass.maxWindowMs(provider: transcription.provider))
-          let windowStartMs = windowStart * 1000 / AudioPrep.sampleRate
           let windowSpans = SpansBox()
-          var result = try pass(from: windowStart, spans: windowSpans, settings: windowSettings)
+          let final = try LiveTranscript.FinalPass.recognize(
+            provider: transcription.provider, covered: covered, total: samples.count,
+            prefix: prefix.text, forced: livePrefix.forced > 0
+          ) { try pass(from: $0, spans: windowSpans, settings: windowSettings) }
+          let windowStartMs = final.start * 1000 / AudioPrep.sampleRate
+          var result = final.result
           finalContextMs = coveredMs - windowStartMs
           var spans: [[Int]]?
-          if let merged = LiveTranscript.FinalPass.merge(prefix: prefix.text, window: result.transcript) {
+          if let merged = final.merged {
             result.transcript = merged
             // Speech time: the prefix's spans, plus the window's after the cut.
             spans = prefix.wordSpansMs.flatMap { prefixSpans in
@@ -363,6 +364,10 @@ final class TakePipeline {
     let target: String?
     var waits = 0
     do {
+      if take.capturePolicy != nil || StartingRoute.needsCapture(delivery.pasteTarget) {
+        guard take.capturePolicy == delivery.pasteTarget else { throw StartingTarget.unavailableError }
+      }
+      let delivery = take.startingPlan == .restoreApp ? delivery.restoringOriginalApp() : delivery
       let learn = take.learnCorrections && output.allowsAutoSend && !delivery.autosend
       func paste() throws -> String? {
         let original = take.originalApp
@@ -374,13 +379,17 @@ final class TakePipeline {
         return try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: destination.currentPID,
                                      learnFrom: learn ? text : nil, startingTarget: take.startingTarget)
       }
-      if take.startingTarget != nil || delivery.pasteTarget == "locked" {
-        guard let anchor = take.startingTarget, delivery.pasteTarget == "locked" else {
-          throw StartingTarget.unavailableError
-        }
+      switch take.startingPlan {
+      case .unavailable:
+        throw StartingTarget.unavailableError
+      case .exact:
+        guard let anchor = take.startingTarget else { throw StartingTarget.unavailableError }
         CorrectionLearner.cancel()
         target = try anchor.deliver(text, autoSend: delivery.autosend, foreground: paste)
-      } else {
+      case .restoreApp:
+        guard let app = take.originalApp, !app.isTerminated else { throw StartingTarget.unavailableError }
+        target = try paste()
+      case .ordinary:
         target = try paste()
       }
     } catch {

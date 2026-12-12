@@ -72,6 +72,31 @@ public enum LiveTranscript {
       return max(0, coveredSamples - context)
     }
 
+    /// On a clean pause, try less repeated audio for short Cohere tails.
+    /// Keep at least four seconds of overlap. Weak matches and silence
+    /// get the original pass before the caller considers a tail-only retry.
+    public static func recognize(provider: String, covered: Int, total: Int, prefix: String,
+                                 forced: Bool, pass: (Int) throws -> NativeTranscriber.Result)
+      rethrows -> (start: Int, result: NativeTranscriber.Result, merged: String?) {
+      let normal = windowStart(coveredSamples: covered, totalSamples: total,
+                               maxWindowMs: maxWindowMs(provider: provider))
+      let rate = AudioPrep.sampleRate
+      let short = min(total - 8 * rate, covered - minContextMs * rate / 1000)
+      if provider == "cohere", !forced, short >= normal + 2 * rate,
+         prefix.split(whereSeparator: { $0.isWhitespace }).count >= 5 {
+        let first = try pass(short)
+        if let text = merge(prefix: prefix, window: first.transcript, strict: true) {
+          return (short, first, text)
+        }
+        var retry = try pass(normal)
+        retry.timings.prepMs += first.timings.prepMs
+        retry.timings.passes += first.timings.passes
+        return (normal, retry, merge(prefix: prefix, window: retry.transcript))
+      }
+      let result = try pass(normal)
+      return (normal, result, merge(prefix: prefix, window: result.transcript))
+    }
+
     /// The prefix text extended by the window's words after the cut; the
     /// prefix unchanged when the window adds nothing (trailing silence).
     /// nil when the two don't line up clearly: the caller transcribes the
@@ -85,7 +110,7 @@ public enum LiveTranscript {
     /// comes first, so a phrase repeated in the new speech can't be mistaken
     /// for it. The prefix words after the anchor are replaced by the
     /// window's only when the window has at least as many there.
-    public static func merge(prefix: String, window: String) -> String? {
+    public static func merge(prefix: String, window: String, strict: Bool = false) -> String? {
       func tokens(_ text: String) -> [String] {
         text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
       }
@@ -120,6 +145,14 @@ public enum LiveTranscript {
         }
       }
       guard let best else { return nil }
+      if strict {
+        guard best.slack == 0, best.length >= 5, best.wEnd < w.count else { return nil }
+        // Repeated anchors are ambiguous. Never consume the new occurrence.
+        let anchor = p.suffix(best.length).map { $0.1 }
+        for end in best.length...w.count where end != best.wEnd {
+          if w[(end - best.length)..<end].map({ $0.1 }) == anchor { return nil }
+        }
+      }
       let prefixCut = p[p.count - best.slack - 1].0
       let windowCut = w[best.wEnd - 1].0
       let windowRest = windowTokens[(windowCut + 1)...]

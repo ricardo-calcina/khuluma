@@ -165,7 +165,7 @@ import Testing
       #expect(try store.set("inline.send_mode", value: mode).inline.sendMode == mode)
     }
     #expect(store.load().settings.inline.pasteTarget == "current")
-    for target in ["current", "locked", "restore"] {
+    for target in ["current", "locked", "t3", "restore"] {
       #expect(try store.set("inline.paste_target", value: target).inline.pasteTarget == target)
       #expect(store.load().settings.inline.pasteTarget == target)
     }

@@ -103,11 +103,11 @@ public enum DeliveryTarget {
   }
 
   /// The app recorded in history: the one the text is delivered to.
-  /// "restore", "locked" and retargeted takes go to the app from recording start;
+  /// "restore", "locked", "t3" and retargeted takes go to the app from recording start;
   /// "current" to whatever is frontmost at stop.
   public static func deliveryApp(pasteTarget: String?, retargeted: Bool, original: String?,
                              frontmostAtStop: String?) -> String? {
-    pasteTarget == "restore" || pasteTarget == "locked" || retargeted ? original : frontmostAtStop
+    pasteTarget == "restore" || StartingRoute.needsCapture(pasteTarget) || retargeted ? original : frontmostAtStop
   }
 }
 

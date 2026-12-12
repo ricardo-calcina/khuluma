@@ -332,7 +332,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
   /// Unknown values keep the original restore-app behavior.
   public static func normalizedPasteTarget(_ value: String) -> String {
     switch value {
-    case "current", "locked": return value
+    case "current", "locked", "t3": return value
     default: return "restore"
     }
   }

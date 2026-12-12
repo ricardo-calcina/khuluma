@@ -480,8 +480,9 @@ final class AppController: NSObject, NSApplicationDelegate {
       lastExternal: lastExternalApp.flatMap { $0.isTerminated ? nil : $0 },
       isSelf: { $0.processIdentifier == getpid() })
     let retargeted = frontmost?.processIdentifier == getpid() && original != nil
-    let anchor: StartingTarget? = config?.inline.pasteTarget == "locked" && !settingsModel.scratchpadEnabled
-      ? StartingTarget.capture(frontmost) : nil
+    let target = settingsModel.scratchpadEnabled ? nil : config?.inline.pasteTarget
+    let plan = StartingRoute.plan(target: target, bundleID: frontmost?.bundleIdentifier)
+    let anchor: StartingTarget? = plan == .exact ? StartingTarget.capture(frontmost) : nil
     let metering = settingsModel.showRecordingHUD && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     let outcome = starter.start(capture: {
       try recorder.start(metering: metering, onFirstAudio: { playChime("at first audio") })
@@ -502,6 +503,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         chime: chime
       )
       take?.startingTarget = anchor
+      take?.capturePolicy = StartingRoute.needsCapture(target) ? target : nil
+      take?.startingPlan = plan
       take?.locked = locked
       take?.voiceEditing = settingsModel.voiceEditing
       take?.developerMode = settingsModel.developerMode
@@ -827,7 +830,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   }
 
   private func prepareTarget(_ config: AppConfig) {
-    guard config.inline.pasteTarget == "locked", !AppRuntimePaths.isolated else {
+    guard StartingRoute.needsCapture(config.inline.pasteTarget), !AppRuntimePaths.isolated else {
       T3Capture.shutdown()
       return
     }
@@ -845,7 +848,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
             app.processIdentifier != getpid() else { return }
       self?.lastExternalApp = app
-      if self?.config?.inline.pasteTarget == "locked", !AppRuntimePaths.isolated {
+      if StartingRoute.needsCapture(self?.config?.inline.pasteTarget), !AppRuntimePaths.isolated {
         T3Capture.warm(app)
       }
     }
