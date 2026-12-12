@@ -370,6 +370,7 @@ final class TakePipeline {
     }
     let target: String?
     var waits = 0
+    var posts = DeliveryPosts()
     do {
       if take.capturePolicy != nil || StartingRoute.needsCapture(delivery.pasteTarget) {
         guard take.capturePolicy == delivery.pasteTarget else { throw StartingTarget.unavailableError }
@@ -384,7 +385,9 @@ final class TakePipeline {
                                        originalAlreadyFocused: focused)
         waits = DeliveryPlan.waitMs(steps)
         return try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: destination.currentPID,
-                                     learnFrom: learn ? text : nil, startingTarget: take.startingTarget)
+                                     learnFrom: learn ? text : nil, startingTarget: take.startingTarget) { step, time in
+          posts.record(step, at: time)
+        }
       }
       switch take.startingPlan {
       case .unavailable:
@@ -418,6 +421,7 @@ final class TakePipeline {
     log("delivered", deliveredAt) { line in
       line.add("deliver", ms: deliveredAt - deliveryStart)
       line.add("waits", waits)
+      posts.log(to: &line, stoppedAt: stopAt)
       line.add("chars", text.count)
       line.add("target", target ?? "-")
       if let rule = destination.rule { line.add("rule", rule) }

@@ -17,6 +17,32 @@ public enum DeliveryStep: Equatable, Sendable {
   case restoreClipboard(afterMs: Int)
 }
 
+/// Monotonic milliseconds when both events of a key pair were posted.
+/// The receiving app may process them later. Background delivery has no posts.
+public struct DeliveryPosts: Sendable {
+  private var paste: Double?
+  private var send: Double?
+
+  public init() {}
+
+  public mutating func record(_ step: DeliveryStep, at time: Double) {
+    switch step {
+    case .shortcut(character: "v", command: true, control: false):
+      paste = time
+    case .shortcut, .key:
+      send = time
+    default:
+      break
+    }
+  }
+
+  public func log(to line: inout TakeLog, stoppedAt: Double) {
+    guard let paste else { return }
+    line.add("stop_to_paste_post", ms: paste - stoppedAt)
+    if let send { line.add("paste_to_send_post", ms: send - paste) }
+  }
+}
+
 /// The bound on a delivery pause (`inline.activate_delay_ms` and
 /// `send_delay_ms` from settings.json, and every `.wait` step): a hand-edited
 /// huge value can neither stall delivery for hours nor overflow the

@@ -210,6 +210,14 @@ if start_failures:
 if retries:
     print("  timed-out retries: " + ", ".join(f"{k} {v}" for k, v in retries.most_common()))
 
+# Posted key pairs, independent of provider. This excludes background delivery
+# and measures dispatch, not the receiving application's rendering time.
+for key, label in (("stop_to_paste_post", "Stop to Cmd+V posted"),
+                   ("paste_to_send_post", "Cmd+V to send key posted")):
+    values = [num(t, key) for t in takes if t.get("outcome") == "delivered" and num(t, key) is not None]
+    if values:
+        print(f"  {label}: {spread(values)}")
+
 # --- Native timing ------------------------------------------------------------
 BUCKETS = [("under 5s", 0, 5_000), ("5-15s", 5_000, 15_000), ("15-60s", 15_000, 60_000),
            ("60s and over", 60_000, float("inf"))]

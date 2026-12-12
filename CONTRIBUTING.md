@@ -75,6 +75,12 @@ tools/build-khuluma-app.sh      # waits for a take in progress, then relaunches 
 tools/khuluma-report.sh         # after a few real takes
 ```
 
+For an accelerated synthetic check of live segmentation and crash recovery, run the following command. It checks 10 and 30 minutes of audio, replaces speech recognition with segment checksums and verifies the recovered WAV sample by sample.
+
+```bash
+KHULUMA_LONG_TESTS=1 tools/test-affected.sh --paths native/Tests/KhulumaCoreTests/LongDictationTests.swift
+```
+
 ## Release Policy
 
 - `main` is stable/releasable.

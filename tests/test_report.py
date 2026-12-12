@@ -40,6 +40,16 @@ class KhulumaReportTests(unittest.TestCase):
         self.assertIn("recognition including retries: median 600ms, p90 900ms (n=2)", result)
         self.assertIn("stop to delivery including retries: median 850ms, p90 1200ms (n=2)", result)
 
+    def test_key_post_timings_exclude_missing_and_failed_events(self):
+        result = self.report([
+            "take: path=native outcome=delivered stop_to_paste_post=300 paste_to_send_post=151",
+            "take: path=scribe outcome=delivered stop_to_paste_post=500",
+            "take: path=native outcome=delivered",
+            "take: path=native outcome=paste_failed stop_to_paste_post=900",
+        ])
+        self.assertIn("Stop to Cmd+V posted: median 400ms, p90 500ms (n=2)", result)
+        self.assertIn("Cmd+V to send key posted: median 151ms, p90 151ms (n=1)", result)
+
     def test_no_measurements(self):
         result = self.report(["launch: Khuluma (build 580)"])
         self.assertIn("No qualifying deliveries", result)

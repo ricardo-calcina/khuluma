@@ -2,8 +2,8 @@ import Foundation
 
 /// "Transcribe while recording": feeds PauseSegmenter as capture arrives and
 /// transcribes each finished segment on a serial queue in the background, so
-/// at stop only the still-open tail is left. Keeps only the open segment's
-/// samples. Value-free state is guarded by `lock`; the transcribe closure
+/// at stop only the still-open tail is left. Bounds the audio held for live
+/// recognition. State is guarded by `lock`. The transcribe closure
 /// runs on `queue`, one segment at a time.
 public final class LiveSession: @unchecked Sendable {
   public struct SegmentResult: Sendable {
@@ -31,7 +31,7 @@ public final class LiveSession: @unchecked Sendable {
 
   public enum Fallback: String, Error, Sendable {
     case none_cut = "no_cut"
-    case failed
+    case failed, backlog
     case timed_out = "timeout"
     case cancelled
   }
@@ -46,12 +46,16 @@ public final class LiveSession: @unchecked Sendable {
   private let lock = NSLock()
   private let transcribe: @Sendable (_ samples: [Float]) throws -> SegmentResult
   private var segmenter: PauseSegmenter
-  /// Samples since the last cut — the only audio the session holds.
+  // Count running and queued copies. The recorder and recovery spool are
+  // independent, so abandoning live recognition never truncates the take.
+  private var pendingSamples = 0
+  private static let pendingLimit = 60 * AudioPrep.sampleRate
+  /// Samples since the last cut.
   private var open: [Float] = []
   private var fed = 0
   /// No more feed or work once finishing/cancelled.
   private var done = false
-  private var failed = false
+  private var failure: Fallback?
   private var cancelled = false
   private var parts: [LiveTranscript.Part] = []
   private var segments = 0
@@ -78,25 +82,23 @@ public final class LiveSession: @unchecked Sendable {
   /// New 16 kHz samples, in capture order, from one thread at a time. Each
   /// cut queues a segment transcription and drops its samples.
   public func feed(_ samples: [Float]) {
-    var cuts: [(start: Int, segment: Segment)] = []
     lock.lock()
-    guard !done else {
-      lock.unlock()
-      return
-    }
+    defer { lock.unlock() }
+    guard !done, failure == nil else { return }
     open.append(contentsOf: samples)
     fed += samples.count
     for cut in segmenter.feed(samples) {
       let start = fed - open.count
       let count = cut.sample - start
       guard count > 0, count <= open.count else { continue }
-      cuts.append((start, Segment(start: start, samples: Array(open[..<count]), forced: cut.forced)))
+      guard count <= Self.pendingLimit - pendingSamples else {
+        failure = .backlog
+        open = []
+        return
+      }
+      pendingSamples += count
+      enqueue(Segment(start: start, samples: Array(open[..<count]), forced: cut.forced))
       open.removeFirst(count)
-    }
-    let currentDone = done
-    lock.unlock()
-    for (_, segment) in cuts where !currentDone {
-      enqueue(segment)
     }
   }
 
@@ -106,7 +108,7 @@ public final class LiveSession: @unchecked Sendable {
       lock.lock()
       // `done` (finish was called) must not skip segments already queued:
       // finish() waits on exactly these running to completion.
-      if failed || cancelled {
+      if failure != nil || cancelled {
         lock.unlock()
         return
       }
@@ -116,7 +118,8 @@ public final class LiveSession: @unchecked Sendable {
       do {
         let result = try transcribe(segment.samples)
         lock.lock()
-        if !cancelled {
+        pendingSamples -= segment.samples.count
+        if !cancelled && failure == nil {
           parts.append(.init(text: result.text, wordSpansMs: result.wordSpansMs,
                              startMs: segment.start * 1000 / AudioPrep.sampleRate))
           asrMs += result.asrMs
@@ -124,7 +127,7 @@ public final class LiveSession: @unchecked Sendable {
         lock.unlock()
       } catch {
         lock.lock()
-        failed = true
+        if failure == nil { failure = .failed }
         lock.unlock()
       }
     }
@@ -147,6 +150,10 @@ public final class LiveSession: @unchecked Sendable {
       lock.unlock()
       return .failure(.cancelled)
     }
+    if let failure {
+      lock.unlock()
+      return .failure(failure)
+    }
     lock.unlock()
     let reached = DispatchSemaphore(value: 0)
     queue.async { reached.signal() }
@@ -157,7 +164,7 @@ public final class LiveSession: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     if cancelled { return .failure(.cancelled) }
-    if failed { return .failure(.failed) }
+    if let failure { return .failure(failure) }
     guard segments > 0 else { return .failure(.none_cut) }
     return .success(Prefix(coveredSamples: fed - open.count, parts: parts,
                            segments: segments, forced: forced, asrMs: asrMs))

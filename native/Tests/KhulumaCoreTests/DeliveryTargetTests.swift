@@ -88,3 +88,25 @@ struct DeliveryAppTests {
                                        frontmostAtStop: "Safari") == "Safari")
   }
 }
+
+struct DeliveryPostsTests {
+  @Test func onlyReportsPostedKeys() {
+    var posts = DeliveryPosts()
+    func line() -> String {
+      var log = TakeLog()
+      posts.log(to: &log, stoppedAt: 1000)
+      return log.line
+    }
+    #expect(line() == "take:")
+    posts.record(.shortcut(character: "v", command: true, control: false), at: 1210.6)
+    #expect(line() == "take: stop_to_paste_post=211")
+    for send in [DeliveryStep.key(code: 36, command: false, control: false),
+                 .shortcut(character: "j", command: false, control: true)] {
+      var sent = posts
+      sent.record(send, at: 1365.2)
+      var log = TakeLog()
+      sent.log(to: &log, stoppedAt: 1000)
+      #expect(log.line == "take: stop_to_paste_post=211 paste_to_send_post=155")
+    }
+  }
+}

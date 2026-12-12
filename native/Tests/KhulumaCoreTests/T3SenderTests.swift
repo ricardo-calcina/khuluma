@@ -45,12 +45,15 @@ struct T3SenderTests {
     cd "$T3CODE_HOME"
     [ "$1" = thread ] && [ "$3" = "\(thread)" ] || exit 1
     case "$2" in
-      show) [ "$4" = --messages ] && [ "$5" = 0 ] && touch checked && cat state ;;
+      show) [ "$4" = --messages ] && [ "$5" = 0 ] || exit 1
+            touch checked
+            cat state ;;
       send) [ "$4" = - ] || exit 1
             cat >> received
             cat receipt ;;
       *) exit 1 ;;
     esac
+    if [ -f "fail-$2" ]; then exit 1; fi
     """
     try Data(script.utf8).write(to: cli)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
@@ -75,6 +78,36 @@ struct T3SenderTests {
     try Data(ready.utf8).write(to: root.appendingPathComponent("state"))
     try Data("another".utf8).write(to: root.appendingPathComponent("userdata/environment-id"))
     #expect(throws: (any Error).self) { try T3Sender.send("test", to: target, root: root) { true } }
+    #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("received").path))
+  }
+
+  @Test(arguments: ["show", "send"])
+  func cliFailureOverridesValidOutputWithoutRetry(command: String) throws {
+    let target = try fixture()
+    try Data(ready.utf8).write(to: root.appendingPathComponent("state"))
+    let receipt = "{\"threadId\":\"\(thread)\",\"delivery\":\"started\"}"
+    try Data(receipt.utf8).write(to: root.appendingPathComponent("receipt"))
+    try Data().write(to: root.appendingPathComponent("fail-\(command)"))
+    #expect(throws: (any Error).self) { try T3Sender.send("test", to: target, root: root) { true } }
+    let received = root.appendingPathComponent("received")
+    if command == "show" {
+      #expect(!FileManager.default.fileExists(atPath: received.path))
+    } else {
+      #expect(try Data(contentsOf: received) == Data("test".utf8))
+    }
+  }
+
+  @Test func localEnvironmentChangedDuringLookup() throws {
+    let target = try fixture()
+    let environmentFile = root.appendingPathComponent("userdata/environment-id")
+    try Data(ready.utf8).write(to: root.appendingPathComponent("state"))
+    #expect(throws: (any Error).self) {
+      try T3Sender.send("test", to: target, root: root) {
+        try? Data("another".utf8).write(to: environmentFile)
+        return true
+      }
+    }
+    #expect(try String(contentsOf: environmentFile, encoding: .utf8) == "another")
     #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("received").path))
   }
 

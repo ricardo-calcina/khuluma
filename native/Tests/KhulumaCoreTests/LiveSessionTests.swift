@@ -100,6 +100,23 @@ struct LiveSessionTests {
     #expect(calls.count == 1)
   }
 
+  @Test func stalledRecognitionFallsBackWithoutWaitingForTheBlockedQueue() {
+    let queue = DispatchQueue(label: "khuluma.live.backlog-test")
+    let calls = Calls()
+    let live = session(queue: queue) { _ in
+      calls.add()
+      return .init(text: "partial", wordSpansMs: nil, asrMs: 1)
+    }
+    queue.suspend()
+    let block = [Float](repeating: 0.25, count: 16_000)
+    for _ in 0..<100 { live.feed(block) }
+    let outcome = live.finish(timeout: 0.1)
+    queue.resume()
+    queue.sync {}
+    #expect(outcome == .failure(.backlog))
+    #expect(calls.count == 0)
+  }
+
   @Test func cancelWins() {
     let session = session()
     session.feed(twoPauseAudio)

@@ -275,6 +275,27 @@ struct CohereEngineTests {
     #expect(CohereNanoRunner.fastReadPCM16Mono16kWAV(garbageURL) == nil)
   }
 
+  @Test func repeatedPhraseOutsideOverlapDoesNotHideExactBoundary() {
+    let repeated = [10, 11, 12, 13, 14]
+    let boundary = [21, 22, 23, 24]
+    let prefix = repeated + boundary
+    let suffix = boundary + repeated
+    #expect(CohereNanoRunner.mergeTokenStreams(prefix: prefix, suffix: suffix, windowTokens: 9)
+      == prefix + repeated)
+    let vocabulary = [10: "▁a", 11: "▁different", 12: "▁longer", 13: "▁repeated", 14: "▁phrase",
+                      21: "▁control", 22: "▁ends", 23: "▁the", 24: "▁section.", 25: "▁Control"]
+    let capitalized = [25, 22, 23, 24] + repeated
+    #expect(CohereNanoRunner.mergeTokenStreams(prefix: prefix, suffix: capitalized,
+                                                vocabulary: vocabulary, windowTokens: 9) == prefix + repeated)
+    var splitWord = vocabulary
+    splitWord[21] = "control"
+    #expect(CohereNanoRunner.mergeTokenStreams(prefix: prefix, suffix: capitalized,
+                                                vocabulary: splitWord, windowTokens: 9) == prefix + capitalized)
+    let unrelated = [31, 32, 33, 34] + repeated
+    #expect(CohereNanoRunner.mergeTokenStreams(prefix: prefix, suffix: unrelated, windowTokens: 9)
+      == prefix + unrelated)
+  }
+
   @Test func longFormMergePauseChunksAndDetokenizeMatchExpectedBehavior() {
     let merged = CohereNanoRunner.mergeTokenStreams(
       prefix: [10, 11, 12, 13, 14, 15, 16],

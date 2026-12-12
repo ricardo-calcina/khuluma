@@ -378,7 +378,7 @@ final class CohereNanoRunner: @unchecked Sendable {
     }
   }
 
-  /// Mirrors `CoherePipeline.transcribeLong` for `.transcribe2Nano`:
+  /// Follows the chunk sizes of `CoherePipeline.transcribeLong` for `.transcribe2Nano`:
   /// single-chunk for `<= 35 s`, pause-aligned 20 s chunks for Japanese/Chinese,
   /// and 30 s hop / 5 s overlap sliding window with LCS token merge otherwise.
   func transcribeLong(
@@ -427,7 +427,7 @@ final class CohereNanoRunner: @unchecked Sendable {
       let tokens = try transcribeChunk(
         audio: Array(audio[start..<end]), language: language,
         transcriptMode: transcriptMode, maxNewTokens: maxNewTokens)
-      mergedTokens = Self.mergeTokenStreams(prefix: mergedTokens, suffix: tokens)
+      mergedTokens = Self.mergeTokenStreams(prefix: mergedTokens, suffix: tokens, vocabulary: models.vocabulary)
       chunkIndex += 1
       if end >= audio.count { break }
       start += hopSamples
@@ -694,7 +694,7 @@ final class CohereNanoRunner: @unchecked Sendable {
     }
   }
 
-  // MARK: - Long-form chunking, token merge, and detokenization (exact FluidAudio parity)
+  // MARK: - Long-form chunking, token merge, and detokenization
 
   static func pauseAlignedChunks(
     _ audio: [Float], maxChunkSamples: Int, searchSamples: Int, windowSamples: Int
@@ -742,7 +742,7 @@ final class CohereNanoRunner: @unchecked Sendable {
   }
 
   static func mergeTokenStreams(
-    prefix: [Int], suffix: [Int], windowTokens: Int = 48, minMatch: Int = 4
+    prefix: [Int], suffix: [Int], vocabulary: [Int: String] = [:], windowTokens: Int = 48, minMatch: Int = 4
   ) -> [Int] {
     if prefix.isEmpty { return suffix }
     if suffix.isEmpty { return prefix }
@@ -777,7 +777,32 @@ final class CohereNanoRunner: @unchecked Sendable {
 
     guard bestLen >= minMatch else { return prefix + suffix }
     let prefixDrop = m - bestPEnd
-    guard prefixDrop + bestSEnd <= windowTokens else { return prefix + suffix }
+    guard prefixDrop + bestSEnd <= windowTokens else {
+      // Repeated sentences can produce a longer match outside the overlap.
+      // Only join on a verified boundary when that match is unusable.
+      for length in stride(from: min(m, n), through: minMatch, by: -1) {
+        if pTail.suffix(length).elementsEqual(sHead.prefix(length)) {
+          return prefix + suffix.dropFirst(length)
+        }
+      }
+      // A chunk can capitalize its first word and split it differently.
+      // Compare only complete decoded boundaries with at least four words.
+      if !vocabulary.isEmpty {
+        var endings = Set<String>()
+        for length in stride(from: m, through: minMatch, by: -1) {
+          guard length == prefix.count || vocabulary[pTail[m - length]]?.hasPrefix("▁") == true else { continue }
+          let text = convertTokensToText(Array(pTail.suffix(length)), vocabulary: vocabulary)
+          if text.split(separator: " ").count < 4 { break }
+          endings.insert(text.lowercased())
+        }
+        for length in stride(from: n, through: minMatch, by: -1) {
+          guard length == suffix.count || vocabulary[suffix[length]]?.hasPrefix("▁") == true else { continue }
+          let text = convertTokensToText(Array(sHead.prefix(length)), vocabulary: vocabulary)
+          if endings.contains(text.lowercased()) { return prefix + suffix.dropFirst(length) }
+        }
+      }
+      return prefix + suffix
+    }
     return Array(prefix.prefix(prefix.count - prefixDrop)) + Array(suffix.dropFirst(bestSEnd))
   }
 

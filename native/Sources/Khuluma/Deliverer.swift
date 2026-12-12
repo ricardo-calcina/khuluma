@@ -118,16 +118,18 @@ enum Deliverer {
   /// paste and any send delay. Returns the name of the app that got Cmd+V.
   @discardableResult
   static func perform(_ steps: [DeliveryStep], originalApp: NSRunningApplication?, currentPID: Int32?,
-                      learnFrom: String? = nil, startingTarget: StartingTarget? = nil) throws -> String? {
+                      learnFrom: String? = nil, startingTarget: StartingTarget? = nil,
+                      onPosted: (DeliveryStep, Double) -> Void = { _, _ in }) throws -> String? {
     try queue.sync {
       try performOnQueue(steps, originalApp: originalApp, currentPID: currentPID, learnFrom: learnFrom,
-                         startingTarget: startingTarget)
+                         startingTarget: startingTarget, onPosted: onPosted)
     }
   }
 
   private static func performOnQueue(_ steps: [DeliveryStep], originalApp: NSRunningApplication?,
                                      currentPID: Int32?, learnFrom: String?,
-                                     startingTarget: StartingTarget?) throws -> String? {
+                                     startingTarget: StartingTarget?,
+                                     onPosted: (DeliveryStep, Double) -> Void) throws -> String? {
     CorrectionLearner.cancel()
     if let startingTarget, !DispatchQueue.main.sync(execute: { startingTarget.isFocused(afterPaste: false) }) {
       throw StartingTarget.unavailableError
@@ -148,7 +150,7 @@ enum Deliverer {
 
     var target: String?
     var intendedPID = currentPID
-    func postIfFocused(command: Bool, control: Bool, resolveCode: () throws -> UInt16) throws {
+    func postIfFocused(_ step: DeliveryStep, command: Bool, control: Bool, resolveCode: () throws -> UInt16) throws {
       try DispatchQueue.main.sync {
         if let startingTarget, !startingTarget.isFocused(afterPaste: target != nil) {
           throw StartingTarget.unavailableError
@@ -167,8 +169,18 @@ enum Deliverer {
             NSLocalizedDescriptionKey: "\(reason): text is on the clipboard",
           ])
         }
-        down?.post(tap: .cghidEventTap)
-        up?.post(tap: .cghidEventTap)
+        guard let down, let up else {
+          if target != nil {
+            Log.write("deliver: send suppressed because the key pair could not be created")
+            return
+          }
+          throw NSError(domain: "Khuluma", code: 7, userInfo: [
+            NSLocalizedDescriptionKey: "Couldn’t create the paste shortcut. Press ⌘V to paste the copied text."
+          ])
+        }
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        onPosted(step, monotonicMs())
         target = front?.localizedName ?? "-"
       }
     }
@@ -199,7 +211,7 @@ enum Deliverer {
           guard command, character == "v", AppRuntimePaths.defaults.bool(forKey: "learnCorrections") else { return nil }
           return CorrectionLearner.prepare(text: text, pid: intendedPID)
         }
-        try postIfFocused(command: command, control: control) {
+        try postIfFocused(step, command: command, control: control) {
           guard let code = KeyboardLayout.keyCode(for: character) else {
             throw NSError(domain: "Khuluma", code: 3, userInfo: [
               NSLocalizedDescriptionKey: "no key types \"\(character)\" in the current keyboard layout: text is on the clipboard",
@@ -209,7 +221,7 @@ enum Deliverer {
         }
         watch?.start()
       case .key(let code, let command, let control):
-        try postIfFocused(command: command, control: control) { code }
+        try postIfFocused(step, command: command, control: control) { code }
       case .restoreClipboard(let afterMs):
         if let restore { scheduleRestore(restore, afterMs: afterMs) }
       }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed a case where Cohere repeated phrases at chunk boundaries in long recordings with similar sentences.
+
+- If live transcription falls more than a minute behind, Khuluma limits extra audio copies and transcribes the full recording when you stop.
+- The local timing report separates the paste shortcut from the send key. If macOS cannot create both events for a shortcut, Khuluma skips that shortcut.
+
 - If the microphone disconnects or audio conversion fails, Khuluma keeps the captured portion and disables Auto-send for that recording. A warning asks you to review partial text.
 - Settings has larger labels and summaries of active text tools. Expand Menu statistics in General for menu figures, the weekly chart and typing speed.
 - First launch asks for microphone access before paste access. The menu shows the next permission to grant and how to try your first dictation.
