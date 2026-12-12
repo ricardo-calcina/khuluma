@@ -1,8 +1,6 @@
 import Foundation
 
-/// The bundled `khuluma` helper's commands: `transcribe`, `--version`,
-/// `help`. Everything that touches the outside world is injected, so the
-/// whole command runs in tests.
+/// The bundled helper dispatches file operations and local agent commands.
 public struct FileTranscribeCommand {
   public var stdout: (String) -> Void
   public var stderr: (String) -> Void
@@ -29,11 +27,59 @@ public struct FileTranscribeCommand {
 
     Commands:
       transcribe <file>...   transcribe audio files (khuluma transcribe --help)
+      status                 settings source and speech engine health
+      history                recent dictations (metadata unless --text)
+      stats                  usage today and over the lifetime of the app
+      logs                   sanitised diagnostics
+      settings               list | get KEY | set KEY VALUE
+      vocab                  list | add HEARD WRITE [--brand]
       cleanup-eval           measure the local tagger over history (khuluma cleanup-eval --help)
       help                   show this help
       --version              show the version
 
     """
+
+  public static let agentCommands = ["status", "history", "stats", "logs", "settings", "vocab"]
+  public static let reloadNotification = Notification.Name("app.khuluma.localSettingsChanged")
+
+  private static let agentHelp = """
+    usage: khuluma <command> [options] [--json]
+
+      status
+      history [--search QUERY] [--app NAME] [--model MODEL] [--limit N] [--text]
+      stats
+      logs [--limit N]
+      settings list | get KEY | set KEY VALUE
+      vocab list | add HEARD WRITE [--brand]
+
+    Limits default to 20 (1–100). History omits transcript text unless --text is set.
+    Settings list shows supported keys. Changes persist locally and notify the running app.
+
+    """
+
+  private func agent(_ arguments: [String]) -> Int32 {
+    if arguments.count == 2, ["help", "-h", "--help"].contains(arguments[1]) {
+      stdout(Self.agentHelp)
+      return 0
+    }
+    do {
+      let output: String
+      if arguments.first == "settings" || arguments.first == "vocab" {
+        output = try AgentEditCommand.run(arguments)
+        if AgentEditCommand.mutation(arguments), !AppRuntimePaths.isolated {
+          DistributedNotificationCenter.default().postNotificationName(
+            Self.reloadNotification, object: nil, userInfo: nil, deliverImmediately: true)
+        }
+      } else {
+        output = try AgentReadCommand.run(arguments)
+      }
+      stdout(output + "\n")
+      return 0
+    } catch {
+      stderr("khuluma: \(error.localizedDescription)\n")
+      return 2
+    }
+  }
 
   /// `arguments` without the program name; returns the exit code.
   public func main(_ arguments: [String]) -> Int32 {
@@ -41,6 +87,7 @@ public struct FileTranscribeCommand {
       stderr(Self.topUsage)
       return 2
     }
+    if Self.agentCommands.contains(command) { return agent(arguments) }
     switch command {
     case "transcribe": return transcribe(Array(arguments.dropFirst()))
     case "cleanup-eval":

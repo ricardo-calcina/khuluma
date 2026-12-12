@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Testing
+import KhulumaTestSupport
 @testable import KhulumaDaemonKit
 
 /// One-shot latch: `wait()` suspends until `open()` has been called.
@@ -111,17 +112,10 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
   }
 }
 
-private func makeSocketPath() throws -> String {
-  // Keep it short: sockaddr_un paths are limited to 104 bytes on macOS.
-  // Retain each owned fixture root for inspection instead of deleting files.
-  let root = "/tmp/khuluma-kit-\(UUID().uuidString.prefix(8))"
-  try FileManager.default.createDirectory(
-    atPath: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-  return root + "/daemon.sock"
-}
-
-@Suite(.serialized)
+@Suite(.serialized, TestFixtures(shortPath: true))
 struct UnixSocketServerTests {
+  private var socketPath: String { TestFixtures.root.appendingPathComponent("daemon.sock").path }
+
   @Test func answersPingWhileATranscriptionIsInFlight() async throws {
     // The transcription cannot finish until the ping has been answered, so a
     // server that served clients one at a time would never answer the ping
@@ -130,7 +124,7 @@ struct UnixSocketServerTests {
     let entered = Gate()
     let release = Gate()
     let handler = FakeHandler(transcribeDelay: .zero, entered: entered, release: release)
-    let path = try makeSocketPath()
+    let path = socketPath
     let server = UnixSocketServer(socketPath: path, handler: handler)
     try server.start()
     defer { server.stop() }
@@ -156,7 +150,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func idleClientDoesNotBlockOthers() async throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     let limits = UnixSocketServer.Limits(readTimeout: 1)
     let server = UnixSocketServer(socketPath: path, handler: FakeHandler(transcribeDelay: .zero), limits: limits)
     try server.start()
@@ -174,7 +168,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func rejectsOversizedRequest() throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     let limits = UnixSocketServer.Limits(maxRequestBytes: 1024)
     let server = UnixSocketServer(socketPath: path, handler: FakeHandler(transcribeDelay: .zero), limits: limits)
     try server.start()
@@ -190,7 +184,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func garbageRequestGetsProtocolError() throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     let server = UnixSocketServer(socketPath: path, handler: FakeHandler(transcribeDelay: .zero))
     try server.start()
     defer { server.stop() }
@@ -204,7 +198,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func socketIsPrivateAndRemovedOnStop() throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     let server = UnixSocketServer(socketPath: path, handler: FakeHandler(transcribeDelay: .zero))
     try server.start()
 
@@ -217,7 +211,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func refusesToReplaceARegularFile() throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     FileManager.default.createFile(atPath: path, contents: Data("keep".utf8))
 
     let server = UnixSocketServer(socketPath: path, handler: FakeHandler(transcribeDelay: .zero))
@@ -226,7 +220,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func replacesAStaleSocket() throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     // Simulate a crashed daemon: a bound socket file with nobody listening.
     let orphan = socket(AF_UNIX, SOCK_STREAM, 0)
     var address = try UnixSocketServer.socketAddress(for: path)
@@ -247,7 +241,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func refusesToStealALiveDaemonsSocket() throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     let first = UnixSocketServer(socketPath: path, handler: FakeHandler(transcribeDelay: .zero))
     try first.start()
     defer { first.stop() }
@@ -259,7 +253,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func stopLeavesASuccessorsSocketAlone() throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     let old = UnixSocketServer(socketPath: path, handler: FakeHandler(transcribeDelay: .zero))
     try old.start()
     defer { old.stop() }
@@ -276,7 +270,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func stopDrainsAcceptedWorkAndFreesThePath() async throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     let server = UnixSocketServer(socketPath: path, handler: FakeHandler(transcribeDelay: .seconds(1)))
     try server.start()
 
@@ -300,7 +294,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func rejectsClientsBeyondTheCap() async throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     let limits = UnixSocketServer.Limits(maxClients: 1)
     let server = UnixSocketServer(socketPath: path, handler: FakeHandler(transcribeDelay: .seconds(2)), limits: limits)
     try server.start()
@@ -316,7 +310,7 @@ struct UnixSocketServerTests {
   }
 
   @Test func restartsCleanlyOnTheSamePath() throws {
-    let path = try makeSocketPath()
+    let path = socketPath
     for round in 0..<3 {
       let server = UnixSocketServer(socketPath: path, handler: FakeHandler(transcribeDelay: .zero))
       try server.start()

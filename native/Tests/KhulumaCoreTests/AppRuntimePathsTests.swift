@@ -1,18 +1,19 @@
 import Foundation
 import Darwin
 import Testing
+import KhulumaTestSupport
 @testable import KhulumaCore
 
+@Suite(TestFixtures())
 struct AppRuntimePathsTests {
   private let home = URL(fileURLWithPath: "/Users/fixture")
 
   private func fixture() throws -> URL {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestFixtures.root
       .appendingPathComponent("khuluma-isolation-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     let path = try #require(realpath(root.path, nil))
     defer { free(path) }
-    // Generated roots are retained; no daily application state is inspected.
     return URL(fileURLWithPath: String(cString: path), isDirectory: true)
   }
 
@@ -75,7 +76,7 @@ struct AppRuntimePathsTests {
 
   @Test func rejectsTemporaryDirectoryAliasesWithoutNormalizingThemAway() throws {
     let root = try fixture()
-    let alias = FileManager.default.temporaryDirectory.appendingPathComponent(root.lastPathComponent)
+    let alias = TestFixtures.root.appendingPathComponent(root.lastPathComponent)
     if alias.path != root.path {
       #expect(AppRuntimePaths.isolationIssue(environment: environment(alias), home: home) != nil)
     }

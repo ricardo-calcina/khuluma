@@ -217,6 +217,12 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
     historyModel.reloadIfShowing(navigation.selection)
   }
 
+  func refreshCleanVocabulary() {
+    guard vocabulary.loaded, !vocabulary.working, !vocabulary.dirty,
+          vocabulary.editing == nil, vocabulary.imported == nil else { return }
+    vocabulary.load()
+  }
+
   /// A take added a history entry: reload only while the History page is on
   /// screen (a hidden window reloads when it next becomes key).
   func refreshHistoryIfShowing() {

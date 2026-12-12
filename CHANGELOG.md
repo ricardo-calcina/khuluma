@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The bundled `khuluma` helper can inspect status, search recent history, report stats and show sanitised logs. Transcript text requires `--text`. Agents can change selected settings and add vocabulary corrections with the same validation as the app.
+
 - Drop audio or video files into History or use Choose Files to transcribe locally. Show in Finder reveals the new text files.
 - Choose Dracula, Catppuccin Mocha or Ivory in Settings → General, or keep the macOS appearance.
 - App rules in Settings → Text can turn spoken formatting on or off independently of Auto-send.

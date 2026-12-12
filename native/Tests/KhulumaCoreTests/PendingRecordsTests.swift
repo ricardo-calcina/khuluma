@@ -1,11 +1,13 @@
 import Foundation
 import Testing
+import KhulumaTestSupport
 
 @testable import KhulumaCore
 
+@Suite(TestFixtures())
 struct PendingRecordsTests {
   private func makeDir() -> URL {
-    URL(fileURLWithPath: NSTemporaryDirectory() + "khuluma-pending-\(UUID().uuidString)")
+    TestFixtures.root.appendingPathComponent("khuluma-pending-\(UUID().uuidString)")
   }
 
   @Test func decodesBuild415BareRecord() throws {

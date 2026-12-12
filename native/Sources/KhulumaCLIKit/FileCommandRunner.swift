@@ -136,7 +136,11 @@ public enum FileCommandRunner {
     // The app's isolation rules, before any settings or socket is touched: a
     // partial or unsafe override is refused instead of mixing in daily state.
     do {
-      try AppRuntimePaths.prepareIsolation()
+      // Agent commands validate isolation themselves and can inspect a missing store
+      // without creating a directory or touching last-good settings.
+      if !FileTranscribeCommand.agentCommands.contains(CommandLine.arguments.dropFirst().first ?? "") {
+        try AppRuntimePaths.prepareIsolation()
+      }
     } catch {
       userError.write(Data("khuluma: \(error.localizedDescription)\n".utf8))
       exit(2)

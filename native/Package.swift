@@ -87,9 +87,10 @@ let package = Package(
       dependencies: ["KhulumaCLIKit", "KhulumaCore", "KhulumaDaemonKit"],
       path: "Sources/khuluma-live-sim"
     ),
+    .target(name: "KhulumaTestSupport", path: "Tests/KhulumaTestSupport"),
     .testTarget(
       name: "KhulumaDaemonKitTests",
-      dependencies: ["KhulumaDaemonKit"],
+      dependencies: ["KhulumaDaemonKit", "KhulumaTestSupport"],
       path: "Tests/KhulumaDaemonKitTests"
     ),
     // Catches Objective-C exceptions (AVAudioEngine raises them), which
@@ -117,7 +118,7 @@ let package = Package(
     .testTarget(
       name: "KhulumaCoreTests",
       // KhulumaDaemonKit only to check DaemonClient against the real server.
-      dependencies: ["KhulumaCore", "KhulumaDaemonKit"],
+      dependencies: ["KhulumaCore", "KhulumaDaemonKit", "KhulumaTestSupport"],
       path: "Tests/KhulumaCoreTests"
     ),
   ]

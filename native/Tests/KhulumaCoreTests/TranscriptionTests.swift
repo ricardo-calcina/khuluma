@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Testing
+import KhulumaTestSupport
 @testable import KhulumaCore
 import KhulumaDaemonKit
 
@@ -148,6 +149,7 @@ private func readPCM(_ url: URL) throws -> [Int16] {
   return data.dropFirst(44).withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
 }
 
+@Suite(TestFixtures())
 struct NativeTranscriberTests {
   private let settings = TranscriptionSettings(socketPath: "/s", modelPath: "/m")
 
@@ -214,10 +216,9 @@ struct NativeTranscriberTests {
   }
 
   @Test func keepsThePaddedWAVOnlyWhenAsked() throws {
-    let kept = try NativeTranscriber(settings: settings, keepWAV: true).transcribe(samples: [0.1]) { _, _ in "x" }
+    let kept = try NativeTranscriber(settings: settings, directory: TestFixtures.root, keepWAV: true).transcribe(samples: [0.1]) { _, _ in "x" }
     let url = try #require(kept.keptWAV)
     #expect(try readPCM(url).count == 16_000)
-    try RetainedTestArtifacts.moveAside(url)
     let dropped = try NativeTranscriber(settings: settings).transcribe(samples: [0.1]) { _, _ in "x" }
     #expect(dropped.keptWAV == nil)
   }
@@ -233,14 +234,13 @@ struct NativeTranscriberTests {
       #expect(failure.keptWAV == nil)
     }
     do {
-      _ = try NativeTranscriber(settings: settings, keepWAV: true).transcribe(samples: [0]) { _, _ in
+      _ = try NativeTranscriber(settings: settings, directory: TestFixtures.root, keepWAV: true).transcribe(samples: [0]) { _, _ in
         throw DaemonClient.ClientError.timedOut(1)
       }
       Issue.record("expected a failure")
     } catch let failure as NativeTranscriber.Failure {
       let url = try #require(failure.keptWAV)
       #expect(FileManager.default.fileExists(atPath: url.path))
-      try RetainedTestArtifacts.moveAside(url)
     }
   }
 }
@@ -442,12 +442,10 @@ struct DaemonClientTests {
   }
 }
 
+@Suite(TestFixtures())
 struct RecoveredTakesTests {
   @Test func dropsAnIncompleteSampleAtTheEndOfAWAV() throws {
-    let directory = FileManager.default.temporaryDirectory
-      .appendingPathComponent("khuluma-recovered-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = TestFixtures.root
     let url = directory.appendingPathComponent("partial.wav")
     var wav = WAVEncoder.encode(pcm: [123, -456, 789])
     wav.removeLast()
@@ -457,7 +455,7 @@ struct RecoveredTakesTests {
   }
 
   @Test func savesListsAndReloadsTakes() throws {
-    let dir = URL(fileURLWithPath: NSTemporaryDirectory() + "khuluma-recovered-\(UUID().uuidString)")
+    let dir = TestFixtures.root.appendingPathComponent("khuluma-recovered-\(UUID().uuidString)")
     let store = RecoveredTakes(directory: dir)
     let samples: [Float] = [0, 0.5, -0.5, 0.25]
     let now = Date()
@@ -474,9 +472,10 @@ struct RecoveredTakesTests {
   }
 }
 
+@Suite(TestFixtures())
 struct InFlightTakesTests {
   private func makeStore() -> RecoveredTakes {
-    RecoveredTakes(directory: URL(fileURLWithPath: NSTemporaryDirectory() + "khuluma-inflight-\(UUID().uuidString)"))
+    RecoveredTakes(directory: TestFixtures.root.appendingPathComponent("khuluma-inflight-\(UUID().uuidString)"))
   }
 
   @Test func quitSavesEveryTakeOnceAndLeavesItForTheNextLaunch() throws {
@@ -576,7 +575,7 @@ struct InFlightTakesTests {
   }
 
   @Test func aTakeThatCannotBeWrittenStaysForTheNextTry() throws {
-    let parent = URL(fileURLWithPath: NSTemporaryDirectory() + "khuluma-inflight-\(UUID().uuidString)")
+    let parent = TestFixtures.root.appendingPathComponent("khuluma-inflight-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
     // A file where the store's directory should be: every write fails.
     let blocked = parent.appendingPathComponent("recovered")
@@ -595,7 +594,7 @@ struct InFlightTakesTests {
     takes.release(running)
     #expect(takes.held == 2)
     #expect(takes.activeCount == 0)
-    try RetainedTestArtifacts.moveAside(blocked)
+    try FileManager.default.moveItem(at: blocked, to: parent.appendingPathComponent("original"))
     // Quit's last check writes both; they now belong to the store.
     #expect(takes.saveAll() == (saved: 2, failed: 0))
     #expect(takes.count == 0)
@@ -604,7 +603,7 @@ struct InFlightTakesTests {
   }
 
   @Test func heldAudioGoesOnlyWhenDiscarded() throws {
-    let parent = URL(fileURLWithPath: NSTemporaryDirectory() + "khuluma-inflight-\(UUID().uuidString)")
+    let parent = TestFixtures.root.appendingPathComponent("khuluma-inflight-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
     let blocked = parent.appendingPathComponent("recovered")
     try Data().write(to: blocked)

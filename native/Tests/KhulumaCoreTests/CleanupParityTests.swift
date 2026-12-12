@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import KhulumaTestSupport
 @testable import KhulumaCore
 
 /// Differential tests: TextPipeline must reproduce the retired CLI's bash/Perl
@@ -151,12 +152,11 @@ struct CleanupParityTests {
     #expect(failures == 0, "\(failures) stage cases differ from bash")
   }
 
-  @Test func pipelineMatchesInlineCleanup() throws {
+  @Test(TestFixtures()) func pipelineMatchesInlineCleanup() throws {
     let cases = try Self.loadExpected().pipeline
     #expect(cases.count > 40)
     let fm = FileManager.default
-    let scratch = fm.temporaryDirectory.appendingPathComponent("khuluma-cleanup-parity-\(UUID().uuidString)")
-    try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+    let scratch = TestFixtures.root
     var failures = 0
     var sawLocale = false
     for (index, item) in cases.enumerated() {

@@ -6,7 +6,7 @@ Dictation for macOS. Press a key, speak, and the text is pasted into the app in 
 
 - **Khuluma** (`native/Sources/Khuluma`): the menu-bar app you dictate with. It owns the hotkey, the microphone, the sounds, cleanup, delivery (paste, optionally send), History, Vocabulary, Stats and Settings, and keeps its data in `~/Library/Application Support/Khuluma`.
 - **`khulumad`**: the local Parakeet daemon that keeps the model loaded. The app bundles it and supervises it.
-- **`khuluma`** (`native/Sources/khuluma-cli`): a small command bundled in the app, `khuluma transcribe`, for audio files from a terminal or an agent.
+- **`khuluma`** (`native/Sources/khuluma-cli`): the bundled helper for local file transcription, diagnostics, history, stats and selected settings and vocabulary changes.
 
 The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 2026-11; before that, the tmux pane flow, CLI recording, LLM post-processing, the Raycast scripts and the SwiftBar plugin (see `CHANGELOG.md`).
 
@@ -25,6 +25,9 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 - Rollback: build 560 is retained in `~/Applications/.khuluma-app.dqYlpB/previous.app`.
 
 ## Decisions
+
+- Local agent commands use the same validated stores as the app and send a reload notification without data. History content requires `--text`. The helper cannot start recording, enable uploads or change Auto-send.
+- Test cases with retained fixtures now own a private directory. Passing cases remove it. Failures and older artifacts remain available.
 
 - Window themes apply to the main window and usage popover. Menu bar icons and recording indicators keep independent settings.
 - History file imports share the local Finder transcription queue. They preserve the clipboard and never upload files. Per-app formatting and Auto-send resolve against the same paste target after speech recognition.
@@ -165,7 +168,33 @@ khuluma transcribe memo.m4a -o notes.txt  # write to a file
 
 **Finder:** right-click audio or video files and choose **Transcribe with Local** or **Transcribe with Cloud** (described above).
 
-**Agents:** `integrations/agents/transcribe-audio/SKILL.md` tells Claude Code and Codex to use `khuluma transcribe` for audio files. Copy the folder into `~/.claude/skills/` or `~/.codex/skills/`.
+## Local agent commands
+
+The bundled helper works with the app closed. Use `khuluma help` for the command list. Each of these accepts `--json`.
+
+```sh
+khuluma status
+khuluma history --app Notes --search outline --limit 5
+khuluma stats
+khuluma logs --limit 10
+khuluma settings list
+khuluma settings get cleanup.level
+khuluma settings set cleanup.level balanced
+khuluma vocab list
+khuluma vocab add "example name" "ExampleName" --brand
+```
+
+History searches the recent History window and includes dictation text only with `--text`. Use `--model` to filter by model. Logs report selected diagnostic fields. Logs and History default to 20 results and accept 1–100. Settings list shows the supported keys. Omit `--brand` to add an ordinary word correction. Open vocabulary drafts stay intact, so reload after resolving any conflicting edits.
+
+Install [the Khuluma agent skill](integrations/agents/khuluma/SKILL.md) by copying its folder into your agent’s skills directory. The same instructions are published at [khuluma.app/skill.md](https://khuluma.app/skill.md).
+
+### Separate transcription experiments
+
+The scripts in `labs/` are independent of the app. Use Python 3.11+ in an isolated environment and 16 kHz mono 16-bit PCM WAV inputs. Run `python3 -B -m unittest discover -s labs` for offline protocol and output tests.
+
+- `python3 labs/faster_whisper_batch.py --model-dir LOCAL_MODEL --output-dir NEW_FOLDER file.wav` uses faster-whisper and a complete local CTranslate2 model to write TXT and SRT files. The output directory must be new.
+- `python3 labs/voxtral_inline.py --help` describes the streaming replay experiment. It needs websockets 14+, a Mistral API key and explicit `--send-to-mistral` approval. This uploads the full WAV and may incur charges. Timings exclude connection setup. Neither experiment has been benchmarked against the app.
+
 
 ## Dictation and Stats settings
 
@@ -198,7 +227,7 @@ More fixes are in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md); the inte
   - `khulumad`: the daemon;
   - `KhulumaCore`: Khuluma's AppKit-free logic, with most of the tests;
   - `Khuluma`: the app shell;
-  - `khuluma-cli`: the bundled `khuluma transcribe` helper, with `KhulumaCLIKit` (what it shares with `khuluma-live-sim`, a dev-only, never-bundled simulation of transcribe-while-recording over files).
+  - `khuluma-cli`: the bundled `khuluma` helper, with `KhulumaCLIKit` (what it shares with `khuluma-live-sim`, a dev-only, never-bundled simulation of transcribe-while-recording over files).
 - `native/VERSION` is the app version.
 - `tools/` holds the app build, signing check, icon and log-report scripts, and `test-affected.sh`.
 - `tests/fixtures/` holds frozen golden files the Swift tests read (cleanup, settings, usage and vocabulary parity with the retired CLI); `tests/` also holds the Python tests for the build script and `test_affected.py`.

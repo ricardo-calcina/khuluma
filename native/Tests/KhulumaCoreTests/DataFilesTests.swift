@@ -1,14 +1,16 @@
 import Darwin
 import Foundation
 import Testing
+import KhulumaTestSupport
 
 @testable import KhulumaCore
 
 /// The shared durable-write primitives behind history, usage, settings,
 /// vocabulary, the pending spool and recovered takes.
+@Suite(TestFixtures())
 struct DataFilesTests {
   private func makeDir() throws -> URL {
-    let dir = URL(fileURLWithPath: NSTemporaryDirectory() + "khuluma-datafiles-\(UUID().uuidString)")
+    let dir = TestFixtures.root.appendingPathComponent("khuluma-datafiles-\(UUID().uuidString)")
     try DataFiles.ensureDirectory(dir)
     return dir
   }

@@ -1,17 +1,19 @@
 import Darwin
 import Foundation
 import Testing
+import KhulumaTestSupport
 
 @testable import KhulumaCore
 
 /// The app's own history and usage writers. Every test uses a fresh temp
 /// root; nothing resolves the real support folder or the Trash.
+@Suite(TestFixtures())
 struct StorageTests {
   static let fixedNow = Date(timeIntervalSince1970: 1_793_870_042)  // 2026-11-05T09:14:02Z
   static let london = TimeZone(identifier: "Europe/London")!
 
   private func makeRoot() throws -> URL {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("khuluma-storage-\(UUID().uuidString)")
+    let url = TestFixtures.root.appendingPathComponent("khuluma-storage-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
   }

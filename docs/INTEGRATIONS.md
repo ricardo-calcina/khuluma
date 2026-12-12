@@ -9,7 +9,7 @@ Khuluma, the native menu-bar app in `native/`, is the product. Everything else w
 | Khuluma (menu-bar app) | `tools/build-khuluma-app.sh` (see the README) | Owns the hotkey, capture, sounds, cleanup, delivery, History, Vocabulary and Stats. Keeps its data in `~/Library/Application Support/Khuluma` and runs its own `khulumad` from the bundle. |
 | `khuluma transcribe` helper | `ln -s ~/Applications/Khuluma.app/Contents/Helpers/khuluma ~/.local/bin/khuluma` | `khuluma transcribe <file>… [-q] [--format txt\|json] [-o FILE \| --beside] [--force]`. Uses the app's daemon when the app is running, or loads the model itself. Run `khuluma transcribe --help` for the details. |
 | Finder Quick Actions | Built into the app (Services) | **Transcribe with Local** and **Transcribe with Cloud**: `<name>.txt` beside each file, the text copied, a notification. |
-| Agent skill (`integrations/agents/transcribe-audio/`) | Copy into `~/.claude/skills/` or `~/.codex/skills/` | Tells Claude Code and Codex to use `khuluma transcribe` for audio files. |
+| Agent skill (`integrations/agents/khuluma/`) | Copy into `~/.claude/skills/` or `~/.codex/skills/` | Local transcription, diagnostic status, filtered history, stats, settings and vocabulary. Use `khuluma help` to inspect the installed commands. |
 
 `--format json` prints one object per input and line: `file`, `text`, `audio_duration_ms`, `processing_ms`, `model`, `engine`. `text` is the raw transcript with no dictation cleanup; file transcripts never reach history or usage.
 

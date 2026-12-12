@@ -153,6 +153,15 @@ final class AppController: NSObject, NSApplicationDelegate {
     NSUpdateDynamicServices()
   }
 
+  // A notification carries no commands or values. Only re-read our own local files.
+  @objc private func helperDidWrite(_ notification: Notification) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.quit.quitting else { return }
+      self.settingsFile.reload()
+      self.statsWindow?.refreshCleanVocabulary()
+    }
+  }
+
   private func finishInitialization() {
     // History reloads only when a take adds an entry, not on every status change.
     let persister = TakePersister { [weak self] in
@@ -168,6 +177,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     // The app's own daemon on its own socket.
     engine.start()
     trackExternalApps()
+    if !AppRuntimePaths.isolated {
+      DistributedNotificationCenter.default().addObserver(
+        self, selector: #selector(helperDidWrite), name: FileTranscribeCommand.reloadNotification, object: nil)
+    }
     settingsFile.reload()
     pipeline.persister.replayLeftovers()
     retries.refresh()
@@ -319,6 +332,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// Last chance to put the output back and drop the wake block; `end` is
   /// idempotent, so the take paths that already called it do nothing here.
   func applicationWillTerminate(_ notification: Notification) {
+    DistributedNotificationCenter.default().removeObserver(self, name: FileTranscribeCommand.reloadNotification, object: nil)
     environment.end()
     recorder.setQuitting(true)
   }
