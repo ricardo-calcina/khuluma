@@ -51,6 +51,8 @@ final class StatsModel: ObservableObject {
 
   private let source: @Sendable () -> Source
   let fixture: Bool
+  /// Snapshots only: the Hours chart starts with Show apps on.
+  let previewApps: Bool
   private let queue = DispatchQueue(label: "khuluma.stats", qos: .utility)
   private var refresh = StatsRefresh()
   private var open = false
@@ -66,6 +68,7 @@ final class StatsModel: ObservableObject {
   init(source: @escaping @Sendable () -> Source) {
     self.source = source
     fixture = false
+    previewApps = false
     let stored = AppRuntimePaths.defaults.integer(forKey: Self.rangeKey)
     rangeDays = Self.ranges.contains(stored) ? stored : 30
     activityView = AppRuntimePaths.defaults.string(forKey: Self.viewKey).flatMap(ActivityView.init) ?? .heatmap
@@ -73,9 +76,10 @@ final class StatsModel: ObservableObject {
 
   /// Fixed content, for snapshots.
   init(stats: UsageStats?, updatedAt: Date?, rangeDays: Int = 30, activityView: ActivityView = .heatmap,
-       celebrating: Int? = nil, refreshFailed: Bool = false) {
+       celebrating: Int? = nil, refreshFailed: Bool = false, previewApps: Bool = false) {
     source = { Source(typingWPM: nil) }
     fixture = true
+    self.previewApps = previewApps
     self.stats = stats
     self.updatedAt = updatedAt
     self.rangeDays = rangeDays

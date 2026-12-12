@@ -24,7 +24,7 @@ enum StatsSnapshot {
       }
     }
     save("stats-history-apps", view: AnyView(
-      HistoryInsightsView(updatedAt: updated, fixture: true, previewApps: true).padding(20).background(Surface.canvas)
+      HistoryInsightsView(updatedAt: updated, fixture: true, chartHeight: 240, previewApps: true).padding(20).background(Surface.canvas)
     ), width: 560)
     let examples = fixtures(updated: updated)
     for (name, model) in examples {
@@ -283,6 +283,15 @@ enum StatsSnapshot {
            width: 560, height: 420)
       save("app-stats-milestone", view: AnyView(AppView(stats: examples[0].1, settings: local, navigation: navigation, vocabulary: VocabularyModel(settings: local))),
            width: 560, height: 634)
+      // Hours in the full window: bars fill the chart slot, and stay short with apps shown.
+      for (name, apps) in [("hours", false), ("hours-apps", true)] {
+        for (size, height) in [("", 634), ("-short", 420)] as [(String, CGFloat)] {
+          let hours = StatsModel(stats: full.stats, updatedAt: updated, activityView: .hours, previewApps: apps)
+          save("app-stats-\(name)\(size)", view: AnyView(AppView(
+            stats: hours, settings: local, navigation: navigation, vocabulary: VocabularyModel(settings: local))),
+               width: 560, height: height)
+        }
+      }
       for (name, model) in [("normal", full), ("stale", examples.last!.1)] {
         save("usage-info-\(name)", view: AnyView(StatsDetailsView(model: model)), width: 292)
       }

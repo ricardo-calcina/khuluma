@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stats → Hours fills the available chart height. Turn on Show apps to shorten the bars and make room for the destination list.
+
 - Local Cohere transcription processes audio faster and reuses decoder buffers. The model and delivery safeguards stay the same.
 - Stopping live dictation near a pause avoids starting a redundant transcription pass. The remaining audio still goes to crash recovery and the final transcript.
 

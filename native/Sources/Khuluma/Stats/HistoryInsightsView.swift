@@ -5,11 +5,15 @@ import SwiftUI
 struct HistoryInsightsView: View {
   let updatedAt: Date?
   let performance: Bool
+  /// The shared chart slot. Hours fills it unless the app list needs the room.
+  let chartHeight: CGFloat
   @StateObject private var model: HistoryInsightsModel
 
-  init(updatedAt: Date?, fixture: Bool, performance: Bool = false, previewApps: Bool = false) {
+  init(updatedAt: Date?, fixture: Bool, chartHeight: CGFloat, performance: Bool = false,
+       previewApps: Bool = false) {
     self.updatedAt = updatedAt
     self.performance = performance
+    self.chartHeight = chartHeight
     _model = StateObject(wrappedValue: HistoryInsightsModel(fixture: fixture, previewApps: previewApps))
   }
 
@@ -56,6 +60,7 @@ struct HistoryInsightsView: View {
         Text(model.message).font(.callout).foregroundStyle(.secondary)
       }
     }
+    .frame(height: model.showApps || model.data?.first == nil ? nil : chartHeight, alignment: .top)
   }
 
   private func coverage(_ count: Int, first: Date, last: Date) -> String {
@@ -67,7 +72,8 @@ struct HistoryInsightsView: View {
 
   private func hours(_ counts: [Int]) -> some View {
     let peak = max(1, counts.max() ?? 0)
-    let height: CGFloat = model.showApps ? 48 : 122
+    // With apps shown the bars stay short; otherwise they take the slot's spare height.
+    let compact: CGFloat? = model.showApps ? 48 : nil
     return HStack(alignment: .bottom, spacing: 4) {
       ForEach(counts.indices, id: \.self) { hour in
         let count = counts[hour]
@@ -75,14 +81,17 @@ struct HistoryInsightsView: View {
         let description = "\(label) · \(count) dictation\(count == 1 ? "" : "s")"
         VStack(spacing: 4) {
           let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
-          ZStack(alignment: .bottom) {
-            shape.fill(Ink.track).frame(height: 3)
-            if count > 0 {
-              shape.fill(Ember.vertical)
-                .frame(height: max(4, height * CGFloat(count) / CGFloat(peak)))
+          GeometryReader { proxy in
+            ZStack(alignment: .bottom) {
+              shape.fill(Ink.track).frame(height: 3)
+              if count > 0 {
+                shape.fill(Ember.vertical)
+                  .frame(height: max(4, proxy.size.height * CGFloat(count) / CGFloat(peak)))
+              }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
           }
-          .frame(height: height, alignment: .bottom)
+          .frame(height: compact)
           Text(hour.isMultiple(of: 3) ? String(label.prefix(2)) : " ")
             .monospacedDigit().font(.caption2).foregroundStyle(.secondary)
         }

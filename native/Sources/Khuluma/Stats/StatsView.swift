@@ -82,8 +82,8 @@ private struct StatsContent: View {
         }
       }
       if recent {
-        HistoryInsightsView(updatedAt: model.updatedAt, fixture: model.fixture,
-                            performance: model.activityView == .models)
+        HistoryInsightsView(updatedAt: model.updatedAt, fixture: model.fixture, chartHeight: chartBodyHeight,
+                            performance: model.activityView == .models, previewApps: model.previewApps)
           .frame(minHeight: chartBodyHeight, alignment: .top)
       } else {
         switch stats.dailyStatus {
