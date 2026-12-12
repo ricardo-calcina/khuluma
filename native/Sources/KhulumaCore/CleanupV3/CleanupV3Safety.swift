@@ -19,18 +19,22 @@ import Foundation
 /// Vocabulary protection shared with the schema-3 safety kernel (`src/dictation/cleanup/guard.rs`).
 struct CleanupV3ProtectedTerms: Equatable, Sendable {
   private let terms: Set<String>
+  fileprivate let protectsA: Bool
 
   init(_ rawTerms: [String] = []) {
     var collected: Set<String> = []
+    var protectsA = false
     for phrase in rawTerms {
       for piece in phrase.split(whereSeparator: { $0.unicodeScalars.allSatisfy(\.properties.isWhitespace) }) {
         let normalized = Self.bare(String(piece))
+        if normalized == "a" { protectsA = true }
         if normalized.unicodeScalars.count >= 2 {
           collected.insert(normalized)
         }
       }
     }
     self.terms = collected
+    self.protectsA = protectsA
   }
 
   func contains(_ word: String) -> Bool {
@@ -200,6 +204,57 @@ enum CleanupV3Safety {
     return subordinateLeads.contains(CleanupV3ITN.norm(words[index - 1]))
   }
 
+  private static func isRepeatedLaugh(_ words: [String], at i: Int) -> Bool {
+    let sound = CleanupV3ITN.norm(words[i])
+    switch sound {
+    case "ha", "hah", "heh", "hee", "ho":
+      return (i > 0 && CleanupV3ITN.norm(words[i - 1]) == sound)
+        || (i + 1 < words.count && CleanupV3ITN.norm(words[i + 1]) == sound)
+    default:
+      return false
+    }
+  }
+
+  /// Only propose isolated restarts the model left untouched. With no audio
+  /// cues, leave quotations, spelling, emphatic runs and uncertain grammar alone.
+  static func markMissedRestarts(
+    atoms: CleanupV3Atoms, states: inout [Int], terms: CleanupV3ProtectedTerms
+  ) {
+    let items = atoms.items
+    guard items.count >= 3 else { return }
+    // An apostrophe inside a contraction is not a quote boundary.
+    lazy var hasQuotes = items.map(\.core).joined(separator: " ").range(
+      of: #"["“”‘«»`]|(?<!\p{L})['’]|['’](?!\p{L})"#, options: .regularExpression
+    ) != nil
+    func plainGap(_ i: Int) -> Bool {
+      let gap = items[i].trailingSep
+      return !gap.isEmpty && gap.allSatisfy { $0 == " " || $0 == "\t" }
+    }
+    for i in 0..<(items.count - 2) {
+      let word = items[i].core
+      guard word == items[i + 1].core, ["the", "a", "my", "to"].contains(word),
+            plainGap(i), plainGap(i + 1), !terms.contains(word),
+            states[max(0, i - 1)...i + 2].allSatisfy({ $0 == 0 }) else { continue }
+      let left = i > 0 ? items[i - 1].core.lowercased() : ""
+      let right = items[i + 2].core
+      guard i == 0 || (plainGap(i - 1) && left.last?.isLetter == true),
+            CleanupV3ITN.norm(left) != word, CleanupV3ITN.norm(right) != word,
+            right.first?.isLowercase == true, right.dropFirst().first?.isLetter == true,
+            !surfaceLocked(right) else { continue }
+      // "Someone to talk to to get help" needs both prepositions.
+      if word == "to" && !["want", "wants", "need", "needs", "trying", "going", "have", "has"].contains(left) {
+        continue
+      }
+      if word == "a" && terms.protectsA { continue }
+      if word == "a" || word == "my" {
+        let leads = ["have", "has", "had", "need", "want", "make", "get", "use", "on", "in", "with", "for", "to"]
+        guard leads.contains(left) else { continue }
+      }
+      if hasQuotes { return }
+      states[i + 1] = 7 // S_RESTART
+    }
+  }
+
   @discardableResult
   static func enforce(
     words: [String],
@@ -242,6 +297,7 @@ enum CleanupV3Safety {
       }
 
       let veto = changesMeaning(words, deleting: start..<end) || (start..<end).contains { i in
+        if isRepeatedLaugh(words, at: i) { return true }
         if isQuotative(words, at: i) && actions[i] == .deleteFiller {
           return true
         }

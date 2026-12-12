@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Choose Off, Light, Balanced or Strong cleanup in Settings → Text. Smart cleanup protects repeated laughter and catches more stutters.
+- Optional Cloud cleanup sends new dictation text to OpenAI using your own paid key. Save the key in Settings → Cloud and switch cleanup on to use it. It starts off.
+
 - Weekly WPM now labels each point, adjusts the scale to your speaking pace and shows a dashed average for the selected range. Empty weeks at the edges no longer look like slow dictations.
 
 - Choose the Auto-send key and paste destination in Settings → Text. British spelling and Vocabulary corrections each have their own switch.

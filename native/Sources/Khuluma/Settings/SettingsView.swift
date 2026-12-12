@@ -729,6 +729,35 @@ struct SettingsView: View {
       .font(.caption).foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true)
       .padding(.top, 8)
+    SettingsCard("OpenAI") {
+      SettingsRow("Cloud cleanup", note: "Uses your paid OpenAI API key.",
+                  footnote: "Sends only the locally processed text of new dictations to OpenAI (gpt-4.1-mini). "
+                    + "No audio goes to OpenAI. If cleanup fails, Khuluma uses the local text.",
+                  first: true) {
+        Toggle("Cloud cleanup", isOn: Binding(get: { model.cloudCleanupEnabled }, set: model.setCloudCleanup))
+          .labelsHidden()
+          .disabled(!model.cloudKeyAvailable && !model.cloudCleanupEnabled)
+      }
+      SettingsRow("OpenAI key", note: model.cloudKeyAvailable ? "In Keychain" : "Save a key to enable cleanup.",
+                  stacked: true) {
+        HStack(spacing: 8) {
+          SecureField("API key", text: $model.cloudKeyDraft)
+            .labelsHidden().frame(minWidth: 72, maxWidth: 110)
+            .accessibilityLabel("OpenAI API key")
+            .onSubmit { model.saveCloudKey() }
+          Button("Save") { model.saveCloudKey() }
+            .fixedSize()
+            .disabled(model.cloudKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          if model.cloudKeyAvailable {
+            Button("Remove") { model.removeCloudKey() }
+              .fixedSize()
+          }
+          Spacer(minLength: 0)
+        }
+      }
+    }
+    .disabled(!model.cloudCleanupAvailable)
+    .onAppear { model.refreshCloudKey() }
     SettingsCard("ElevenLabs") {
       let available = model.config?.transcription.keyAvailable == true
       SettingsRow("ElevenLabs key", note: Self.keyStatus(model.keySource, available: available),
@@ -827,12 +856,16 @@ struct SettingsView: View {
     appRulesCard(rules)
     SettingsCard("Cleanup") {
       let clean = model.config?.cleanup.clean == "1"
-      SettingsRow("Clean up dictation",
-                  note: "Removes the fillers in your vocabulary."
-                    + (clean ? "" : " Turn on to also remove repeated sentences and words."),
+      let level = CleanupLevel(enabled: clean, repeatsLevel: model.config?.cleanup.repeatsLevel ?? "0")
+      SettingsRow("Cleanup level",
+                  note: "Light removes fillers from your vocabulary. Balanced also removes repeated words. "
+                    + "Strong also removes repeated short phrases and sentences. You may lose intentional repeats.",
                   first: true) {
-        Toggle("Clean up dictation", isOn: setting("clean.enabled", clean))
-          .labelsHidden()
+        KhulumaDropdown(level?.rawValue.capitalized ?? "Custom",
+                        items: CleanupLevel.allCases.map { .choice($0.rawValue.capitalized, $0.rawValue) },
+                        selected: level?.rawValue,
+                        accessibilityLabel: "Cleanup level",
+                        onSelect: { model.save("clean.level", $0) })
           .disabled(!model.editable)
       }
       // Disclosed: both options only apply to a cleaned-up transcript.
@@ -871,7 +904,8 @@ struct SettingsView: View {
           .disabled(!model.editable)
       }
       SettingsRow("Smart cleanup",
-                  note: "On this Mac, on device, after a one-time 29 MB download: removes self-corrections and restarts.") {
+                  note: "Removes self-corrections and restarts even when Cleanup level is Off. "
+                    + "Runs on this Mac after a one-time 29 MB download.") {
         Toggle("Smart cleanup", isOn: Binding(get: { model.smartCleanup }, set: model.setSmartCleanup))
           .labelsHidden()
           .disabled(!model.editable)
@@ -885,6 +919,11 @@ struct SettingsView: View {
                isOn: setting("cleanup.british_spelling", (model.config?.cleanup.britishSpelling ?? "1") == "1"))
           .labelsHidden()
           .disabled(!model.editable)
+      }
+    }
+    SettingsCard("Cloud") {
+      SettingsRow("Cloud cleanup", note: model.cloudCleanupEnabled ? "On · OpenAI" : "Off · OpenAI", first: true) {
+        Button("Open Cloud") { model.page = .cloud }
       }
     }
     SettingsCard("Vocabulary") {
@@ -1142,7 +1181,7 @@ struct SettingsView: View {
   private var repeatedWordsNote: String {
     switch RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0").words {
     case .keep:
-      "Repeated words are left as you said them."
+      "Skips cleanup of repeated words and short phrases."
     case .words:
       "\u{201C}I I think\u{201D} becomes \u{201C}I think\u{201D}. Doubles such as \u{201C}had had\u{201D} are joined too."
     case .phrases:

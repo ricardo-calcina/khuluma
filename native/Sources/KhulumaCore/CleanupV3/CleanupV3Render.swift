@@ -52,6 +52,7 @@ enum CleanupV3Decoder {
     var states = CleanupV3CRF.actionCRF(config.actionCRF, keepBias: settings.keepBias)
       .gated(emissions, floor: settings.minSpanProb)
     let spans = CleanupV3CRF.spanCRF().viterbi(logits.map(\.span))
+    CleanupV3Safety.markMissedRestarts(atoms: atoms, states: &states, terms: protectedTerms)
     var actions = states.map(CleanupV3Action.fromState)
     let paired = states.map { $0 >= 11 }
     let words = atoms.items.map(\.core)

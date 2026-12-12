@@ -1,6 +1,6 @@
 # Khuluma
 
-Dictation for macOS. Press a key, speak, and the text is pasted into the app in front of you. Parakeet (Swift/CoreML) transcribes locally by default. You can explicitly choose ElevenLabs Scribe v2 in Settings; that sends audio to ElevenLabs and uses your API credits.
+Dictation for macOS. Press a key, speak, and the text is pasted into the app in front of you. Parakeet (Swift/CoreML) transcribes locally by default. You can explicitly choose ElevenLabs Scribe v2 in Settings; that sends audio to ElevenLabs and uses your API credits. Separately, optional OpenAI cleanup sends dictation text to OpenAI using your own paid key.
 
 **Khuluma** means "speak" in isiNdebele and isiZulu. What is built, installed and still open is in [Status](#status) below; open work lives on the shared `vb` board, not in this repo. The [archived identity-rename outcome](docs/plans/archive/KHULUMA_IDENTITY_RENAME.md) records the transition from the earlier Tmux Whisper/Lowkey identities. Everything is one Swift package in `native/`:
 
@@ -25,6 +25,8 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 - Rollback: build 556 is retained in `~/Applications/.khuluma-app.dIm0nQ/previous.app`.
 
 ## Decisions
+
+- Cleanup (2026-12-12) uses the same rules for Parakeet and Scribe. Both kept all three deliberate repeats in a short dramatic reading. Scribe added considerably more punctuation. That sample cannot establish intent in spontaneous speech. Smart cleanup protects laughter and handles a narrow set of missed stutters.
 
 Kept current; the day each was taken is in brackets.
 
@@ -83,6 +85,10 @@ The compact, arrowless menu panel shows words, estimated time saved and words pe
 **Settings** has eight pages in a sidebar (General, Recording, Sounds, Transcription, Text, Cloud, Advanced, Labs). It records a new shortcut from a key press and controls the transcription provider, auto-send, the paste-without-sending key, sounds, Start at Login and diagnostic logging. Open Log, Open Config and Reload Settings live there. In **General → Startup**, turn on **Show app icon in Dock** to keep Khuluma in the Dock after closing its window. By default the icon appears only while the window is open. Use Up and Down in the Settings sidebar to change pages.
 
 Under **Settings → Transcription → Dictation model**, Parakeet is the default. You can also choose **Cohere Transcribe 2.0 Nano · On this Mac** (runs locally via FluidAudio in clean dictation mode across 14 languages; downloads automatically on first selection). Selecting **ElevenLabs Scribe v2** sends dictation and saved recordings being recovered to ElevenLabs. **Label sounds** is on by default for Scribe and includes labels such as `(laughter)`. Turn it off for speech only. **Language** offers Auto-detect or a fixed language for Cohere and Scribe, with English as the default. You can save the ElevenLabs API key in the macOS Keychain on **Settings → Cloud**.
+
+**Cleanup level** in Settings → Text controls local filler and repeat removal. Light removes fillers, Balanced adds repeated words, and Strong includes repeated phrases and sentences. Manual settings can show Custom. Off stops this pass. Smart cleanup and Cloud cleanup each have their own switch.
+
+**Cloud cleanup** is off by default. In Settings → Cloud, save your OpenAI API key in Keychain and enable Cloud cleanup. Replacing or removing the key switches it off. New dictations with any transcription provider can then send locally processed text, including vocabulary corrections, to OpenAI (gpt-4.1-mini) before on-screen hints. Audio, History replays and file transcriptions are excluded from this pass. Requests use `store: false`. Text over 8,000 UTF-8 bytes, request failures, four-second timeouts and edits outside a narrow set of deletions keep the local result.
 
 **Sounds:** Settings → Sounds sets a sound for each moment: recording starts, recording stops, text delivered, cancelled and a problem. Each event can use the bundled default, be silent (None), or play your own file from the sounds folder (Show in Finder opens it; Choose File… copies a file in). Play sounds turns them all off at once. If there is no Keychain key, Khuluma looks for `ELEVENLABS_API_KEY` or `ELEVEN_LABS_API_KEY` in its environment or as a literal export in supported zsh settings without executing those files.
 

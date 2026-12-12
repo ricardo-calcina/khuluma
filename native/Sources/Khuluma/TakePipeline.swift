@@ -274,12 +274,9 @@ final class TakePipeline {
       persister.persist(record)
       return .handled(.noSpeech)
     case .text(let raw, let cleaned):
-      // On-screen spelling hints after cleanup: the record keeps what was delivered.
-      let text = take.hints?.apply(to: cleaned) ?? cleaned
       record.rawText = raw
-      record.text = text
       let delivered = deliverAndPersist(
-        text: text, record: record, take: take, config: config, recordMs: recordMs, stopAt: stopAt,
+        text: cleaned, record: record, take: take, config: config, recordMs: recordMs, stopAt: stopAt,
         cleanedAt: cleanedAt,
         beforePersist: { record in
           // Live transcription kept no WAV of its own: the debug archive is the
@@ -331,7 +328,7 @@ final class TakePipeline {
   /// with its timestamps) and persist it. `log` writes the take's line for
   /// the outcome, ended at the given time, adding the route's own fields
   /// before `extra`'s; `beforePersist` lets a route amend a delivered record.
-  func deliverAndPersist(text: String, record: TakeRecord, take: Take, config: AppConfig,
+  func deliverAndPersist(text local: String, record: TakeRecord, take: Take, config: AppConfig,
                          recordMs: Int, stopAt: Double, cleanedAt: Double,
                          beforePersist: (inout TakeRecord) -> Void = { _ in },
                          log: (_ outcome: String, _ endedAt: Double, _ extra: (inout TakeLog) -> Void) -> Void)
@@ -339,6 +336,18 @@ final class TakePipeline {
     var record = record
     let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication }
     let (delivery, rule) = take.ruledDelivery(config) { front?.bundleIdentifier }
+    // Pin the target before waiting. Screen hints stay local, even on cloud takes.
+    var cleaned = local
+    var deliveryStart = cleanedAt
+    if take.cloudCleanup, CloudCleanupPreference.isEnabled,
+       let key = CloudCleanupCredential().read(), CloudCleanupPreference.isEnabled {
+      let result = OpenAICleanup.clean(local, apiKey: key)
+      if let result, CloudCleanupPreference.isEnabled { cleaned = result }
+      deliveryStart = monotonicMs()
+      record.cleanMs += Int(deliveryStart - cleanedAt)
+    }
+    let text = take.hints?.apply(to: cleaned) ?? cleaned
+    record.text = text
     let steps = DeliveryPlan.steps(text: text, delivery: delivery, hasOriginalApp: take.originalApp != nil)
     let target: String?
     do {
@@ -346,7 +355,7 @@ final class TakePipeline {
     } catch {
       let failedAt = monotonicMs()
       record.status = "paste_failed"
-      record.pasteMs = Int(failedAt - cleanedAt)
+      record.pasteMs = Int(failedAt - deliveryStart)
       record.totalMs = recordMs + Int(failedAt - stopAt)
       log("paste_failed", failedAt) { $0.add("error", Self.errorCategory(error)) }
       return .pasteFailed(error.localizedDescription, recorded: persister.persist(record))
@@ -356,11 +365,11 @@ final class TakePipeline {
     record.delivered = true
     record.deliveredAtMs = Int(deliveredDate.timeIntervalSince1970 * 1000)
     record.deliveredLocalDate = LocalDate.string(for: deliveredDate)
-    record.pasteMs = Int(deliveredAt - cleanedAt)
+    record.pasteMs = Int(deliveredAt - deliveryStart)
     record.totalMs = recordMs + Int(deliveredAt - stopAt)
     beforePersist(&record)
     log("delivered", deliveredAt) { line in
-      line.add("deliver", ms: deliveredAt - cleanedAt)
+      line.add("deliver", ms: deliveredAt - deliveryStart)
       line.add("waits", DeliveryPlan.waitMs(steps))
       line.add("chars", text.count)
       line.add("target", target ?? "-")

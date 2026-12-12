@@ -32,6 +32,7 @@ struct Take {
   var live: LiveTake?
   /// "Skip silent takes" as it was at take start.
   var silenceGate = false
+  var cloudCleanup = false
   /// Started by a hold-key double-tap: releasing the key doesn't end it.
   var locked = false
   /// On-screen spelling hints, read in the background from take start

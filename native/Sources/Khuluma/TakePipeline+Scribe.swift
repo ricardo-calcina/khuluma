@@ -45,12 +45,9 @@ extension TakePipeline {
       }
       persister.persist(record)
       return .noSpeech
-    case .text(let cleaned, var record):
-      // On-screen spelling hints, local only: never part of the request.
-      let text = take.hints?.apply(to: cleaned) ?? cleaned
-      record.text = text
+    case .text(let cleaned, let record):
       return deliverAndPersist(
-        text: text, record: record, take: take, config: config, recordMs: recordMs, stopAt: stopAt,
+        text: cleaned, record: record, take: take, config: config, recordMs: recordMs, stopAt: stopAt,
         cleanedAt: monotonicMs(),
         log: { outcome, endedAt, extra in
           logTake(outcome, endedAt: endedAt) { line in

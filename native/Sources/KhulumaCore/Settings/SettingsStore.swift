@@ -351,6 +351,14 @@ public struct SettingsStore: Sendable {
       let event = String(key.split(separator: ".")[2])
       try Self.validateSoundPath(value, home: home)
       return { $0.sounds.events[event]?.path = value }
+    case "clean.level":
+      guard let level = CleanupLevel(rawValue: value) else {
+        throw InvalidSetting("cleanup level must be off, light, balanced or strong")
+      }
+      return { settings in
+        settings.cleanup.enabled = level != .off
+        if let repeats = level.repeatsLevel { settings.cleanup.repeatsLevel = repeats }
+      }
     case "clean.enabled":
       let b = try bool(); return { $0.cleanup.enabled = b }
     case "clean.spoken_formatting":

@@ -403,6 +403,46 @@ import zlib
     }
   }
 
+  @Test func cleanupPreservesRepeatedLaughter() {
+    for words in [["Ho,", "ho,", "HO!"], ["Ha", "ha", "ha."], ["“Heh,", "heh,", "heh!”"]] {
+      for gap in [0..<2, 1..<2, 2..<3] {
+        var actions = words.indices.map { gap.contains($0) ? CleanupV3Action.deleteRestart : .keep }
+        let restored = CleanupV3Safety.enforce(
+          words: words, actions: &actions, paired: [false, false, false], terms: CleanupV3ProtectedTerms()
+        )
+        #expect(restored == gap.count)
+        #expect(actions == [.keep, .keep, .keep])
+      }
+    }
+  }
+
+  @Test func cleanupOnlyFillsClearMissedRestarts() throws {
+    var config = try Self.testConfig()
+    config.punctPair.bias[0] = 20
+    func render(_ text: String, protecting terms: [String] = []) throws -> String {
+      let atoms = CleanupV3Atoms(text)
+      return try CleanupV3Decoder.decode(
+        atoms: atoms, logits: Self.keepLogits(count: atoms.items.count), config: config,
+        asr: .qwen3, protectedTerms: CleanupV3ProtectedTerms(terms)
+      ).rendered
+    }
+    #expect(try render("Don't open the the file.") == "Don't open the file.")
+    #expect(try render("Open the the file.") == "Open the file.")
+    #expect(try render("We need a a plan.") == "We need a plan.")
+    #expect(try render("Use my my laptop.") == "Use my laptop.")
+    #expect(try render("I want to to go.") == "I want to go.")
+    #expect(try render("Open the the file.", protecting: ["the"]) == "Open the the file.")
+    #expect(try render("I need a a plan.", protecting: ["a"]) == "I need a a plan.")
+    for text in [
+      "Someone to talk to to get help.", "Give A a chance.", "I need a a b.",
+      "My my what a day.", "I had had enough.", "Go very very fast.",
+      "Open the, the file.", "Open the—the file.", "Open the\nthe file.",
+      "Open the the the file.", "“Please open the the file.”", "Say 'open the the file.'",
+    ] {
+      #expect(try render(text) == text)
+    }
+  }
+
   @Test func cleanupPreservesVerbalLikeAndNegatedCorrections() {
     func checked(_ text: String, deleting gap: Range<Int>, as action: CleanupV3Action) -> Int {
       let words = text.components(separatedBy: " ")

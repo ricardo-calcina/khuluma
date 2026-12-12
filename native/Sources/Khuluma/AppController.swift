@@ -484,6 +484,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         chime: chime
       )
       take?.locked = locked
+      take?.cloudCleanup = settingsModel.cloudCleanupEnabled
       take?.silenceGate = settingsModel.silenceGate
       if settingsModel.screenContextHints {
         take?.hints = ScreenContext.start(pid: original?.processIdentifier)

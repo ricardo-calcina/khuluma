@@ -220,7 +220,7 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
     historyModel.reloadIfShowing(navigation.selection)
   }
   func windowWillClose(_ notification: Notification) {
-    settingsModel.keyDraft = ""
+    settingsModel.clearKeyDrafts()
     detailsPopover.performClose(nil)
     model.windowClosed()
     // Restore the user's idle Dock preference once the window is gone.
@@ -285,7 +285,7 @@ struct AppView: View {
         VocabularyView(model: vocabulary, settings: settings)
       case .settings:
         SettingsView(model: settings)
-          .onDisappear { settings.keyDraft = "" }
+          .onDisappear { settings.clearKeyDrafts() }
       }
     }
     .frame(minWidth: 560, minHeight: 420)

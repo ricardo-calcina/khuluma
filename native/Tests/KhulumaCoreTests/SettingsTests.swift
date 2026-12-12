@@ -68,6 +68,43 @@ import Testing
     #expect(store.load().settings == settings)
   }
 
+  @Test func cleanupPresetsRoundTripWithoutChangingOtherSettings() throws {
+    let root = try Root(); defer { root.cleanup() }
+    let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
+    var expected = store.load().settings
+    expected.cleanup.smartCleanup = true
+    expected.cleanup.spokenFormatting = true
+    expected.cleanup.britishSpelling = false
+    expected.cleanup.vocabulary = false
+    try store.save(expected)
+
+    let presets: [(CleanupLevel, Int?)] = [(.light, 0), (.balanced, 1), (.strong, 5), (.off, nil)]
+    for (level, repeats) in presets {
+      #expect(level.repeatsLevel == repeats)
+      expected.cleanup.enabled = level != .off
+      if let repeats { expected.cleanup.repeatsLevel = repeats }
+      try store.set("clean.level", value: level.rawValue)
+      let saved = store.load().settings
+      #expect(saved == expected)
+      #expect(CleanupLevel(enabled: saved.cleanup.enabled, repeatsLevel: String(saved.cleanup.repeatsLevel)) == level)
+    }
+  }
+
+  @Test func customRepeatChoicesSurviveInvalidPresetAndTurningOff() throws {
+    let root = try Root(); defer { root.cleanup() }
+    let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
+    for repeats in 2...4 {
+      try store.set("clean.enabled", value: "true")
+      let custom = try store.set("clean.repeats_level", value: String(repeats))
+      #expect(CleanupLevel(enabled: true, repeatsLevel: String(repeats)) == nil)
+      #expect(throws: SettingsStore.InvalidSetting.self) { try store.set("clean.level", value: "custom") }
+      #expect(store.load().settings == custom)
+      let disabled = try store.set("clean.level", value: "off")
+      #expect(!disabled.cleanup.enabled)
+      #expect(disabled.cleanup.repeatsLevel == repeats)
+    }
+  }
+
   @Test func invalidFileFallsBackToLastGoodThenDefaults() throws {
     let root = try Root(); defer { root.cleanup() }
     let store = SettingsStore(folder: root.url.appendingPathComponent("app"))

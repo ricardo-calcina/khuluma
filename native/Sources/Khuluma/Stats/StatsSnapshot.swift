@@ -474,7 +474,12 @@ private struct UISettingsFixture {
       guard HUDNoSpeechStyle(rawValue: value) != nil else { return }
       set("hud", key: "no_speech_style", value: value)
     case "debug.keep_logs": set("transcription", key: "keep_logs", value: value == "true")
-    case "clean.enabled": set("cleanup", key: "clean", value: value == "true" ? "1" : "0")
+    case "clean.level":
+      guard let level = CleanupLevel(rawValue: value) else { return }
+      set("cleanup", key: "clean", value: level == .off ? "0" : "1")
+      if let repeats = level.repeatsLevel {
+        set("cleanup", key: "repeats_level", value: String(repeats))
+      }
     case "clean.repeats_level": set("cleanup", key: "repeats_level", value: value)
     case "clean.spoken_formatting": set("cleanup", key: "spoken_formatting", value: value == "true" ? "1" : "0")
     case "audio.sounds.enabled":
