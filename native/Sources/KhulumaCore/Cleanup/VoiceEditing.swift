@@ -4,6 +4,11 @@ import Foundation
 /// No remembered text or undo events. The caller keeps the unedited take
 /// and must suppress delivery when the last sentence was removed.
 public enum VoiceEditing {
+  // Shared with Smart cleanup. Only this parser may act on a command.
+  static let command = ["dictation", "undo"]
+  // Discussing a common editing phrase must not trigger an implicit undo either.
+  static let protectedPhrases = [command, ["scratch", "that"], ["delete", "the", "last", "sentence"]]
+
   private static let abbreviations: Set<String> = [
     "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "mt", "vs", "etc", "fig",
     "approx", "dept", "no", "vol", "inc", "ltd", "co", "jan", "feb", "mar", "apr",
@@ -22,16 +27,16 @@ public enum VoiceEditing {
   }
 
   private static func isCommand(_ words: ArraySlice<Substring>) -> Bool {
-    guard words.count == 2 || words.count == 4 else { return false }
-    var phrase = words.joined(separator: " ").lowercased()
-    if phrase.last == "." || phrase.last == "!" { phrase.removeLast() }
-    return phrase == "scratch that" || phrase == "delete the last sentence"
+    guard words.count == command.count else { return false }
+    var tokens = words.map { $0.lowercased() }
+    if tokens.last?.last == "." || tokens.last?.last == "!" { tokens[tokens.count - 1].removeLast() }
+    return tokens == command
   }
 
   public static func apply(_ text: String) -> String {
-    guard text.range(of: "scratch", options: .caseInsensitive) != nil
-      || text.range(of: "delete", options: .caseInsensitive) != nil
-    else { return text }
+    guard text.range(of: command[0], options: .caseInsensitive) != nil else {
+      return text
+    }
 
     let words = text.split(whereSeparator: \.isWhitespace)
     var result = ""

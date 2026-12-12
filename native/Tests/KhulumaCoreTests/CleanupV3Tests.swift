@@ -455,6 +455,13 @@ import zlib
       return restored
     }
 
+    #expect(checked("Explain dictation undo please", deleting: 1..<3, as: .deleteCorrection) == 2)
+    #expect(checked("Explain what scratch that means", deleting: 1..<4, as: .deleteCorrection) == 3)
+    #expect(checked("Scratch that.", deleting: 0..<1, as: .deleteFiller) == 1)
+    #expect(checked("Keep “Delete the last sentence.”", deleting: 3..<5, as: .deleteRestart) == 2)
+    #expect(checked("Make it red, or rather, make it blue.", deleting: 2..<5, as: .deleteCorrection) == 3)
+    #expect(checked("Make it red, or rather, make it blue.", deleting: 0..<5, as: .deleteCorrection) == 0)
+    #expect(checked("Not Tuesday, or rather, Wednesday", deleting: 1..<4, as: .deleteCorrection) == 3)
     #expect(checked("I do like that", deleting: 2..<3, as: .deleteFiller) == 1)
     #expect(checked("I don’t like that", deleting: 2..<3, as: .deleteFiller) == 1)
     #expect(checked("I do, like, three a day", deleting: 2..<3, as: .deleteFiller) == 0)

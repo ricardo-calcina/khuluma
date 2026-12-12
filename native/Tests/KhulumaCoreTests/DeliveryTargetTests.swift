@@ -56,6 +56,17 @@ struct LocalDateTests {
 }
 
 struct RetargetedDeliveryTests {
+  @Test func alreadyFocusedSkipsOnlyTheActivationGap() {
+    let policy = Delivery(autosend: true, sendMode: "enter", pasteTarget: "restore", activateDelayMs: 90, sendDelayMs: 35)
+    let active = DeliveryPlan.steps(text: "hi", delivery: policy, hasOriginalApp: true, originalAlreadyFocused: true)
+    let switched = DeliveryPlan.steps(text: "hi", delivery: policy, hasOriginalApp: true)
+    #expect(DeliveryPlan.waitMs(active) == 150)
+    #expect(DeliveryPlan.waitMs(switched) == 240)
+    #expect(active == switched.filter { $0 != .activateOriginalApp && $0 != .wait(milliseconds: 90) })
+    #expect(DeliveryPlan.steps(text: "hi", delivery: policy.withoutSending(), hasOriginalApp: true,
+                               originalAlreadyFocused: true) == [.setClipboard("hi"), .shortcut(character: "v", command: true, control: false)])
+  }
+
   @Test func aRetargetedTakeReactivatesItsAppWhateverThePasteTarget() {
     let current = Delivery(autosend: true, sendMode: "enter", pasteTarget: "current", activateDelayMs: 90, sendDelayMs: 35)
     let steps = DeliveryPlan.steps(text: "hi", delivery: current.restoringOriginalApp(), hasOriginalApp: true)

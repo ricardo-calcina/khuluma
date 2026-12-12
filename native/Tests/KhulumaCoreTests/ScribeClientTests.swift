@@ -190,16 +190,16 @@ struct ScribeRouteTests {
     let dir = try scratch()
     defer { try? FileManager.default.removeItem(at: dir) }
     let fake = FakeScribeTransport()
-    fake.body = Data(#"{"text":"Make it blue. Scratch that."}"#.utf8)
+    fake.body = Data(#"{"text":"Make it blue. Dictation undo."}"#.utf8)
     let scribe = route(fake, directory: dir)
     let result = scribe.run(samples: samples, takeId: "undo", app: nil, recordMs: 1000,
                             startupMs: 0, startedAtMs: nil, voiceEditing: true)
     guard case .noSpeech(let cleared) = result else { Issue.record("Unexpected delivery"); return }
-    #expect(cleared.rawText == "Make it blue. Scratch that." && cleared.status == "voice_cleared")
+    #expect(cleared.rawText == "Make it blue. Dictation undo." && cleared.status == "voice_cleared")
     let recovered = scribe.run(samples: samples, takeId: "recover", status: "recovered", app: nil, recordMs: 1000,
                                startupMs: 0, startedAtMs: nil, voiceEditing: true)
     guard case .text(let text, _) = recovered else { Issue.record("Lost recovered text"); return }
-    #expect(text == "Make it blue. Scratch that.")
+    #expect(text == "Make it blue. Dictation undo.")
   }
 
   @Test func destinationFormattingIsResolvedAfterRecognition() throws {

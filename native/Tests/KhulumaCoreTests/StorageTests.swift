@@ -173,7 +173,7 @@ struct StorageTests {
     let root = try makeRoot()
     let rec = recorder(root)
     var record = TakeRecord(takeId: "undo", status: "ok", delivered: false)
-    let text = "Make it blue. Scratch that."
+    let text = "Make it blue. Dictation undo."
     let pipeline = TextPipeline(settings: CleanupSettings(configDir: root.path))
     let result = pipeline.processDictation(transcript: text, voiceEditing: true, record: &record)
     #expect(result.outcome == .noSpeech)
@@ -188,7 +188,7 @@ struct StorageTests {
   @Test func voiceEditingPrecedesSmartCleanupAndPreservesOriginal() throws {
     let root = try makeRoot()
     var settings = CleanupSettings(configDir: root.path)
-    let original = "Make it blue. Scratch that. Make it green."
+    let original = "Make it blue. Dictation undo. Make it green."
     var record = TakeRecord(takeId: "undo", status: "ok", delivered: false)
     let off = TextPipeline(settings: settings)
     #expect(off.processDictation(transcript: original, voiceEditing: false, record: &record).outcome

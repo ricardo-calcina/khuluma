@@ -163,7 +163,27 @@ enum CleanupV3Safety {
   ]
 
   private static func changesMeaning(_ words: [String], deleting gap: Range<Int>) -> Bool {
+    // Commands left in the transcript were literal, ambiguous or disabled.
+    // Reject even paired deletions that touch just part of one.
+    for command in VoiceEditing.protectedPhrases {
+      let first = max(0, gap.lowerBound - command.count + 1)
+      for i in first..<gap.upperBound where i + command.count <= words.count {
+        if command.indices.allSatisfy({ CleanupV3ITN.norm(words[i + $0]) == command[$0] }) {
+          return true
+        }
+      }
+    }
     guard gap.lowerBound > 0, gap.upperBound < words.count else { return false }
+    // Do not stitch “make it red, or rather, make it blue” into
+    // “make it make it blue”. Keep the original correction if in doubt.
+    if CleanupV3ITN.norm(words[gap.upperBound - 1]) == "rather" {
+      let limit = min(8, gap.lowerBound, words.count - gap.upperBound)
+      for size in stride(from: limit, through: 2, by: -1) {
+        if (0..<size).allSatisfy({
+          CleanupV3ITN.norm(words[gap.lowerBound - size + $0]) == CleanupV3ITN.norm(words[gap.upperBound + $0])
+        }) { return true }
+      }
+    }
     let left = words[gap.lowerBound - 1].lowercased().replacingOccurrences(of: "’", with: "'")
     if gap.count == 1 {
       return likeAuxiliaries.contains(left) && words[gap.lowerBound].lowercased() == "like"
@@ -172,7 +192,7 @@ enum CleanupV3Safety {
     // A paired correction can turn "not X, sorry, Y" into "not Y".
     // Preserve the speaker's correction instead of guessing their intent.
     return CleanupV3ITN.norm(left) == "not"
-      && CleanupV3ITN.norm(words[gap.upperBound - 1]) == "sorry"
+      && ["sorry", "rather"].contains(CleanupV3ITN.norm(words[gap.upperBound - 1]))
   }
 
   /// Subordinators that can own "I mean" as a clause's subject and verb.

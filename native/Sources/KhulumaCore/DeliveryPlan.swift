@@ -138,17 +138,20 @@ public enum DeliveryPlan {
   /// A snapshot bigger than this is left alone ("too_large").
   public static let clipboardRestoreLimitBytes = 20_000_000
 
-  public static func steps(text: String, delivery: Delivery, hasOriginalApp: Bool) -> [DeliveryStep] {
-    let steps = keySteps(text: text, delivery: delivery, hasOriginalApp: hasOriginalApp)
+  /// When the caller already pinned the starting PID and it still has
+  /// focus, no activation is needed. Every key still checks that PID.
+  public static func steps(text: String, delivery: Delivery, hasOriginalApp: Bool,
+                           originalAlreadyFocused: Bool = false) -> [DeliveryStep] {
+    let steps = keySteps(text: text, delivery: delivery, activate: hasOriginalApp && !originalAlreadyFocused)
     if delivery.restoreClipboard {
       return steps + [.restoreClipboard(afterMs: clipboardRestoreDelayMs)]
     }
     return steps
   }
 
-  private static func keySteps(text: String, delivery: Delivery, hasOriginalApp: Bool) -> [DeliveryStep] {
+  private static func keySteps(text: String, delivery: Delivery, activate: Bool) -> [DeliveryStep] {
     var steps: [DeliveryStep] = [.setClipboard(text)]
-    if delivery.pasteTarget == "restore" && hasOriginalApp {
+    if delivery.pasteTarget == "restore" && activate {
       steps.append(.activateOriginalApp)
       if delivery.activateDelayMs > 0 {
         steps.append(.wait(milliseconds: delivery.activateDelayMs))

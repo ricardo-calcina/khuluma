@@ -360,12 +360,16 @@ final class TakePipeline {
       log("scratchpad", monotonicMs()) { $0.add("chars", text.count) }
       return .drafted(recorded: saved)
     }
-    let steps = DeliveryPlan.steps(text: text, delivery: delivery, hasOriginalApp: take.originalApp != nil)
     let target: String?
     var waits = 0
     do {
       let learn = take.learnCorrections && output.allowsAutoSend && !delivery.autosend
       func paste() throws -> String? {
+        let original = take.originalApp
+        let focused = delivery.pasteTarget == "restore" && original?.isTerminated == false
+          && original?.processIdentifier == destination.currentPID && original?.isActive == true
+        let steps = DeliveryPlan.steps(text: text, delivery: delivery, hasOriginalApp: original != nil,
+                                       originalAlreadyFocused: focused)
         waits = DeliveryPlan.waitMs(steps)
         return try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: destination.currentPID,
                                      learnFrom: learn ? text : nil, startingTarget: take.startingTarget)

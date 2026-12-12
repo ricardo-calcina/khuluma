@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- Turn on Voice editing in Settings → Text and pause around “Scratch that.” or “Delete the last sentence.” to undo one sentence in the current dictation. The original stays in History.
+- Starting app skips the activation wait when the same app already has focus.
+
+- Smart cleanup sits beside Sentence undo in Voice editing. It protects mentions of “scratch that” and guards against duplicated wording in “or rather” corrections.
+
+- Turn on Sentence undo in Settings → Text → Voice editing and pause around “Dictation undo” to undo one sentence in the current dictation. The original stays in History.
 - Settings has larger sidebar labels and an optional icon-only view. Text puts common controls first and groups secondary options under expandable rows.
 
 - Choose Where I started in Settings → Text → Paste target to dictate feedback while viewing a mockup. Eligible local T3 Code conversations receive the prompt in the background. Supported native editors receive text without a send key. If Khuluma cannot verify the target, check History.

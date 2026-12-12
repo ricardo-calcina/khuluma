@@ -974,10 +974,21 @@ struct SettingsView: View {
 
   private var dictationCard: some View {
     let enabled = [model.scratchpadEnabled, model.developerMode, model.learnCorrections].filter { $0 }.count
-    return SettingsCard("Dictation") {
-      SettingsRow("Voice editing", note: "Pause around “Scratch that” or “Delete the last sentence” to undo one sentence. The original stays in History.", first: true) {
-        Toggle("Voice editing", isOn: Binding(get: { model.voiceEditing }, set: model.setVoiceEditing))
+    return SettingsCard("Voice editing") {
+      SettingsRow("Sentence undo", note: "Pause around “Dictation undo” to remove the previous sentence. The original stays in History.", first: true) {
+        Toggle("Sentence undo", isOn: Binding(get: { model.voiceEditing }, set: model.setVoiceEditing))
           .labelsHidden().disabled(!model.editable)
+      }
+      SettingsRow("Smart cleanup",
+                  note: "A local model removes restarts and natural corrections. "
+                    + smartCleanupNote) {
+        Toggle("Smart cleanup", isOn: Binding(get: { model.smartCleanup }, set: model.setSmartCleanup))
+          .labelsHidden()
+          .disabled(!model.editable)
+      }
+      // Disclosed: the model's state only matters once Smart cleanup is on.
+      if model.smartCleanup {
+        smartCleanupModelRow
       }
       SettingsRow("Spoken formatting", note: "Say “new line” or “new paragraph”.") {
         Toggle("Spoken formatting",
@@ -1061,17 +1072,6 @@ struct SettingsView: View {
               .disabled(!model.editable)
           }
         }
-      }
-      SettingsRow("Smart cleanup",
-                  note: "Remove restarts and self-corrections locally, even with Cleanup level off. "
-                    + smartCleanupNote) {
-        Toggle("Smart cleanup", isOn: Binding(get: { model.smartCleanup }, set: model.setSmartCleanup))
-          .labelsHidden()
-          .disabled(!model.editable)
-      }
-      // Disclosed: the model's state only matters once Smart cleanup is on.
-      if model.smartCleanup {
-        smartCleanupModelRow
       }
       details("Spelling and vocabulary") {
         SettingsRow("British spelling", first: true) {
