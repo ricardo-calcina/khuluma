@@ -102,6 +102,10 @@ enum StatsSnapshot {
         model.page = page
         save("settings-\(page.rawValue)", view: AnyView(SettingsView(model: model)), width: 560, height: 634)
       }
+      let statistics = try UISettingsFixture().model()
+      statistics.page = .general
+      statistics.openDetails.insert("Menu statistics")
+      save("settings-menu-statistics", view: AnyView(SettingsView(model: statistics)), width: 560, height: 634)
       let shortcuts = try UISettingsFixture().model()
       shortcuts.page = .recording
       shortcuts.openDetails.insert("More shortcuts")
@@ -113,6 +117,13 @@ enum StatsSnapshot {
       textSettings.page = .text
       textSettings.setVoiceEditing(true)
       save("settings-text-wide", view: AnyView(SettingsView(model: textSettings)), width: 600, height: 634)
+      let tools = try UISettingsFixture().model()
+      tools.page = .text
+      tools.setDeveloperMode(true)
+      tools.setScratchpadEnabled(true)
+      tools.setLearnCorrections(true)
+      tools.setScreenContextHints(true)
+      save("settings-text-tools", view: AnyView(SettingsView(model: tools)), width: 560, height: 634)
       textSettings.setSidebarCollapsed(true)
       save("settings-text-compact", view: AnyView(SettingsView(model: textSettings)), width: 560, height: 420)
       for (name, model) in [("transcription-cohere", cohere), ("transcription-cloud", cloud),

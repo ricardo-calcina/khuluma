@@ -53,7 +53,8 @@ import Testing
   @Test func deliveryFailsWithoutPostEventAccess() {
     let denied = PermissionPolicy.deliveryFailure(accessibilityTrusted: true, postEventAllowed: false)
     #expect(denied?.code == PermissionPolicy.postEventMissingCode && denied?.domain == "Khuluma")
-    #expect(denied?.localizedDescription == "Couldn't paste: allow Khuluma to control the keyboard (Settings)")
+    #expect(denied?.localizedDescription.contains("⌘V") == true)
+    #expect(denied?.localizedDescription.contains("Accessibility") == true)
     #expect(PermissionPolicy.isKeyboardFailure(denied!.localizedDescription))
     #expect(PermissionPolicy.deliveryFailure(accessibilityTrusted: false, postEventAllowed: true)?.code
             == PermissionPolicy.accessibilityMissingCode)
@@ -78,10 +79,28 @@ import Testing
     #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("usage.json").path))
   }
 
+  @Test func firstTakeUsesConfiguredShortcutOnlyWithKnownEmptyStats() {
+    #expect(PermissionPolicy.firstTakeHint(dictations: 0, hotkey: "cmd+shift+d")?.contains("⇧⌘D") == true)
+    #expect(PermissionPolicy.firstTakeHint(dictations: nil, hotkey: "f13") == nil)
+    #expect(PermissionPolicy.firstTakeHint(dictations: 1, hotkey: "f13") == nil)
+    #expect(PermissionPolicy.firstTakeHint(dictations: 0, hotkey: "invalid") == nil)
+  }
+
   @Test func microphoneAndKeyboardNoticesOpenTheRightPanes() {
-    #expect(PermissionPolicy.microphoneNotice(for: .denied) == PermissionPolicy.microphoneNotice)
-    #expect(PermissionPolicy.microphoneNotice(for: .authorized) == nil)
-    #expect(PermissionPolicy.microphoneNotice(for: .notDetermined) == nil)
+    typealias Policy = PermissionPolicy
+    #expect(Policy.recordingBlocker(for: .denied) == Policy.deniedMicrophone)
+    #expect(Policy.recordingBlocker(for: .notDetermined) == Policy.pendingMicrophone)
+    #expect(Policy.recordingBlocker(for: .authorized) == nil)
+    for trusted in [true, false] {
+      for allowed in [true, false] {
+        func notice(_ mic: Policy.MicrophoneStatus) -> Policy.Notice? {
+          Policy.setupNotice(microphone: mic, accessibilityTrusted: trusted, postEventAllowed: allowed)
+        }
+        #expect(notice(.notDetermined) == nil)
+        #expect(notice(.denied) == Policy.microphoneNotice)
+        #expect(notice(.authorized) == (trusted && allowed ? nil : Policy.keyboardNotice))
+      }
+    }
     #expect(PermissionPolicy.Pane.microphone.url.hasSuffix("Privacy_Microphone"))
     #expect(PermissionPolicy.Pane.keyboard.url.hasSuffix("Privacy_Accessibility"))
     #expect(PermissionPolicy.keyboardNotice.pane == .keyboard)

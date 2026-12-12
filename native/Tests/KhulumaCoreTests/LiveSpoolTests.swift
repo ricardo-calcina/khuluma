@@ -160,17 +160,35 @@ struct LiveSpoolTests {
     }
   }
 
-  @Test func appendReportsAWriteFailureAndClosesTheWriter() throws {
+  @Test func failedAppendKeepsPartialAudioLockedUntilHandoff() throws {
     let dir = try scratch()
     defer { try? FileManager.default.removeItem(at: dir) }
     let url = dir.appendingPathComponent("readonly.pcm")
     try Data([0x01, 0x02]).write(to: url)
-    let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC)
+    let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK)
     try #require(fd >= 0)
     let writer = LiveSpool.Writer(url: url, fileDescriptor: fd)
     #expect(!writer.append([0.5]))
     #expect(!writer.append([0.5]))
+    let spool = LiveSpool(directory: dir)
+    let recovered = RecoveredTakes(directory: dir.appendingPathComponent("recovered"))
+    #expect(spool.recoverAll(into: recovered, only: spool.snapshotNames()) == 0)
+    writer.close()
     #expect(try Data(contentsOf: url) == Data([0x01, 0x02]))
+    #expect(spool.recoverAll(into: recovered, only: spool.snapshotNames()) == 1)
+  }
+
+  @Test func settledWriterCannotDeleteAReplacementSpool() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let spool = LiveSpool(directory: dir)
+    let old = try spool.open(takeId: "reused")
+    old.remove()
+    let replacement = try spool.open(takeId: "reused")
+    defer { replacement.remove() }
+    #expect(replacement.append([0.5]))
+    old.remove()
+    #expect(FileManager.default.fileExists(atPath: replacement.url.path))
   }
 
   @Test func anEmptySpoolIsJustDeleted() throws {

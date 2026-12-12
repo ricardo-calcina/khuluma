@@ -27,7 +27,7 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 
 ## Decisions
 
-- Microphone capture uses an AVAudioSinkNode for small input blocks and a serial queue for conversion. Stop drains captured blocks before handing off the take. With Keep microphone ready off, the engine prepares again while stopped. The ready chime still waits for captured audio under the existing timeout policy.
+- Microphone capture uses an AVAudioSinkNode for small input blocks and a serial queue for conversion. Stop drains captured blocks before handing off the take. If conversion fails, the queue fills or the input disconnects, the captured portion is processed with Auto-send disabled. With Keep microphone ready off, the engine prepares again while stopped. The ready chime still waits for captured audio under the existing timeout policy.
 
 - Starting app still checks the target process before each keystroke. When the starting app was already in front at recognition and remains active at delivery, skip activation and its delay. Keep the paste-to-send gap.
 
@@ -93,7 +93,7 @@ tools/build-khuluma-app.sh       # build, sign and install ~/Applications/Khulum
 open ~/Applications/Khuluma.app
 ```
 
-On first launch, allow Microphone and Accessibility (for pasting) in System Settings → Privacy & Security.
+On first launch, allow Khuluma to use the microphone for recording and Accessibility for pasting. If either is off, open **System Settings → Privacy & Security**, select **Microphone** or **Accessibility** and enable Khuluma. Wait for the local model download to finish before your first dictation.
 
 After pulling changes, run `tools/build-khuluma-app.sh` again. It requests a graceful quit before replacement and relaunches an app that was running. Khuluma saves queued takes and drains its work; the helper waits up to 60 seconds and refuses replacement if the app stays open. The previous bundle is kept for rollback.
 
@@ -101,9 +101,9 @@ The bundle ID is `com.ricardo-nth.khuluma`, signed with a dedicated `Khuluma Loc
 
 ## Using Khuluma
 
-Press the hotkey to start, speak after the chime, press it again to stop. Ctrl+Esc cancels a recording. The default hotkey is `ctrl+option+space`; record a new one in **Settings**.
+Press the hotkey to start, speak after the chime, press it again to stop. Ctrl+Esc cancels a recording. The default hotkey is `ctrl+option+space`; record a new one in **Settings → Recording → Dictation shortcut**.
 
-The compact, arrowless menu panel shows words, estimated time saved and words per minute in three centered columns, for all time or today (Settings → Appearance → Menu figures), with an optional 7-day bar strip under them. Click the menu icon again to close it. Recording, processing, warm-up and error notices appear when needed. The Auto-send switch in the footer turns sending on or off. The window icon opens the Khuluma window and the gear opens it on **Settings**. The window has four tabs in its title bar, Stats, History, Vocabulary and Settings (Command-1/2/3/4; Command-comma for Settings; Escape returns to Stats). The **History** tab lists recent dictations by day; search narrows it, and Copy puts a dictation's text back on the clipboard. Dictations are kept for the configured number of days.
+The compact, arrowless menu panel shows words, estimated time saved and words per minute in three centered columns, for all time or today (Settings → General → Menu bar and Stats → Menu statistics → Menu figures), with an optional 7-day bar strip under them. Click the menu icon again to close it. Recording, processing, warm-up and error notices appear when needed. The Auto-send switch in the footer turns sending on or off. The window icon opens the Khuluma window and the gear opens it on **Settings**. The window has four tabs in its title bar, Stats, History, Vocabulary and Settings (Command-1/2/3/4; Command-comma for Settings; Escape returns to Stats). The **History** tab lists recent dictations by day; search narrows it, and Copy puts a dictation's text back on the clipboard. Dictations are kept for the configured number of days.
 
 **Settings** has a search field (⌘F). Try “undo”, “clipboard” or “mute”. Press Return to open the first match or Escape to clear. The sidebar starts with Recording, Transcription, Text and Delivery. Keep microphone ready lives under Advanced → Experiments. It records a new shortcut from a key press and controls the transcription provider, auto-send, the paste-without-sending key, sounds, Start at Login and diagnostic logging. Open Log, Open Config and Reload Settings live there. In **General → Startup**, turn on **Show app icon in Dock** to keep Khuluma in the Dock after closing its window. By default the icon appears only while the window is open. Use Up and Down in the Settings sidebar to change pages.
 
@@ -127,11 +127,12 @@ In **History**, drop audio or video onto the file area or use **Choose Files…*
 
 In Finder, right-click an audio or video file and choose **Transcribe with Local** or **Transcribe with Cloud**. Local uses Cohere when selected and Parakeet otherwise. Cloud asks before uploading the selected files to ElevenLabs, uses your API credits, detects the language and includes sound labels. Either action writes a separate `.txt` beside each file and copies the transcript to the clipboard. The bundled file transcription command follows the same local model choice.
 
+- **Microphone interruption** — If the input disconnects or audio processing stops early, Khuluma processes the audio it captured with Auto-send disabled for that take. Review the partial text before sending.
 - **Timed-out takes:** when the daemon times out on a take, its audio is kept privately for an hour. **Retry** transcribes it again, and **Paste retried dictation** pastes without sending. If Khuluma is in front, it returns to the last active external app. If another app takes focus before the paste, the recording stays available for another try. If Scribe fails, including on a network or authentication error, Khuluma keeps the recording for recovery.
 - **Quitting:** a take still recording is saved to disk first, then transcribed into history and copied to the clipboard (never pasted). Takes already stopped and waiting for or in transcription are saved to disk too, and finish as usual. Quit waits up to 30 seconds for all of them. Saved audio and records that haven't reached history by then are finished at the next launch, into history without touching the clipboard. If a take's audio can't be written to disk, Khuluma stays open instead of losing it.
 - **Provider failures:** the app keeps the recording for recovery and does not switch providers automatically.
 
-**Paste last dictation:** an optional shortcut (Settings → Recording, off by default) pastes your most recent dictation again, without sending. It waits for the shortcut's own modifier keys to come up first, and Restore clipboard after pasting applies to it too.
+**Paste last dictation:** an optional shortcut (Settings → Recording → More shortcuts, off by default) pastes your most recent dictation again, without sending. It waits for the shortcut's own modifier keys to come up first, and Restore clipboard after pasting applies to it too.
 
 **Paste without sending:** with auto-send on, hold Shift as you press the shortcut to finish (for example ⇧F17 or ⌃⌥⇧Space) and that take is pasted without pressing the send key. Choose Option, Control, Command or Off in Settings → Delivery; the key must not already be part of your shortcut.
 
@@ -221,7 +222,7 @@ The scripts in `labs/` are independent of the app. Use Python 3.11+ in an isolat
 
 ## Dictation and Stats settings
 
-Open **Settings → Delivery** for Paste target and expand Send key and clipboard for shortcuts. In **Text**, expand Spelling and vocabulary for British spelling and vocabulary corrections. Set **Typing speed** under **Settings → General → Menu bar and Stats** and press Return or Apply. The same settings are available in `settings.json`.
+Open **Settings → Delivery** for Paste target and expand Send key and clipboard for shortcuts. In **Text**, expand Spelling and vocabulary for British spelling and vocabulary corrections. Set **Typing speed** under **Settings → General → Menu bar and Stats → Menu statistics** and press Return or Apply. The same settings are available in `settings.json`.
 
 **Use T3 Code and Codex together.** In Settings → Delivery → Paste target, choose **T3 or starting app** to pin T3 conversations and bring other apps back to the front. Outside T3 the active cursor receives the paste, even if you changed fields within the app. Auto-send still applies. Use Starting app for that behavior everywhere.
 

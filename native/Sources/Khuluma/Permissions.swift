@@ -15,16 +15,17 @@ enum Permissions {
     }
   }
 
-  /// Asks for the keyboard (post-event) permission once if it isn't granted
-  /// and returns a menu notice while it's still missing.
-  static func checkKeyboardAtLaunch(
-    preflight: () -> Bool = { CGPreflightPostEventAccess() },
-    request: () -> Bool = { CGRequestPostEventAccess() }
-  ) -> PermissionPolicy.Notice? {
-    if preflight() { return nil }
-    Log.write("permission: no access to post key events; requested once")
-    _ = request()
-    return preflight() ? nil : PermissionPolicy.keyboardNotice
+  /// Both checks use the Accessibility pane. Avoid a second prompt
+  /// while macOS is still waiting for the first grant.
+  static func requestPasteAccess() {
+    guard Deliverer.isTrusted(prompt: true) else { return }
+    if !CGPreflightPostEventAccess() { _ = CGRequestPostEventAccess() }
+  }
+
+  static func setupNotice(microphone: PermissionPolicy.MicrophoneStatus) -> PermissionPolicy.Notice? {
+    PermissionPolicy.setupNotice(microphone: microphone,
+                                 accessibilityTrusted: Deliverer.isTrusted(prompt: false),
+                                 postEventAllowed: CGPreflightPostEventAccess())
   }
 
   static func open(_ pane: PermissionPolicy.Pane) {

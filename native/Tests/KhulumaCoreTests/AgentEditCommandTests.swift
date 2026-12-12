@@ -14,6 +14,13 @@ import Testing
     return try #require(value as? [String: Any])
   }
 
+  @Test func finderOpensSecondarySettings() {
+    for query in ["menu figures", "last 7 days", "typing speed"] {
+      #expect(SettingTopic.find(query).first?.disclosure == "Menu statistics")
+    }
+    #expect(SettingTopic.find("elapsed time").first?.disclosure == "Appearance and position")
+  }
+
   @Test func finderMatchesTheActualAllowlistAndProtectsPrivateControls() throws {
     let list = try object(run("settings", "list", "--json"))
     let keys = SettingTopic.all.compactMap(\.key)

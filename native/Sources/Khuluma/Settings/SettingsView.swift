@@ -300,19 +300,21 @@ struct SettingsView: View {
                         compact: true, maxWidth: Self.controlWidth)
           .help("Full emblem keeps the symbol visible while recording and processing.")
       }
-      SettingsRow("Menu figures") {
-        KhulumaSegments(label: "Menu figures",
-                        options: MenuFigures.allCases.map { (value: $0, title: $0.title) },
-                        selection: Binding(get: { model.menuFigures }, set: model.selectMenuFigures),
-                        compact: true, maxWidth: Self.controlWidth)
-          .help("Words, time saved and words per minute in the menu cover all time or today.")
-      }
-      SettingsRow("Show last 7 days in menu") {
-        Toggle("Show last 7 days in menu", isOn: Binding(get: { model.menuShowsWeek }, set: model.setMenuShowsWeek))
-          .labelsHidden()
-      }
-      SettingsRow("Typing speed", note: "For time saved in Stats.") {
-        TypingSpeedField(model: model)
+      details("Menu statistics", summary: "\(model.menuFigures.title) · \(model.history.typingWpm) WPM") {
+        SettingsRow("Menu figures", first: true) {
+          KhulumaSegments(label: "Menu figures",
+                          options: MenuFigures.allCases.map { (value: $0, title: $0.title) },
+                          selection: Binding(get: { model.menuFigures }, set: model.selectMenuFigures),
+                          compact: true, maxWidth: Self.controlWidth)
+            .help("Words, time saved and words per minute in the menu cover all time or today.")
+        }
+        SettingsRow("Show last 7 days in menu") {
+          Toggle("Show last 7 days in menu", isOn: Binding(get: { model.menuShowsWeek }, set: model.setMenuShowsWeek))
+            .labelsHidden()
+        }
+        SettingsRow("Typing speed", note: "For time saved in Stats.") {
+          TypingSpeedField(model: model)
+        }
       }
     }
     SettingsCard("History") {
@@ -340,6 +342,11 @@ struct SettingsView: View {
           .disabled(!model.editable)
       }
     }
+  }
+
+  private var indicatorSummary: String {
+    let hud = model.hud
+    return hud.style.title + " · " + hud.position.title + (hud.showTimer ? " · Timer" : "")
   }
 
   @ViewBuilder private var recording: some View {
@@ -433,9 +440,13 @@ struct SettingsView: View {
       }
       // Disclosed: position, style and timer only apply to a visible indicator.
       if model.showRecordingHUD {
-        details("Appearance and position", summary: model.hud.style.title + " · " + model.hud.position.title) {
-          SettingsRow("Indicator position", note: "Which edge of the screen it sits on.",
-                      first: true, stacked: true) {
+        details("Appearance and position", summary: indicatorSummary) {
+          SettingsRow("Show elapsed time", first: true) {
+            Toggle("Show elapsed time", isOn: setting("hud.show_timer", model.hud.showTimer))
+              .labelsHidden()
+              .disabled(!model.editable)
+          }
+          SettingsRow("Indicator position", child: true, stacked: true) {
             KhulumaSegments(label: "Indicator position",
                             options: HUDPosition.allCases.map { (value: $0, title: $0.title) },
                             selection: Binding(get: { model.hud.position },
@@ -443,8 +454,7 @@ struct SettingsView: View {
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
           }
-          SettingsRow("Indicator style", note: "Bars, or a dot-matrix scene that follows your voice.",
-                      child: true, stacked: true) {
+          SettingsRow("Indicator style", child: true, stacked: true) {
             KhulumaSegments(label: "Indicator style",
                             options: HUDStyle.allCases.map { (value: $0, title: $0.title) },
                             selection: Binding(get: { model.hud.style },
@@ -452,8 +462,7 @@ struct SettingsView: View {
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
           }
-          SettingsRow("Indicator colour", note: "Ember, or a neutral grayscale.",
-                      child: true, stacked: true) {
+          SettingsRow("Indicator colour", child: true, stacked: true) {
             KhulumaSegments(label: "Indicator colour",
                             options: HUDPalette.allCases.map { (value: $0, title: $0.title) },
                             selection: Binding(get: { model.hud.palette },
@@ -461,9 +470,7 @@ struct SettingsView: View {
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
           }
-          SettingsRow("Cancelled indicator",
-                      note: "How the indicator says goodbye when you discard a recording.",
-                      child: true, stacked: true) {
+          SettingsRow("Cancelled indicator", child: true, stacked: true) {
             KhulumaSegments(label: "Cancelled indicator",
                             options: HUDCancelStyle.allCases.map { (value: $0, title: $0.title) },
                             selection: Binding(get: { model.hud.cancelStyle },
@@ -472,7 +479,7 @@ struct SettingsView: View {
               .disabled(!model.editable)
           }
           SettingsRow("No speech indicator",
-                      note: "How the indicator says nothing was heard (skip silent takes).",
+                      note: "Applies when Skip silent takes is on.",
                       child: true, stacked: true) {
             KhulumaSegments(label: "No speech indicator",
                             options: HUDNoSpeechStyle.allCases.map { (value: $0, title: $0.title) },
@@ -481,9 +488,7 @@ struct SettingsView: View {
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
           }
-          SettingsRow("Transcribing label",
-                      note: "Whether the transcribing pill reads Transcribing or TRANSCRIBING.",
-                      child: true, stacked: true) {
+          SettingsRow("Transcribing label", child: true, stacked: true) {
             KhulumaSegments(label: "Transcribing label",
                             options: HUDTranscribingCasing.allCases.map { (value: $0, title: $0.title) },
                             selection: Binding(get: { model.hud.transcribingCasing },
@@ -491,11 +496,6 @@ struct SettingsView: View {
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
           }
-        }
-        SettingsRow("Show elapsed time", note: "Show the recording timer alongside the waveform.", child: true) {
-          Toggle("Show elapsed time", isOn: setting("hud.show_timer", model.hud.showTimer))
-            .labelsHidden()
-            .disabled(!model.editable)
         }
       }
     }
@@ -976,10 +976,10 @@ struct SettingsView: View {
       get: { model.openDetails.contains(title) },
       set: { if $0 { model.openDetails.insert(title) } else { model.openDetails.remove(title) } }
     ), content: content) {
-      Text(title).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+      Text(title).font(.system(size: 15)).fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
       if !summary.isEmpty {
-        Text(summary).font(.system(size: 12)).foregroundStyle(.secondary)
+        Text(summary).font(.system(size: 13)).foregroundStyle(.secondary)
           .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
       }
     }
@@ -1070,8 +1070,20 @@ struct SettingsView: View {
     }
   }
 
+  private func toolSummary(_ names: [String]) -> String {
+    switch names.count {
+    case 0: return "All off"
+    case 3: return "All three on"
+    default: return names.joined(separator: ", ")
+    }
+  }
+
   private var dictationCard: some View {
-    let enabled = [model.scratchpadEnabled, model.developerMode, model.learnCorrections].filter { $0 }.count
+    let enabled = [
+      model.scratchpadEnabled ? "Scratchpad" : nil,
+      model.developerMode ? "Developer mode" : nil,
+      model.learnCorrections ? "Learning" : nil
+    ].compactMap { $0 }
     return SettingsCard("Voice editing") {
       SettingsRow("Sentence undo", note: "Pause around “Dictation undo” to remove the previous sentence. The original stays in History.", first: true) {
         Toggle("Sentence undo", isOn: Binding(get: { model.voiceEditing }, set: model.setVoiceEditing))
@@ -1094,7 +1106,7 @@ struct SettingsView: View {
           .labelsHidden()
           .disabled(!model.editable)
       }
-      details("Dictation tools", summary: enabled == 0 ? "Scratchpad and more" : "\(enabled) on") {
+      details("Dictation tools", summary: toolSummary(enabled)) {
         SettingsRow("Scratchpad", note: "Draft before pasting. Originals stay in History. Edits expire on close. No Auto-send.", first: true) {
           Button("Open") { ScratchpadController.shared.show() }.disabled(model.preview)
           Toggle("Scratchpad", isOn: Binding(get: { model.scratchpadEnabled }, set: model.setScratchpadEnabled))
@@ -1127,6 +1139,14 @@ struct SettingsView: View {
     return "Requires a 29 MB download."
   }
 
+  private func repetitionSummary(_ choice: RepetitionChoice) -> String {
+    switch choice.words {
+    case .keep: return choice.sentences ? "Sentences only" : "Keep all"
+    case .words: return choice.sentences ? "Words and sentences" : "Words only"
+    case .phrases: return choice.sentences ? "Words, phrases, sentences" : "Words and phrases"
+    }
+  }
+
   private var cleanupCard: some View {
     SettingsCard("Cleanup") {
       let clean = model.config?.cleanup.clean == "1"
@@ -1142,7 +1162,8 @@ struct SettingsView: View {
           .disabled(!model.editable)
       }
       if clean {
-        details("Repetition settings") {
+        let repeats = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
+        details("Repetition settings", summary: repetitionSummary(repeats)) {
           SettingsRow("Repeated sentences",
                       note: "A sentence of five or more words said twice in a row is kept once.",
                       first: true) {
@@ -1171,17 +1192,21 @@ struct SettingsView: View {
           }
         }
       }
-      details("Spelling and vocabulary") {
+      let british = (model.config?.cleanup.britishSpelling ?? "1") == "1"
+      let vocabulary = (model.config?.cleanup.vocabClean ?? "1") == "1"
+      let active = [british ? "British" : nil, vocabulary ? "Vocabulary" : nil,
+                    model.screenContextHints ? "Screen hints" : nil].compactMap { $0 }
+      details("Spelling and vocabulary", summary: toolSummary(active)) {
         SettingsRow("British spelling", first: true) {
           Toggle("British spelling",
-                 isOn: setting("cleanup.british_spelling", (model.config?.cleanup.britishSpelling ?? "1") == "1"))
+                 isOn: setting("cleanup.british_spelling", british))
             .labelsHidden()
             .disabled(!model.editable)
         }
         SettingsRow("Vocabulary corrections",
                     note: "Apply Brands and Other words replacements.") {
           Toggle("Vocabulary corrections",
-                 isOn: setting("cleanup.vocabulary", (model.config?.cleanup.vocabClean ?? "1") == "1"))
+                 isOn: setting("cleanup.vocabulary", vocabulary))
             .labelsHidden()
             .disabled(!model.editable)
         }
@@ -1523,7 +1548,7 @@ private struct SettingsCard<Content: View>: View {
     let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
     VStack(spacing: 0) {
       Text(title)
-        .font(.system(size: 14, weight: .semibold))
+        .font(.system(size: 15, weight: .semibold))
         .foregroundStyle(.primary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
@@ -1617,7 +1642,7 @@ private struct SettingsRow<Control: View>: View {
           // Long titles wrap: a fixed width would push the row past the page,
           // squashing the sidebar's icons.
           Text(title)
-            .font(.system(size: 14, weight: warning ? .semibold : .regular))
+            .font(.system(size: 15, weight: warning ? .semibold : .regular))
             .fixedSize(horizontal: false, vertical: true)
         }
       }

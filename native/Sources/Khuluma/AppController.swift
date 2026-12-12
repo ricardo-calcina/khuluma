@@ -113,13 +113,15 @@ final class AppController: NSObject, NSApplicationDelegate {
       self?.engine.trigger(.wake)
     }
     AudioRecorder.requestPermission { [weak self] granted in
-      if granted, settings.keepMicReady { self?.recorder.setKeepReady(true, reason: "launch") }
-      if !granted { Log.write("permission: microphone denied"); self?.menu.showPermission(PermissionPolicy.microphoneNotice) }
+      guard let self else { return }
+      if granted {
+        if settings.keepMicReady { self.recorder.setKeepReady(true, reason: "launch") }
+        Permissions.requestPasteAccess()
+      } else {
+        Log.write("permission: microphone denied")
+      }
+      self.refreshPermissions()
     }
-    if !Deliverer.isTrusted(prompt: true) {
-      Log.write("permission: accessibility not granted yet (prompted)")
-    }
-    if let notice = Permissions.checkKeyboardAtLaunch() { menu.showPermission(notice) }
 
     // An unreadable vocabulary file doesn't hold takes back: they are
     // cleaned without it, and the log says so on every take until it's fixed.
@@ -312,8 +314,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     settingsModel.onPasteLastHotkeyChange = { [weak self] in self?.hotkeys.syncAlwaysOnKeys() }
     settingsModel.onWhileRecordingChange = { [weak self] in self?.refreshStatus() }
     menu.onWillOpen = { [weak self] in
+      self?.refreshPermissions()
       self?.retries.refresh()
       self?.menu.showLogin(LoginItem.status)
+    }
+  }
+
+  private func refreshPermissions() {
+    let microphone = Permissions.microphoneStatus
+    menu.showPermission(Permissions.setupNotice(microphone: microphone))
+    guard case .error = status.phase else { return }
+    status.clearError { message in
+      (message == PermissionPolicy.pendingMicrophone && microphone != .notDetermined)
+        || (message == PermissionPolicy.deniedMicrophone && microphone == .authorized)
     }
   }
 
@@ -379,11 +392,12 @@ final class AppController: NSObject, NSApplicationDelegate {
       return false
     }
     // A denied microphone still delivers buffers, of silence: don't start.
-    if let notice = PermissionPolicy.microphoneNotice(for: Permissions.microphoneStatus) {
-      Log.write("start: refused, microphone access denied")
+    let microphone = Permissions.microphoneStatus
+    if let blocker = PermissionPolicy.recordingBlocker(for: microphone) {
+      Log.write("start: refused, microphone access not granted")
       sounds.play(.error)
-      menu.showPermission(notice)
-      fail("microphone access is off")
+      menu.showPermission(microphone == .denied ? PermissionPolicy.microphoneNotice : nil)
+      fail(blocker)
       return false
     }
     menu.clearPermission(.microphone)
@@ -551,7 +565,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
   }
 
-  private func stopRecording(pasteOnly: Bool = false) {
+  private func stopRecording(pasteOnly: Bool = false, interrupted: Bool = false) {
     guard var take else { return }
     // "Stop → delivered" starts here, before the engine is torn down.
     let stopAt = monotonicMs()
@@ -560,13 +574,15 @@ final class AppController: NSObject, NSApplicationDelegate {
     hotkeys.unbindTakeKeys()
     if pasteOnly {
       take.pasteOnly = true
-      Log.write("stop: paste-only shortcut, this take will not be sent")
+      Log.write("stop: paste only, this take will not be sent")
     }
     // Warm the tagger while the take transcribes: the cleanup step gets the
     // warm deadline instead of paying for the load.
     cleanupTagger.warmUp()
     let firstBuffer = recorder.firstBufferTime
     let samples = recorder.stop()
+    // Conversion can fail while the final buffers drain during a manual stop.
+    take.interrupted = interrupted || recorder.lastStopConversionFailed
     // Stop the live timer and flush the unspooled tail to the crash-recovery
     // spool without cutting a new segment after stop.
     take.live?.stop(allSamples: samples)
@@ -587,7 +603,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       line.add("outcome", "no_audio")
       line.add("record", recordMs)
       Log.write(line.line)
-      fail("no audio captured (microphone permission?)")
+      fail("No audio captured. Check the Microphone selection and try again.")
       return
     }
     hotkeys.applyPending()
@@ -618,9 +634,9 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   private func handleDeviceChange() {
     guard take != nil else { return }
-    // The engine stops on a device switch; keep what was captured so far.
-    Log.write("audio: device changed mid-recording; stopping the take")
-    stopRecording()
+    // An input interruption isn't a request to submit an unfinished prompt.
+    Log.write("audio: input interrupted mid-recording; stopping without sending")
+    stopRecording(interrupted: true)
   }
 
   // MARK: - Processing
@@ -628,6 +644,9 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// Shows how a take ended.
   private func finish(_ ending: TakeProcessor.Ending) {
     switch ending {
+    case .interrupted:
+      sounds.play(.error)
+      finishProcessing(error: "Recording stopped early. Review the partial text before sending.")
     case .result(.cleared):
       sounds.play(.stop)
       finishProcessing(error: nil, note: "Voice edit left nothing to paste")

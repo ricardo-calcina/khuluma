@@ -669,7 +669,14 @@ struct MenuSummary: View {
     ForEach([model.configWarning, model.daemon].compactMap { $0 }, id: \.self) { text in
       Label(text, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.primary)
     }
-    if let text = model.permission { Button(text) { action(.permission) } }
+    if let text = model.permission {
+      Button(text) { action(.permission) }
+    } else if model.activity == nil, model.daemon == nil, model.configWarning == nil,
+              let config = settings.config,
+              let hint = PermissionPolicy.firstTakeHint(dictations: stats.stats?.lifetime.dictations,
+                                                        hotkey: config.hotkey) {
+      Label(hint, systemImage: "keyboard").font(.callout)
+    }
     if let text = model.recovered {
       if model.canShowRecovered { Button(text) { action(.recovered) } }
       else { Text(text).font(.callout).foregroundStyle(.secondary) }

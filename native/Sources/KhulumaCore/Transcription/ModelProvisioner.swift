@@ -160,7 +160,7 @@ extension ModelProvisioner.State {
     switch self {
     case .unknown, .present: return nil
     case .downloading(let fraction): return "Downloading speech model… \(Int((fraction * 100).rounded(.down)))%"
-    case .failed(let reason): return "Speech model download failed (\(reason))"
+    case .failed(let reason): return "Check your connection and free disk space. Speech model download failed (\(reason))"
     }
   }
 }

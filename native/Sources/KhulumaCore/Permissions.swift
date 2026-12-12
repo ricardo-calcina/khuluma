@@ -24,9 +24,9 @@ public enum PermissionPolicy {
   }
 
   public static let microphoneNotice = Notice(
-    title: "Microphone access is off: allow Khuluma in Settings", pane: .microphone)
+    title: "Allow Microphone access to record…", pane: .microphone)
   public static let keyboardNotice = Notice(
-    title: "Allow Khuluma to control the keyboard so it can paste (Settings)", pane: .keyboard)
+    title: "Allow Accessibility access to paste…", pane: .keyboard)
 
   /// Domain and codes of the errors the app's deliverer throws (the take log
   /// maps them to short categories).
@@ -45,7 +45,7 @@ public enum PermissionPolicy {
     }
     if !postEventAllowed {
       return NSError(domain: errorDomain, code: postEventMissingCode, userInfo: [
-        NSLocalizedDescriptionKey: "Couldn't paste: allow Khuluma to control the keyboard (Settings)",
+        NSLocalizedDescriptionKey: "Couldn’t paste. Press ⌘V to paste the copied text. Enable Khuluma in Privacy & Security → Accessibility.",
       ])
     }
     return nil
@@ -65,9 +65,31 @@ public enum PermissionPolicy {
 
   public enum MicrophoneStatus: Equatable, Sendable { case authorized, notDetermined, denied }
 
-  /// A take may start unless the microphone is denied. (A denied microphone
-  /// still delivers buffers, of silence, so the take must not begin.)
-  public static func microphoneNotice(for status: MicrophoneStatus) -> Notice? {
-    status == .denied ? microphoneNotice : nil
+  /// The microphone prompt is still open. Don't start a silent take or
+  /// redirect the user to Settings before they've answered.
+  public static let pendingMicrophone = "Answer the microphone prompt, then press the shortcut again."
+  public static let deniedMicrophone = "Microphone access is off."
+
+  public static func recordingBlocker(for status: MicrophoneStatus) -> String? {
+    switch status {
+    case .authorized: nil
+    case .notDetermined: pendingMicrophone
+    case .denied: deniedMicrophone
+    }
+  }
+
+  /// Show one setup step at a time. Recording comes before automatic paste.
+  public static func setupNotice(microphone: MicrophoneStatus, accessibilityTrusted: Bool,
+                                 postEventAllowed: Bool) -> Notice? {
+    switch microphone {
+    case .notDetermined: nil
+    case .denied: microphoneNotice
+    case .authorized: accessibilityTrusted && postEventAllowed ? nil : keyboardNotice
+    }
+  }
+
+  public static func firstTakeHint(dictations: Int?, hotkey: String) -> String? {
+    guard dictations == 0, let shortcut = try? HotkeySpec.parse(hotkey) else { return nil }
+    return "Try in a blank note. Press \(shortcut.display) to record and again to stop."
   }
 }

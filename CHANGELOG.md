@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- If the microphone disconnects or audio conversion fails, Khuluma keeps the captured portion and disables Auto-send for that recording. A warning asks you to review partial text.
+- Settings has larger labels and summaries of active text tools. Expand Menu statistics in General for menu figures, the weekly chart and typing speed.
+- First launch asks for microphone access before paste access. The menu shows the next permission to grant and how to try your first dictation.
+
 - Recording picks up the first audio in smaller blocks. With Keep microphone ready off, Khuluma prepares for the next press while the microphone stays off.
 
 - Recording uses a lighter microphone permission check at each press. The local timing report separates startup by build and excludes pre-roll from that comparison.

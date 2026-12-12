@@ -26,8 +26,9 @@ struct Take {
   let settings: SettingsFetch?
   /// The start chime: played once, when capture is confirmed.
   let chime: OneShot
-  /// Stopped with the paste-only shortcut: paste, never send.
+  /// The paste-only shortcut and input interruptions both suppress Auto-send.
   var pasteOnly = false
+  var interrupted = false
   var startingTarget: StartingTarget?
   var capturePolicy: String?
   var startingPlan: StartingRoute.Plan = .ordinary
@@ -48,7 +49,7 @@ struct Take {
 
   func delivery(_ base: Delivery) -> Delivery {
     let delivery = retargeted ? base.restoringOriginalApp() : base
-    return pasteOnly ? delivery.withoutSending() : delivery
+    return (pasteOnly || interrupted) ? delivery.withoutSending() : delivery
   }
 
   struct Destination {

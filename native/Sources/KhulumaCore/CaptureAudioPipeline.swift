@@ -6,6 +6,12 @@ import os
 /// Keeping these in `KhulumaCore` makes format normalization and real-time
 /// `AudioBufferList` copying directly unit-testable without touching hardware.
 public enum CaptureAudioFormat {
+  // Input starvation is normal between render callbacks, even with no output
+  // during priming. A live source never deliberately signals end-of-stream.
+  public static func accepts(_ status: AVAudioConverterOutputStatus, error: NSError?) -> Bool {
+    error == nil && (status == .haveData || status == .inputRanDry)
+  }
+
   /// Returns a standard Float32 non-interleaved format suitable for connecting
   /// `AVAudioInputNode` to `AVAudioSinkNode`, preserving `format`'s sample rate,
   /// channel count and layout. Returns `nil` when `format` is unusable.
@@ -111,5 +117,26 @@ public final class CaptureBufferPool: @unchecked Sendable {
       return pooled
     }
     return AVAudioPCMBuffer(pcmFormat: format, frameCapacity: minimumFrames)
+  }
+}
+
+/// Per-tap accounting under the sink lock. Allow transient stalls beyond the
+/// preallocated pool, bounding both dispatch work and queued Float32 payload.
+public struct CaptureBacklog: Sendable {
+  private var blocks = 0
+  private var bytes = 0
+
+  public init() {}
+
+  public mutating func reserve(bytes size: Int) -> Bool {
+    guard blocks < 1024, size > 0, size <= 32 * 1024 * 1024 - bytes else { return false }
+    blocks += 1
+    bytes += size
+    return true
+  }
+
+  public mutating func release(bytes size: Int) {
+    blocks -= 1
+    bytes -= size
   }
 }

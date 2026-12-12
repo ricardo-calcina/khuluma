@@ -10,6 +10,7 @@ final class TakeProcessor {
   enum Ending {
     /// Transcribed (or tried): show how it went.
     case result(TakeResult)
+    case interrupted
     /// Can't be transcribed now; saved to recovered/ if `saved`. `fresh` is
     /// the settings as of now (the model may have arrived), read only when saved.
     case kept(reason: String, saved: Bool, waitingCount: Int,
@@ -127,7 +128,13 @@ final class TakeProcessor {
       }
       settled = result.settlesAudio
       self.keepAudioIfUnsettled(result, takeId: takeId, live: take.live)
-      DispatchQueue.main.async { self.finish(.result(result)) }
+      DispatchQueue.main.async {
+        switch result {
+        case .delivered where take.interrupted, .drafted where take.interrupted:
+          self.finish(.interrupted)
+        default: self.finish(.result(result))
+        }
+      }
     }
   }
 

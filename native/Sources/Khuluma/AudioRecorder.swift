@@ -62,6 +62,7 @@ final class AudioRecorder {
   /// Called once, on the audio thread, when the take's first buffer arrives.
   private var onFirstAudio: (() -> Void)?
   private(set) var isRecording = false
+  private(set) var lastStopConversionFailed = false
   /// Keep the engine running between takes: the setting, while awake and
   /// not quitting. Main thread.
   private var readySetting = false
@@ -76,10 +77,8 @@ final class AudioRecorder {
   private var meteringEnabled = false
   /// Idle audio, prepended to the next take. Guarded by `lock`.
   private var ring = PreRollRing()
-  /// When the ring last took a non-empty buffer, and whether an idle buffer
-  /// was dropped since it was last cleared. Guarded by `lock`.
+  /// When the ring last took a non-empty buffer. Guarded by `lock`.
   private var ringFilledAt: Double?
-  private var ringGap = false
   /// The ring is used only if it was filled this recently before the take.
   private static let prerollFreshMs = 250.0
   /// Pre-roll samples at the start of the current take (0 = none).
@@ -107,6 +106,7 @@ final class AudioRecorder {
   private struct SinkDispatchState {
     var generation = 0
     var tapID = 0
+    var backlog = CaptureBacklog()
     var active = false
     var pool: CaptureBufferPool?
     var conversionBuffer: ConversionBuffer?
@@ -269,14 +269,22 @@ final class AudioRecorder {
   /// conversion to `convertQueue` without blocking on `lock` or `AVAudioConverter`.
   private func receiveAudio(generation: Int, frameCount: AVAudioFrameCount,
                             inputData: UnsafePointer<AudioBufferList>) {
-    let snapshot: (tapID: Int, pool: CaptureBufferPool, outputBuffer: ConversionBuffer)? = sinkState.withLock { state in
+    let snapshot: (tapID: Int, pool: CaptureBufferPool, outputBuffer: ConversionBuffer, bytes: Int)? = sinkState.withLock { state in
       guard state.active, state.generation == generation,
             let pool = state.pool, let outputBuffer = state.conversionBuffer else { return nil }
-      return (state.tapID, pool, outputBuffer)
+      let bytes = Int(frameCount) * Int(pool.format.channelCount) * MemoryLayout<Float>.stride
+      guard state.backlog.reserve(bytes: bytes) else {
+        state.active = false
+        return (state.tapID, pool, outputBuffer, 0)
+      }
+      return (state.tapID, pool, outputBuffer, bytes)
     }
     guard let snapshot else { return }
-    guard let buffer = snapshot.pool.copy(from: inputData, frameCount: frameCount) else {
+    guard snapshot.bytes > 0, let buffer = snapshot.pool.copy(from: inputData, frameCount: frameCount) else {
+      sinkState.withLock { if $0.tapID == snapshot.tapID { $0.active = false } }
+      // Queue the failure behind all accepted audio so stop retains the prefix.
       convertQueue.async { [weak self] in
+        if snapshot.bytes == 0 { Log.write("audio: conversion backlog exceeded capture limit") }
         self?.failConversion(CaptureFormat(snapshot.pool.format), tap: snapshot.tapID)
       }
       return
@@ -287,6 +295,9 @@ final class AudioRecorder {
     convertQueue.async { [weak self] in
       self?.append(buffer, tap: tapID, outputBuffer: outputBuffer)
       pool.recycle(buffer)
+      self?.sinkState.withLock { state in
+        if state.tapID == tapID { state.backlog.release(bytes: snapshot.bytes) }
+      }
     }
   }
 
@@ -439,7 +450,6 @@ final class AudioRecorder {
   private func clearRing() {
     ring.clear()
     ringFilledAt = nil
-    ringGap = false
   }
 
   /// Starts the engine for the pre-roll if the setting is on and no take runs.
@@ -479,7 +489,7 @@ final class AudioRecorder {
   /// take's first samples. Nil when that engine isn't fit for a take; the
   /// caller then stops it and starts the usual way.
   private func startOnIdleEngine(metering: Bool, onFirstAudio: (() -> Void)?) -> Bool {
-    guard idleRunning, !needsRebuild, engine.isRunning,
+    guard idleRunning, !needsRebuild, engine.isRunning, sinkState.withLock({ $0.active }),
           !InputEnginePolicy.rebuildBeforeTake(flagged: false, built: built, wanted: intended().target),
           built.target.pinned || (built.defaultAtStart != nil
                                   && AudioInputDevices.defaultInputID() == built.defaultAtStart) else { return false }
@@ -493,7 +503,7 @@ final class AudioRecorder {
     let now = monotonicMs()
     levelLock.withLock { level = 0 }
     let preroll: Int? = lock.withLock {
-      guard !converterFailed, converter != nil, !ringGap,
+      guard !converterFailed, converter != nil,
             let filled = ringFilledAt, now - filled <= Self.prerollFreshMs else { return nil }
       samples = ring.drain()
       ringFilledAt = nil
@@ -634,6 +644,7 @@ final class AudioRecorder {
       sinkState.withLock { state in
         state.generation = currentGeneration
         state.tapID = tapID
+        state.backlog = CaptureBacklog()
         state.active = true
         state.pool = pool
         state.conversionBuffer = conversionBuffer
@@ -697,6 +708,7 @@ final class AudioRecorder {
     disarmSink()
     convertQueue.sync {}
     let take = lock.withLock {
+      lastStopConversionFailed = converterFailed
       tapID += 1
       onFirstAudio = nil
       capturing = false
@@ -705,6 +717,7 @@ final class AudioRecorder {
       samples.removeAll(keepingCapacity: false)
       return take
     }
+    if lastStopConversionFailed { needsRebuild = true }
     if needsRebuild { rebuild(reason: "input changed during the take") }
     else if choiceChangedDuringTake {
       RunLoop.main.perform(inModes: [.common]) { [weak self] in
@@ -734,6 +747,7 @@ final class AudioRecorder {
       return true
     }
     guard current else { return }
+    sinkState.withLock { if $0.tapID == tap { $0.active = false } }
     RunLoop.main.perform(inModes: [.common]) { [weak self] in self?.converterFailedMidTake(format, tap: tap) }
     CFRunLoopWakeUp(CFRunLoopGetMain())
   }
@@ -765,11 +779,6 @@ final class AudioRecorder {
       defer { level = 0 }
       return level
     }
-  }
-
-  /// An idle buffer was lost on this tap: the ring has a gap, so no take uses it.
-  private func markIdleGap(tap: Int) {
-    lock.withLock { if tapID == tap, !capturing { ringGap = true } }
   }
 
   private func append(_ buffer: AVAudioPCMBuffer, tap: Int, outputBuffer: ConversionBuffer) {
@@ -807,13 +816,13 @@ final class AudioRecorder {
     let ratio = targetFormat.sampleRate / buffer.format.sampleRate
     let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
     guard let output = outputBuffer.acquire(format: targetFormat, capacity: capacity) else {
-      markIdleGap(tap: tap)
+      failConversion(format, tap: tap)
       return
     }
 
     var supplied = false
     var error: NSError?
-    converter.convert(to: output, error: &error) { _, status in
+    let status = converter.convert(to: output, error: &error) { _, status in
       if supplied {
         status.pointee = .noDataNow
         return nil
@@ -822,9 +831,8 @@ final class AudioRecorder {
       status.pointee = .haveData
       return buffer
     }
-    guard error == nil, let channel = output.floatChannelData?[0] else {
-      // An idle buffer lost: the ring now has a gap, so the next take won't use it.
-      markIdleGap(tap: tap)
+    guard CaptureAudioFormat.accepts(status, error: error), let channel = output.floatChannelData?[0] else {
+      failConversion(format, tap: tap)
       return
     }
     let count = Int(output.frameLength)

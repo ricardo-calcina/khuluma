@@ -84,12 +84,13 @@ public struct LiveSpool: Sendable {
     return count
   }
 
-  /// One open spool file. A write failure closes it and is reported by
-  /// `append`; any complete samples on disk are still recoverable.
+  /// One open spool file. A write failure disables appends but retains
+  /// ownership until settlement so another launch cannot adopt a partial take.
   public final class Writer: @unchecked Sendable {
     public let url: URL
     private let lock = NSLock()
     private var handle: FileHandle?
+    private var failed = false
 
     init(url: URL, fileDescriptor: Int32) {
       self.url = url
@@ -99,7 +100,7 @@ public struct LiveSpool: Sendable {
     @discardableResult
     public func append(_ samples: [Float]) -> Bool {
       lock.withLock {
-        guard let handle else { return false }
+        guard !failed, let handle else { return false }
         guard !samples.isEmpty else { return true }
         let pcm = WAVEncoder.pcm16(samples)
         let data = pcm.withUnsafeBytes { Data($0) }
@@ -107,8 +108,7 @@ public struct LiveSpool: Sendable {
           try handle.write(contentsOf: data)
           return true
         } catch {
-          try? handle.close()
-          self.handle = nil
+          failed = true
           return false
         }
       }
@@ -123,6 +123,7 @@ public struct LiveSpool: Sendable {
 
     public func remove() {
       lock.withLock {
+        guard handle != nil else { return }
         // Unlink while still holding the exclusive lock.
         try? FileManager.default.removeItem(at: url)
         try? handle?.close()

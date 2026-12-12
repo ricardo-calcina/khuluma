@@ -4,6 +4,31 @@ import Testing
 @testable import KhulumaCore
 
 @Suite struct CaptureAudioPipelineTests {
+  @Test func liveConversionAcceptsPrimingButRejectsErrorsAndUnexpectedEnd() {
+    #expect(CaptureAudioFormat.accepts(.inputRanDry, error: nil))
+    #expect(CaptureAudioFormat.accepts(.haveData, error: nil))
+    #expect(!CaptureAudioFormat.accepts(.error, error: nil))
+    #expect(!CaptureAudioFormat.accepts(.endOfStream, error: nil))
+    #expect(!CaptureAudioFormat.accepts(.haveData, error: NSError(domain: "test", code: 1)))
+  }
+
+  @Test func backlogBoundsWorkAndPayloadAndRestoresCapacityAfterDrain() {
+    var backlog = CaptureBacklog()
+    let limit = 32 * 1024 * 1024
+    let full = backlog.reserve(bytes: limit)
+    #expect(full)
+    let overBytes = backlog.reserve(bytes: 1)
+    #expect(!overBytes)
+    backlog.release(bytes: limit)
+    let accepted = (0..<1024).filter { _ in backlog.reserve(bytes: 512) }
+    #expect(accepted.count == 1024)
+    let overBlocks = backlog.reserve(bytes: 512)
+    #expect(!overBlocks)
+    backlog.release(bytes: 512)
+    let resumed = backlog.reserve(bytes: 512)
+    #expect(resumed)
+  }
+
   @Test func sinkConnectionFormatPreservesStandardAndNormalizesNonStandardFormats() throws {
     let mono48 = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
     let normalizedMono = try #require(CaptureAudioFormat.sinkConnectionFormat(for: mono48))
@@ -135,12 +160,12 @@ import Testing
         let out = try #require(AVAudioPCMBuffer(pcmFormat: target, frameCapacity: cap))
         var supplied = false
         var err: NSError?
-        converter.convert(to: out, error: &err) { _, status in
+        let status = converter.convert(to: out, error: &err) { _, status in
           if supplied { status.pointee = .noDataNow; return nil }
           supplied = true; status.pointee = .haveData; return copied
         }
         pool.recycle(copied)
-        #expect(err == nil)
+        #expect(CaptureAudioFormat.accepts(status, error: err))
         if out.frameLength > 0, let data = out.floatChannelData?[0] {
           if firstOut == 0 { firstOut = Int(out.frameLength) }
           result.append(contentsOf: UnsafeBufferPointer(start: data, count: Int(out.frameLength)))

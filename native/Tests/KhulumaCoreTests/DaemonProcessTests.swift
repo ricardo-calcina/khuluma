@@ -453,6 +453,8 @@ struct ModelProvisionerTests {
     world.done?(.failure(Offline()))
     guard case .failed(let reason) = models.currentState else { Issue.record("expected failed"); return }
     #expect(reason == "offline; retrying in 30s")
+    #expect(models.currentState.menuTitle?.contains("connection") == true)
+    #expect(models.currentState.menuTitle?.contains(reason) == true)
     // While waiting to retry, triggers don't start another download.
     models.ensure(configured: nil, fallback: "/fluid")
     #expect(world.started == 1)
