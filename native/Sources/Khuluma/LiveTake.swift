@@ -55,18 +55,25 @@ final class LiveTake: @unchecked Sendable {
     feed(new)
   }
 
-  private func feed(_ samples: [Float]) {
+  private func spool(_ samples: [Float]) {
     if let writer, !spoolFailed, !writer.append(samples) {
       spoolFailed = true
       Log.write("live: recording spool write failed; crash recovery is incomplete and capture continues in memory")
     }
+  }
+
+  private func feed(_ samples: [Float]) {
+    spool(samples)
     session.feed(samples)
   }
 
-  /// Stop the timer, then spool and feed the tail the timer had not yet
-  /// pulled: `allSamples[fed...]`, decided here on the live queue after the
-  /// timer is dead so nothing is spooled twice. Synchronous; returns after
-  /// the spool is fully written.
+  /// Stop the timer, then flush the tail the timer had not yet pulled to the
+  /// crash-recovery spool: `allSamples[fed...]`, decided here on the live
+  /// queue after the timer is dead so nothing is spooled twice. Does not feed
+  /// the segmenter after stop: cutting a segment once recording has ended can
+  /// only force an extra segment pass plus a final-pass overlap instead of
+  /// transcribing the open tail once. Synchronous; returns after the spool is
+  /// fully written.
   func stop(allSamples: [Float]) {
     queue.sync {
       timer?.cancel()
@@ -74,7 +81,7 @@ final class LiveTake: @unchecked Sendable {
       let remaining = Array(allSamples.dropFirst(fed))
       if !remaining.isEmpty {
         fed += remaining.count
-        feed(remaining)
+        spool(remaining)
       }
       // Keep ownership through transcription or handoff. A second launch
       // must not recover a take still being processed by this instance.

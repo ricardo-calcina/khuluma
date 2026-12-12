@@ -565,8 +565,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     cleanupTagger.warmUp()
     let firstBuffer = recorder.firstBufferTime
     let samples = recorder.stop()
-    // Stop the live timer; it hands the unspooled tail to the spool and the
-    // session on the live queue.
+    // Stop the live timer and flush the unspooled tail to the crash-recovery
+    // spool without cutting a new segment after stop.
     take.live?.stop(allSamples: samples)
     let engineStopMs = monotonicMs() - stopAt
     self.take = nil

@@ -200,6 +200,7 @@ def main() -> int:
     template = run / "template"
     for relative in ("repo/tools", "repo/native/App", "repo/assets/icons/app", "repo/assets/icons/menu-bar", "mock-bin"):
         (template / relative).mkdir(parents=True, exist_ok=True)
+    (template / "repo/assets/FluidAudio-LICENSE.txt").write_bytes(b"MOCK LICENSE\n")
     (template / "repo/assets/icons/app/Khuluma.icns").write_bytes(b"MOCK ICNS RESOURCE\n")
     (template / "repo/assets/icons/app/Assets.car").write_bytes(b"MOCK CAR RESOURCE\n")
     (template / "repo/assets/icons/menu-bar/khuluma-menu-template.pdf").write_bytes(b"MOCK VECTOR PDF\n")
@@ -332,6 +333,7 @@ def main() -> int:
         assert data["CFBundleVersion"] == "4242", "wrong fixture build number"
         assert data["CFBundleIconFile"] == "Khuluma.icns", "app icon not declared"
         assert data["CFBundleIconName"] == "AppIcon", "adaptive icon name not declared"
+        assert (output / "Contents/Resources/FluidAudio-LICENSE.txt").read_bytes() == b"MOCK LICENSE\n", "FluidAudio license missing or changed"
         assert (output / "Contents/Resources/Khuluma.icns").read_bytes() == b"MOCK ICNS RESOURCE\n", "app icon missing or changed"
         assert (output / "Contents/Resources/Assets.car").read_bytes() == b"MOCK CAR RESOURCE\n", "adaptive icon catalog missing or changed"
         assert (output / "Contents/Resources/KhulumaMenuTemplate.pdf").read_bytes() == b"MOCK VECTOR PDF\n", "menu template missing or changed"

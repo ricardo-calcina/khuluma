@@ -98,7 +98,7 @@ public actor ASREngine {
   /// The one engine that is loaded, with its model.
   private enum Loaded {
     case parakeet(AsrManager)
-    case cohere(pipeline: CoherePipeline, models: CoherePipeline.LoadedModels)
+    case cohere(CohereNanoRunner)
   }
 
   private var currentKey: LoadedModelKey?
@@ -172,18 +172,18 @@ public actor ASREngine {
         wordSpansMs: result.tokenTimings.map(Self.wordSpansMs)
       )
 
-    case (.cohereNano, .cohere(let pipeline, let models)):
+    case (.cohereNano, .cohere(let runner)):
       let started = ContinuousClock.now
-      let samples = try AudioConverter().resampleAudioFile(audioURL)
+      let samples = try CohereNanoRunner.fastReadPCM16Mono16kWAV(audioURL)
+        ?? AudioConverter().resampleAudioFile(audioURL)
       // `clean` drops fillers and repetitions, which is what a dictation take
       // wants; chunks longer than the model's 35 s window are stitched.
-      let result = try await pipeline.transcribeLong(
-        audio: samples, models: models,
-        language: Self.cohereLanguage(language), transcriptMode: .clean)
+      let text = try runner.transcribeLong(
+        audio: samples, language: Self.cohereLanguage(language), transcriptMode: .clean)
       // Cohere Transcribe 2.0 does not export its alignment heads yet, so
       // there are no word timings: callers treat nil as "unmeasured".
       return TranscriptionResult(
-        text: result.text,
+        text: text,
         model: DaemonInfo.modelName(forModelVersion: versionLabel, path: modelURL.path),
         durationMs: Self.elapsedMs(since: started),
         wordSpansMs: nil
@@ -276,7 +276,7 @@ public actor ASREngine {
       let models = try await CoherePipeline.loadModels(
         encoderDir: modelURL, decoderDir: modelURL, vocabDir: modelURL,
         model: .transcribe2Nano, decoderVariant: .v3)
-      loaded = .cohere(pipeline: CoherePipeline(), models: models)
+      loaded = .cohere(try CohereNanoRunner(models: models))
     }
 
     currentKey = key
@@ -319,11 +319,11 @@ public actor ASREngine {
       var decoderState = TdtDecoderState.make(decoderLayers: version.decoderLayers)
       _ = try? await manager.transcribe(url, decoderState: &decoderState)
 
-    case (.cohereNano, .cohere(let pipeline, let models)):
+    case (.cohereNano, .cohere(let runner)):
       // Silence only warms the Core ML graphs; the token budget is capped so
       // the throwaway decode cannot run long.
-      _ = try? await pipeline.transcribeLong(
-        audio: [Float](repeating: 0, count: CohereAsrConfig.sampleRate), models: models,
+      _ = try? runner.transcribeLong(
+        audio: [Float](repeating: 0, count: CohereAsrConfig.sampleRate),
         language: nil, transcriptMode: .clean, maxNewTokens: 8)
 
     default:

@@ -199,6 +199,7 @@ mkdir -p "$stage/Contents/MacOS" "$stage/Contents/Resources" "$stage/Contents/He
 cp "$daemon_binary" "$stage/Contents/Helpers/khulumad"
 cp "$helper_binary" "$stage/Contents/Helpers/khuluma"
 cp "$binary" "$stage/Contents/MacOS/Khuluma"
+cp "$SRC/assets/FluidAudio-LICENSE.txt" "$stage/Contents/Resources/"
 cp "$APP_ICON" "$stage/Contents/Resources/Khuluma.icns"
 cp "$APP_CATALOG" "$stage/Contents/Resources/Assets.car"
 cp "$MENU_ICON" "$stage/Contents/Resources/KhulumaMenuTemplate.pdf"

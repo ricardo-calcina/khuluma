@@ -1,3 +1,4 @@
+import Accelerate
 import FluidAudio
 import Foundation
 import Testing
@@ -118,5 +119,186 @@ struct CohereEngineTests {
     } catch {
       Issue.record("unexpected error: \(error)")
     }
+  }
+
+  /// Vectorized sparse mel frontend must match FluidAudio's reference
+  /// `CohereMelSpectrogram` across broadband speech-like audio, 1-frame audio,
+  /// pure silence, and too-short inputs.
+  @Test func fastMelMatchesFluidAudioReference() {
+    let reference = CohereMelSpectrogram()
+    let fast = CohereMelFrontend()
+    let nMels = CohereMelFrontend.nMels
+    let fixedFrames = CohereMelFrontend.fixedFrames
+    var dest = [Float](repeating: -999, count: nMels * fixedFrames)
+
+    func checkParity(_ audio: [Float], tolerance: Float, label: String) {
+      let refOut = reference.compute(audio: audio)
+      let (refPadded, refLen) = CohereMelSpectrogram.padOrTruncate(
+        mel: refOut.mel, validFrames: refOut.validFrames, fixedFrames: fixedFrames)
+      let fastLen = dest.withUnsafeMutableBufferPointer { buf in
+        fast.computeInto(audio: audio, dest: buf.baseAddress!)
+      }
+      #expect(fastLen == refLen, "\(label): featureLength mismatch")
+      var maxDiff: Float = 0
+      for m in 0..<nMels {
+        let row = refPadded[m]
+        let base = m * fixedFrames
+        for f in 0..<fixedFrames {
+          maxDiff = max(maxDiff, abs(row[f] - dest[base + f]))
+        }
+      }
+      #expect(maxDiff < tolerance, "\(label): maxDiff=\(maxDiff)")
+    }
+
+    // Broadband speech-like signal (multi-tone + deterministic low-level dither
+    // so every mel bin has realistic non-zero variance rather than 0 / 1e-5).
+    var state: UInt64 = 0x1234_5678_9ABC_DEF0
+    let speech = (0..<24_000).map { i -> Float in
+      state = state &* 6364136223846793005 &+ 1442695040888963407
+      let dither = (Float(state >> 40) / Float(1 << 24) - 0.5) * 0.01
+      let t = Float(i) / 16_000
+      return 0.3 * sin(2 * .pi * 220 * t) + 0.15 * sin(2 * .pi * 1320 * t)
+        + 0.05 * cos(2 * .pi * 3100 * t) + dither
+    }
+    checkParity(speech, tolerance: 1.5e-4, label: "speech-1.5s")
+    checkParity(Array(speech.prefix(200)), tolerance: 1.5e-4, label: "one-frame")
+
+    // Pure silence has zero variance across every mel bin, so 1 ULP of FP32
+    // summation order in CMVN divides by 1e-5; verify finite near-zero valid
+    // frames and exact-zero trailing pad.
+    let silenceLen = dest.withUnsafeMutableBufferPointer { buf in
+      fast.computeInto(audio: [Float](repeating: 0, count: 16_000), dest: buf.baseAddress!)
+    }
+    #expect(silenceLen == 100)
+    for m in 0..<nMels {
+      let base = m * fixedFrames
+      for f in 0..<silenceLen {
+        #expect(dest[base + f].isFinite && abs(dest[base + f]) < 0.25)
+      }
+      for f in silenceLen..<fixedFrames {
+        #expect(dest[base + f] == 0)
+      }
+    }
+
+    let zeroLen = dest.withUnsafeMutableBufferPointer { buf in
+      fast.computeInto(audio: Array(speech.prefix(100)), dest: buf.baseAddress!)
+    }
+    #expect(zeroLen == 0)
+    #expect(dest.allSatisfy { $0 == 0 })
+  }
+
+  /// Fast 16 kHz mono PCM16 WAV reader must match `AudioConverter` bit-for-bit
+  /// (including extra chunks such as `FLLR`/odd-sized `JUNK`) and return nil
+  /// for every non-matching or malformed input so the caller falls back safely.
+  @Test func fastWavReaderMatchesAudioConverterAndFallsBackOnOtherFormats() throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("cohere-wav-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    func le16(_ v: UInt16) -> Data { var x = v.littleEndian; return Data(bytes: &x, count: 2) }
+    func le32(_ v: UInt32) -> Data { var x = v.littleEndian; return Data(bytes: &x, count: 4) }
+
+    func makeWAV(
+      audioFormat: UInt16 = 1, channels: UInt16 = 1, sampleRate: UInt32 = 16_000,
+      bitsPerSample: UInt16 = 16, extraChunk: Data = Data(), pcm: [Int16]
+    ) -> Data {
+      let blockAlign = channels * (bitsPerSample / 8)
+      let byteRate = sampleRate * UInt32(blockAlign)
+      var pcmData = Data(capacity: pcm.count * 2)
+      for s in pcm { pcmData.append(le16(UInt16(bitPattern: s))) }
+      var body = Data()
+      body.append(contentsOf: "WAVE".utf8)
+      body.append(contentsOf: "fmt ".utf8)
+      body.append(le32(16))
+      body.append(le16(audioFormat))
+      body.append(le16(channels))
+      body.append(le32(sampleRate))
+      body.append(le32(byteRate))
+      body.append(le16(blockAlign))
+      body.append(le16(bitsPerSample))
+      body.append(extraChunk)
+      body.append(contentsOf: "data".utf8)
+      body.append(le32(UInt32(pcmData.count)))
+      body.append(pcmData)
+      var riff = Data()
+      riff.append(contentsOf: "RIFF".utf8)
+      riff.append(le32(UInt32(body.count)))
+      riff.append(body)
+      return riff
+    }
+
+    let pcm: [Int16] = [0, 1, -1, 16_384, -16_384, 32_767, -32_768, 12_345, -23_456]
+
+    let standardURL = dir.appendingPathComponent("standard.wav")
+    try makeWAV(pcm: pcm).write(to: standardURL)
+    let direct = try #require(CohereNanoRunner.fastReadPCM16Mono16kWAV(standardURL))
+    let converted = try AudioConverter().resampleAudioFile(standardURL)
+    #expect(direct == converted)
+
+    // Never accept just the first audio block of a multipart file.
+    var multipart = makeWAV(pcm: pcm)
+    multipart.append(contentsOf: "data".utf8)
+    multipart.append(le32(2))
+    multipart.append(le16(1))
+    multipart.replaceSubrange(4..<8, with: le32(UInt32(multipart.count - 8)))
+    try multipart.write(to: standardURL)
+    #expect(CohereNanoRunner.fastReadPCM16Mono16kWAV(standardURL) == nil)
+
+    var junk = Data("JUNK".utf8)
+    junk.append(le32(3))
+    junk.append(contentsOf: [0x01, 0x02, 0x03, 0x00])  // 3 bytes + 1 pad byte
+    let extraURL = dir.appendingPathComponent("extra.wav")
+    try makeWAV(extraChunk: junk, pcm: pcm).write(to: extraURL)
+    #expect(CohereNanoRunner.fastReadPCM16Mono16kWAV(extraURL) == converted)
+
+    let stereoURL = dir.appendingPathComponent("stereo.wav")
+    try makeWAV(channels: 2, pcm: pcm + [0]).write(to: stereoURL)
+    #expect(CohereNanoRunner.fastReadPCM16Mono16kWAV(stereoURL) == nil)
+
+    let rate48kURL = dir.appendingPathComponent("48k.wav")
+    try makeWAV(sampleRate: 48_000, pcm: pcm).write(to: rate48kURL)
+    #expect(CohereNanoRunner.fastReadPCM16Mono16kWAV(rate48kURL) == nil)
+
+    let floatURL = dir.appendingPathComponent("float.wav")
+    try makeWAV(audioFormat: 3, bitsPerSample: 32, pcm: pcm + pcm).write(to: floatURL)
+    #expect(CohereNanoRunner.fastReadPCM16Mono16kWAV(floatURL) == nil)
+
+    var truncated = makeWAV(pcm: pcm)
+    truncated.removeLast(4)
+    let truncURL = dir.appendingPathComponent("truncated.wav")
+    try truncated.write(to: truncURL)
+    #expect(CohereNanoRunner.fastReadPCM16Mono16kWAV(truncURL) == nil)
+
+    let garbageURL = dir.appendingPathComponent("garbage.bin")
+    try Data("not a wav file at all, just plain bytes to reject".utf8).write(to: garbageURL)
+    #expect(CohereNanoRunner.fastReadPCM16Mono16kWAV(garbageURL) == nil)
+  }
+
+  @Test func longFormMergePauseChunksAndDetokenizeMatchExpectedBehavior() {
+    let merged = CohereNanoRunner.mergeTokenStreams(
+      prefix: [10, 11, 12, 13, 14, 15, 16],
+      suffix: [13, 14, 15, 16, 17, 18])
+    #expect(merged == [10, 11, 12, 13, 14, 15, 16, 17, 18])
+    #expect(CohereNanoRunner.mergeTokenStreams(prefix: [10, 11, 12], suffix: [11, 12, 13])
+            == [10, 11, 12, 11, 12, 13])
+
+    var audio = [Float](repeating: 0.5, count: 30 * 16_000)
+    for i in (14 * 16_000)..<(15 * 16_000) { audio[i] = 0.0 }
+    let chunks = CohereNanoRunner.pauseAlignedChunks(
+      audio, maxChunkSamples: 20 * 16_000, searchSamples: 10 * 16_000, windowSamples: 1_600)
+    #expect(chunks.count == 2)
+    #expect(chunks[0].upperBound >= 14 * 16_000 && chunks[0].upperBound < 15 * 16_000)
+    #expect(chunks[1].lowerBound == chunks[0].upperBound && chunks[1].upperBound == audio.count)
+
+    let vocab: [Int: String] = [
+      3: "<|endoftext|>",
+      10: "\u{2581}caf",
+      11: "<0xC3>",
+      12: "<0xA9>",
+      13: "<|en|>",
+      14: "\u{2581}ok",
+    ]
+    #expect(CohereNanoRunner.convertTokensToText([10, 11, 12, 13, 14, 3], vocabulary: vocab) == "café ok")
   }
 }

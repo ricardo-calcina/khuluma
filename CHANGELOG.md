@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Local Cohere transcription processes audio faster and reuses decoder buffers. The model and delivery safeguards stay the same.
+- Stopping live dictation near a pause avoids starting a redundant transcription pass. The remaining audio still goes to crash recovery and the final transcript.
+
 - Experimental T3 background delivery checks the original composer again after the chat status lookup. If the destination changes during the wait, the dictation stays in History.
 - The local timing report counts the full cost of Cohere short final passes, including retries, across builds.
 
