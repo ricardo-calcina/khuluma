@@ -23,6 +23,19 @@ struct AppRuleDecodingTests {
     #expect(settings.inline.appRules.map(\.bundleID) == ["com.a", "com.b"])
   }
 
+  @Test func existingAndFormattingOnlyRulesDecodeIndependently() throws {
+    let settings = try decode("""
+      {"inline":{"app_rules":[
+        {"bundle_id":"com.a","name":"A","autosend":false},
+        {"bundle_id":"com.b","name":"B","spoken_formatting":true}
+      ]}}
+      """)
+    #expect(settings.inline.appRules == [
+      .init(bundleID: "com.a", name: "A", autosend: false),
+      .init(bundleID: "com.b", name: "B", spokenFormatting: true)
+    ])
+  }
+
   @Test func roundTrips() throws {
     var settings = AppSettings()
     settings.inline.appRules = [.init(bundleID: "com.a", name: "A", autosend: false)]
@@ -100,20 +113,38 @@ struct ClipboardRestoreTests {
 /// The precedence `Take.ruledDelivery` implements: fallback defaults beat a
 /// rule, paste-only beats a rule, a rule beats the global switch.
 struct AppRulePrecedenceTests {
-  private func make(autosend: Bool, source: String = "file") -> AppConfig {
+  private func make(autosend: Bool, spoken: Bool = false, source: String = "file") -> AppConfig {
     var settings = AppSettings()
     settings.inline.autosend = autosend
+    settings.cleanup.spokenFormatting = spoken
     settings.inline.appRules = [.init(bundleID: "com.send", name: "S", autosend: true),
-                                .init(bundleID: "com.nosend", name: "N", autosend: false)]
+                                .init(bundleID: "com.nosend", name: "N", autosend: false, spokenFormatting: false),
+                                .init(bundleID: "com.format", name: "F", spokenFormatting: true)]
     return AppConfig(settings: settings,
                      status: AppConfig.ConfigStatus(error: source == "defaults" ? "x" : nil, source: source),
                      environment: SettingsEnvironment(
                        appFolder: URL(fileURLWithPath: "/tmp"), home: "/tmp", defaultSocketPath: "/tmp/x.sock", keyAvailable: false))
   }
 
+  @Test(arguments: [true, false])
+  func overridesAreIndependentOfGlobalChoices(_ global: Bool) {
+    let cfg = make(autosend: global, spoken: global)
+    #expect(AppRules.autosend(bundleID: "com.format", default: global, rules: cfg.inline.appRules)
+            == (global, false))
+    let input = CleanupOutcome.text(raw: "a. New line. b", text: "a. New line. b")
+    #expect(input.formatted(cfg.cleanup(forBundleID: "COM.FORMAT"))
+            == .text(raw: "a. New line. b", text: "a.\nB"))
+    #expect(input.formatted(cfg.cleanup(forBundleID: "com.nosend")) == input)
+    #expect(cfg.cleanup.spokenFormattingEnabled == global)
+    #expect(cfg.cleanup(forBundleID: "com.send") == cfg.cleanup)
+    #expect(cfg.cleanup(forBundleID: "com.unknown") == cfg.cleanup)
+    #expect(cfg.cleanup(forBundleID: nil) == cfg.cleanup)
+  }
+
   @Test func fallbackDefaultsBeatASendRule() {
     let cfg = make(autosend: true, source: "defaults")
     #expect(cfg.usingFallbackDefaults)
+    #expect(cfg.cleanup(forBundleID: "com.format") == cfg.cleanup)
     // safeDelivery already forced autosend off; the rule must not lift it.
     #expect(!cfg.delivery.autosend)
     let ruled = AppRules.autosend(bundleID: "com.send", default: cfg.delivery.autosend,
@@ -149,9 +180,14 @@ struct AppRuleStoreTests {
   @Test func setAppRulesRoundTripsAndKeepsOtherKeys() throws {
     let store = try scratch(); defer { try? FileManager.default.removeItem(at: store.folder) }
     _ = try store.set("inline.autosend", value: "false")
-    try store.setAppRules([.init(bundleID: "com.a", name: "A", autosend: true)])
+    let rules: [AppSettings.AppRule] = [
+      .init(bundleID: "com.a", name: "A", autosend: true, spokenFormatting: false),
+      .init(bundleID: "com.b", name: "B", spokenFormatting: true),
+      .init(bundleID: "com.c", name: "C")
+    ]
+    try store.setAppRules(rules)
     let loaded = store.load().settings
-    #expect(loaded.inline.appRules == [.init(bundleID: "com.a", name: "A", autosend: true)])
+    #expect(loaded.inline.appRules == rules)
     #expect(!loaded.inline.autosend)
   }
 

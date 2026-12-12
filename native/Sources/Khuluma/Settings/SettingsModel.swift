@@ -4,6 +4,7 @@ import KhulumaCore
 /// Dictation settings come from settings.json; app presentation uses private defaults.
 final class SettingsModel: ObservableObject {
   @Published private(set) var config: AppConfig?
+  @Published private(set) var appTheme: AppTheme
   @Published private(set) var iconTheme: StatusIconTheme
   @Published private(set) var pasteOnlyModifier: PasteOnlyModifier
   @Published private(set) var menuFigures: MenuFigures
@@ -66,6 +67,7 @@ final class SettingsModel: ObservableObject {
   var onToggleLogin: () -> Void = {}
   var onDockIconPreferenceChange: (DockIconPreference) -> Void = { _ in }
   var onShortcutRecordingChange: (Bool) -> Void = { _ in }
+  var onAppThemeChange: (AppTheme) -> Void = { _ in }
   var onIconThemeChange: (StatusIconTheme) -> Void = { _ in }
   /// Runs after the hold-to-talk shortcut changes (re-register it).
   var onHoldHotkeyChange: () -> Void = {}
@@ -111,9 +113,9 @@ final class SettingsModel: ObservableObject {
   var expandSoundPath: (String) -> String = { $0 }
   /// Sets an event's path and enabled in one write (wired in AppController).
   var onSaveSound: (_ event: String, _ path: String, _ enabled: Bool) -> Void = { _, _, _ in }
-  /// Writes the whole per-app send list in one write.
+  /// Writes the whole per-app rule list in one write.
   var onSaveAppRules: ([AppSettings.AppRule]) -> Void = { _ in }
-  /// The per-app send rules, from the resolved config.
+  /// The per-app rules, from the resolved config.
   var appRules: [AppSettings.AppRule] { config?.inline.appRules ?? [] }
   func saveAppRules(_ rules: [AppSettings.AppRule]) {
     guard editable else { return }
@@ -139,6 +141,7 @@ final class SettingsModel: ObservableObject {
 
   private let defaults: UserDefaults
   private let isolated: Bool
+  private static let appThemeKey = "appTheme"
   private static let iconThemeKey = "statusIconTheme"
   private static let pasteOnlyModifierKey = "pasteOnlyModifier"
   private static let menuFiguresKey = "menuFigures"
@@ -163,6 +166,7 @@ final class SettingsModel: ObservableObject {
     self.defaults = defaults
     self.isolated = isolated
     cloudCleanupEnabled = CloudCleanupPreference.isEnabled(in: defaults, isolated: isolated)
+    appTheme = AppTheme(storedValue: defaults.string(forKey: Self.appThemeKey))
     iconTheme = StatusIconTheme(storedValue: defaults.string(forKey: Self.iconThemeKey))
     pasteOnlyModifier = PasteOnlyModifier(storedValue: defaults.string(forKey: Self.pasteOnlyModifierKey))
     menuFigures = MenuFigures(storedValue: defaults.string(forKey: Self.menuFiguresKey))
@@ -290,6 +294,13 @@ final class SettingsModel: ObservableObject {
     } catch {
       finished(error: error.localizedDescription)
     }
+  }
+
+  func selectAppTheme(_ theme: AppTheme) {
+    guard theme != appTheme else { return }
+    appTheme = theme
+    if !preview || isolated { defaults.set(theme.rawValue, forKey: Self.appThemeKey) }
+    onAppThemeChange(theme)
   }
 
   func selectIconTheme(_ theme: StatusIconTheme) {

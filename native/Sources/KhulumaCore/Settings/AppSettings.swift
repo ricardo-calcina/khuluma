@@ -55,20 +55,22 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
   }
 
-  /// One per-app auto-send rule: an app's bundle id, its display name for
-  /// the list, and whether dictations pasted into it send.
+  /// Each omitted choice inherits its global setting independently.
   public struct AppRule: Codable, Equatable, Sendable {
     public var bundleID: String
     public var name: String
-    public var autosend: Bool
-    public init(bundleID: String, name: String, autosend: Bool) {
+    public var autosend: Bool?
+    public var spokenFormatting: Bool?
+    public init(bundleID: String, name: String, autosend: Bool? = nil, spokenFormatting: Bool? = nil) {
       self.bundleID = bundleID
       self.name = name
       self.autosend = autosend
+      self.spokenFormatting = spokenFormatting
     }
     enum CodingKeys: String, CodingKey {
       case bundleID = "bundle_id"
       case name, autosend
+      case spokenFormatting = "spoken_formatting"
     }
   }
 

@@ -39,7 +39,7 @@ public struct ScribeRoute: Sendable {
 
   /// `status` is "ok" for a live take and "recovered" for a saved one.
   public func run(samples: [Float], takeId: String, status: String = "ok", app: String?, recordMs: Int,
-                  startupMs: Int, startedAtMs: Int?) -> Outcome {
+                  startupMs: Int, startedAtMs: Int?, resolveCleanup: (() -> CleanupSettings)? = nil) -> Outcome {
     let startedAt = Self.nowMs()
     let wav = directory.appendingPathComponent("khuluma-\(UUID().uuidString).wav")
     guard FileManager.default.createFile(atPath: wav.path, contents: WAVEncoder.encode(samples: samples),
@@ -74,6 +74,8 @@ public struct ScribeRoute: Sendable {
     record.transcribeMs = Int(transcribedAt - startedAt)
     if keepWAV { keep = true; record.wavPath = wav.path }
 
+    // Live dictation resolves its target after the network wait. Recovered takes use global settings.
+    let cleanup = resolveCleanup?() ?? self.cleanup
     let tagged = TextPipeline(settings: cleanup, tagger: tagger).processTagging(transcript: transcript)
     onTagger(tagged.tagger)
     let outcome = tagged.formatted(cleanup)

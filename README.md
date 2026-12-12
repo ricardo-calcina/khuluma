@@ -26,6 +26,9 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 
 ## Decisions
 
+- Window themes apply to the main window and usage popover. Menu bar icons and recording indicators keep independent settings.
+- History file imports share the local Finder transcription queue. They preserve the clipboard and never upload files. Per-app formatting and Auto-send resolve against the same paste target after speech recognition.
+
 - Cleanup (2026-12-12) uses the same rules for Parakeet and Scribe. Both kept all three deliberate repeats in a short dramatic reading. Scribe added considerably more punctuation. That sample cannot establish intent in spontaneous speech. Smart cleanup protects laughter and handles a narrow set of missed stutters.
 
 Kept current; the day each was taken is in brackets.
@@ -92,9 +95,13 @@ Under **Settings → Transcription → Dictation model**, Parakeet is the defaul
 
 **Sounds:** Settings → Sounds sets a sound for each moment: recording starts, recording stops, text delivered, cancelled and a problem. Each event can use the bundled default, be silent (None), or play your own file from the sounds folder (Show in Finder opens it; Choose File… copies a file in). Play sounds turns them all off at once. If there is no Keychain key, Khuluma looks for `ELEVENLABS_API_KEY` or `ELEVEN_LABS_API_KEY` in its environment or as a literal export in supported zsh settings without executing those files.
 
-**Delivery:** on Settings → Text, **App rules** let one app always paste without sending, or always send, whatever the Auto-send switch says; the paste-only key still wins everywhere. **Restore clipboard after pasting** puts back what you had copied once the text has pasted; the dictation stays in History.
+Choose a **Window theme** in Settings → General. Default follows macOS. Dracula and Catppuccin Mocha are dark, and Ivory is light.
 
-In Finder, right-click an audio or video file and choose **Transcribe with Local** or **Transcribe with Cloud**. Local uses Parakeet. Cloud asks before uploading the selected files to ElevenLabs, uses your API credits, detects the language and includes sound labels. Either action writes a separate `.txt` beside each file and copies the transcript to the clipboard. The app's bundled file transcription command uses Parakeet.
+In **Settings → Text → App rules**, add an app and choose Default, On or Off independently for Auto-send and Spoken formatting. For example, keep spoken formatting off globally and turn it on for your writing app to dictate “new line” and “new paragraph” there. The paste-only shortcut always wins. **Restore clipboard after pasting** puts back what you had copied once the text has pasted; the dictation stays in History.
+
+In **History**, drop audio or video onto the file area or use **Choose Files…**. Khuluma transcribes locally, saves a new `.txt` beside each source and offers **Show in Finder**. If a name is taken it tries `-2`, `-3` and so on. This leaves the clipboard and dictation history alone.
+
+In Finder, right-click an audio or video file and choose **Transcribe with Local** or **Transcribe with Cloud**. Local uses Cohere when selected and Parakeet otherwise. Cloud asks before uploading the selected files to ElevenLabs, uses your API credits, detects the language and includes sound labels. Either action writes a separate `.txt` beside each file and copies the transcript to the clipboard. The bundled file transcription command follows the same local model choice.
 
 - **Timed-out takes:** when the daemon times out on a take, its audio is kept privately for an hour. **Retry** transcribes it again, and **Paste retried dictation** pastes without sending. If Khuluma is in front, it returns to the last active external app. If another app takes focus before the paste, the recording stays available for another try. If Scribe fails, including on a network or authentication error, Khuluma keeps the recording for recovery.
 - **Quitting:** a take still recording is saved to disk first, then transcribed into history and copied to the clipboard (never pasted). Takes already stopped and waiting for or in transcription are saved to disk too, and finish as usual. Quit waits up to 30 seconds for all of them. Saved audio and records that haven't reached history by then are finished at the next launch, into history without touching the clipboard. If a take's audio can't be written to disk, Khuluma stays open instead of losing it.

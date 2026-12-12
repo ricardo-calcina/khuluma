@@ -395,6 +395,43 @@ struct FileTranscribeCommandTests {
   }
 }
 
+struct FileImportResultTests {
+  @Test func rejectsLinksDirectoriesAndNonMediaBeforeStartingTheEngine() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let document = dir.appendingPathComponent("notes.txt")
+    try Data().write(to: document)
+    let urls = [URL(string: "https://example.org/memo.mp3")!, dir, document]
+    let result = FileImportResult.run(urls) { _ in
+      Issue.record("Invalid drops must not start a transcription")
+      return QuickActionRun.Outcome(combined: "", written: [], failures: [], notification: "")
+    }
+    #expect(result.files.isEmpty)
+    #expect(result.failures.count == 3)
+    #expect(result.summary == "3 files failed")
+  }
+
+  @Test func keepsPartialResultsAndRevealsTheActualOutputName() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let original = dir.appendingPathComponent("memo.txt")
+    try Data("existing".utf8).write(to: original)
+    let wav = dir.appendingPathComponent("memo.wav")
+    try WAVEncoder.encode(samples: tone(seconds: 1.2)).write(to: wav)
+    let bad = dir.appendingPathComponent("bad.mov")
+    try Data().write(to: bad)
+    let result = FileImportResult.run([original, wav, bad]) { paths in
+      #expect(paths == [wav.path, bad.path])
+      return QuickActionRun.run(paths, engine: { fakeEngine { _, _ in "hello" } },
+                                waitWhileBusy: {}, workDirectory: { try scratch() })
+    }
+    #expect(result.files == [dir.appendingPathComponent("memo-2.txt")])
+    #expect(result.summary == "Saved memo-2.txt · 2 failed")
+    #expect(result.failures.count == 2)
+    #expect(try Data(contentsOf: original) == Data("existing".utf8))
+  }
+}
+
 struct QuickActionRunTests {
   @Test func writesBesideCopiesAndPicksTheFirstFreeName() throws {
     let dir = try scratch()

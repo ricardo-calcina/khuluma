@@ -49,7 +49,7 @@ final class TakePipeline {
     guard let native = config.native else {
       return .kept(KeptTake(reason: "transcription settings missing", category: "settings_missing"))
     }
-    let (transcription, cleanup, modelPath) = native
+    let (transcription, _, modelPath) = native
     let startedAt = monotonicMs()
 
     let client = DaemonClient(socketPath: transcription.socketPath)
@@ -255,6 +255,8 @@ final class TakePipeline {
       Log.write("pipeline: tail rescue pass failed; kept the full transcript")
     }
 
+    let destination = take.destination(config)
+    let cleanup = destination.cleanup
     let taggedCleanup = TextPipeline(settings: cleanup, tagger: tagger(transcription.provider))
       .processTagging(transcript: transcribed.transcript)
     let outcome = taggedCleanup.formatted(cleanup)
@@ -276,7 +278,7 @@ final class TakePipeline {
     case .text(let raw, let cleaned):
       record.rawText = raw
       let delivered = deliverAndPersist(
-        text: cleaned, record: record, take: take, config: config, recordMs: recordMs, stopAt: stopAt,
+        text: cleaned, record: record, take: take, destination: destination, recordMs: recordMs, stopAt: stopAt,
         cleanedAt: cleanedAt,
         beforePersist: { record in
           // Live transcription kept no WAV of its own: the debug archive is the
@@ -323,19 +325,18 @@ final class TakePipeline {
     return .noSpeech
   }
 
-  /// The tail every route shares once it has text: resolve the target app
-  /// (per-app rules), deliver, stamp the record (paste_failed, or delivered
+  /// The tail every route shares once it has text: deliver to the resolved
+  /// target app, stamp the record (paste_failed, or delivered
   /// with its timestamps) and persist it. `log` writes the take's line for
   /// the outcome, ended at the given time, adding the route's own fields
   /// before `extra`'s; `beforePersist` lets a route amend a delivered record.
-  func deliverAndPersist(text local: String, record: TakeRecord, take: Take, config: AppConfig,
+  func deliverAndPersist(text local: String, record: TakeRecord, take: Take, destination: Take.Destination,
                          recordMs: Int, stopAt: Double, cleanedAt: Double,
                          beforePersist: (inout TakeRecord) -> Void = { _ in },
                          log: (_ outcome: String, _ endedAt: Double, _ extra: (inout TakeLog) -> Void) -> Void)
     -> TakeResult {
     var record = record
-    let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication }
-    let (delivery, rule) = take.ruledDelivery(config) { front?.bundleIdentifier }
+    let delivery = destination.delivery
     // Pin the target before waiting. Screen hints stay local, even on cloud takes.
     var cleaned = local
     var deliveryStart = cleanedAt
@@ -351,7 +352,7 @@ final class TakePipeline {
     let steps = DeliveryPlan.steps(text: text, delivery: delivery, hasOriginalApp: take.originalApp != nil)
     let target: String?
     do {
-      target = try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: front?.processIdentifier)
+      target = try Deliverer.perform(steps, originalApp: take.originalApp, currentPID: destination.currentPID)
     } catch {
       let failedAt = monotonicMs()
       record.status = "paste_failed"
@@ -373,7 +374,7 @@ final class TakePipeline {
       line.add("waits", DeliveryPlan.waitMs(steps))
       line.add("chars", text.count)
       line.add("target", target ?? "-")
-      if let rule { line.add("rule", rule) }
+      if let rule = destination.rule { line.add("rule", rule) }
     }
     return .delivered(recorded: persister.persist(record))
   }

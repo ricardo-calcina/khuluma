@@ -61,11 +61,7 @@ final class QuickActionService: NSObject {
     let outcome: QuickActionRun.Outcome
     switch destination {
     case .local:
-      waitForDictation()
-      outcome = QuickActionRun.run(
-        urls.map(\.path), engine: { try self.engine() },
-        waitWhileBusy: { self.waitForDictation() },
-        workDirectory: { try FileTranscribeCommand.privateWorkDirectory() })
+      outcome = runLocal(urls.map(\.path))
     case .cloud:
       outcome = QuickActionRun.run(urls.map(\.path), workDirectory: { try FileTranscribeCommand.privateWorkDirectory() }) {
         try scribe.transcribeFile($0, workDirectory: $1)
@@ -76,6 +72,23 @@ final class QuickActionService: NSObject {
       Deliverer.copyToClipboard(outcome.combined)
     }
     Self.notify(outcome.notification)
+  }
+
+  /// Share Finder's serial queue and speech engine. History shows results
+  /// inline and leaves the clipboard alone, including during live pastes.
+  func importFiles(_ urls: [URL], completion: @escaping @MainActor (FileImportResult) -> Void) {
+    queue.async {
+      let result = FileImportResult.run(urls, transcribe: self.runLocal)
+      DispatchQueue.main.async { completion(result) }
+    }
+  }
+
+  private func runLocal(_ paths: [String]) -> QuickActionRun.Outcome {
+    waitForDictation()
+    return QuickActionRun.run(
+      paths, engine: { try self.engine() },
+      waitWhileBusy: { self.waitForDictation() },
+      workDirectory: { try FileTranscribeCommand.privateWorkDirectory() })
   }
 
   private func engine() throws -> FileTranscriber.Engine {

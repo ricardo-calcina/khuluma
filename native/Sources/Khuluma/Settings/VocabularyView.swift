@@ -124,7 +124,7 @@ struct VocabularyView: View {
             .foregroundStyle(selected ? Color.primary : Color.secondary)
             .padding(.vertical, 7)
             .overlay(alignment: .bottom) {
-              Rectangle().fill(selected ? Ember.accent : Color.clear).frame(height: 2)
+              Rectangle().fill(selected ? Ember.accent : ThemeColor.clear).frame(height: 2)
             }
             .contentShape(Rectangle())
           }

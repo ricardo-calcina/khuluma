@@ -85,6 +85,17 @@ enum StatsSnapshot {
       save("app-vocabulary", view: AnyView(AppView(stats: full, settings: local, navigation: vocabularyTab,
                                                    vocabulary: VocabularyModel(settings: local))),
            width: 560, height: 634)
+      for theme in AppTheme.allCases where theme != .default {
+        let themed = try UISettingsFixture().model()
+        themed.page = .general
+        themed.selectAppTheme(theme)
+        let file = url.appendingPathComponent("theme-\(theme.rawValue).png")
+        let view = SettingsView(model: themed).environment(\.appTheme, theme)
+        if render(AnyView(view), width: 560, height: 634,
+                  appearance: theme == .ivory ? .aqua : .darkAqua, to: file) {
+          print(file.path)
+        } else { failures += 1 }
+      }
       // Each Settings page, plus the Scribe variants of Transcription.
       for page in SettingsPage.allCases {
         let model = try UISettingsFixture().model()
@@ -123,8 +134,8 @@ enum StatsSnapshot {
       var textFixture = UISettingsFixture()
       textFixture.set("inline", key: "restore_clipboard", value: true)
       textFixture.set("inline", key: "app_rules", value: [
-        ["bundle_id": "com.example.messages", "name": "Messages", "autosend": true],
-        ["bundle_id": "com.example.draftpad", "name": "Draftpad", "autosend": false],
+        ["bundle_id": "com.example.messages", "name": "Messages", "autosend": true, "spoken_formatting": false],
+        ["bundle_id": "com.example.draftpad", "name": "Draftpad", "spoken_formatting": true],
       ])
       let textRules = try textFixture.model()
       textRules.page = .text
@@ -159,11 +170,13 @@ enum StatsSnapshot {
         entry("d", 75 * hour, "Filed under an older day.", app: "Safari", model: nil),
       ]
       let history = HistoryModel()
+      history.fileService = QuickActionService(loadConfig: { nil })
       history.loadItems = { _ in entries }
       history.retentionProvider = { 14 }
       history.adopt(entries)
       save("history", view: AnyView(HistoryView(model: history)), width: 560, height: 634)
       let emptyHistory = HistoryModel()
+      emptyHistory.fileService = history.fileService
       emptyHistory.adopt([])
       save("history-empty", view: AnyView(HistoryView(model: emptyHistory)), width: 560, height: 634)
       let search = HistoryModel()
@@ -515,11 +528,23 @@ final class UIPreviewController: NSObject, NSApplicationDelegate {
     // of the fixture stays the source (never settings.json).
     settings.historyProvider = { [weak self] in self?.fixture.history ?? AppSettings.History() }
     settings.hudProvider = { [weak self] in self?.fixture.hud ?? AppSettings.HUD() }
+    fixture.set("inline", key: "app_rules", value: [
+      ["bundle_id": "com.example.draftpad", "name": "Draftpad", "spoken_formatting": true],
+    ])
     do { settings.adopt(try fixture.config()) }
     catch { NSApp.terminate(nil); return }
     // Sample inputs only: the preview never reads CoreAudio or records.
     settings.adoptAudioInputs(PreviewInputs.connected)
     settings.onSave = { [weak self] key, value in self?.save(key, value: value) }
+    settings.onSaveAppRules = { [weak self] rules in
+      guard let self else { return }
+      do {
+        let value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(rules))
+        self.fixture.set("inline", key: "app_rules", value: value)
+        self.settings.adopt(try self.fixture.config())
+        self.settings.finished(confirmation: "Preview rules saved in memory.")
+      } catch { self.settings.finished(error: error.localizedDescription) }
+    }
     settings.onReload = { [weak self] in self?.settings.showConfirmation("Preview settings reloaded from memory.") }
     settings.onOpenLog = { [weak self] in self?.settings.showConfirmation("Preview: diagnostic logs are disabled.") }
     settings.onOpenConfig = { [weak self] in self?.settings.showConfirmation("Preview settings are kept in memory.") }
@@ -560,6 +585,10 @@ final class UIPreviewController: NSObject, NSApplicationDelegate {
 
   private func showWindow(settings selected: Bool) {
     let controller = appWindow ?? StatsWindowController(model: stats, settings: settings)
+    if AppRuntimePaths.isolated {
+      // A preview has no engine. It can exercise the picker and error UI only.
+      controller.historyModel.fileService = QuickActionService(loadConfig: { nil })
+    }
     appWindow = controller
     controller.window?.title = "Khuluma Preview · Sample Data"
     controller.show(settings: selected)

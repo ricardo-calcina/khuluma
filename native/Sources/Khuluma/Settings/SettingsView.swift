@@ -131,6 +131,15 @@ struct SettingsView: View {
   // MARK: Pages
 
   @ViewBuilder private var general: some View {
+    SettingsCard("Appearance") {
+      SettingsRow("Window theme", note: "Default follows your Mac’s light or dark appearance.",
+                  first: true, stacked: true) {
+        KhulumaSegments(label: "Window theme",
+                        options: AppTheme.allCases.map { (value: $0, title: $0.title) },
+                        selection: Binding(get: { model.appTheme }, set: model.selectAppTheme),
+                        compact: true, maxWidth: Self.controlWidth)
+      }
+    }
     SettingsCard("Startup") {
       SettingsRow("Start at login", first: true) {
         Toggle("Start at login", isOn: Binding(
@@ -515,7 +524,7 @@ struct SettingsView: View {
     SettingsCard("App rules") {
       if rules.isEmpty {
         SettingsRow("No app rules",
-                    note: "Add an app to make it paste without sending, or always send.",
+                    note: "Add an app to change auto-send or spoken formatting for that app.",
                     first: true, stacked: true) {
           addAppDropdown(rules)
         }
@@ -536,17 +545,17 @@ struct SettingsView: View {
 
   private func ruleRow(_ rules: [AppSettings.AppRule], index: Int, rule: AppSettings.AppRule,
                        first: Bool) -> some View {
-    SettingsRow(rule.name, icon: appIcon(rule.bundleID), first: first) {
-      HStack(spacing: 8) {
-        KhulumaDropdown(rule.autosend ? "Send" : "Don’t send",
-                        items: [.choice("Send", "true"), .choice("Don’t send", "false")],
-                        selected: rule.autosend ? "true" : "false",
-                        maxWidth: 120,
-                        accessibilityLabel: rule.name,
-                        onSelect: { send in
-                          updateRule(rules, at: index) { $0.autosend = send == "true" }
-                        })
-          .disabled(!model.editable)
+    SettingsRow(rule.name, icon: appIcon(rule.bundleID), first: first, stacked: true) {
+      HStack(alignment: .bottom, spacing: 12) {
+        ruleChoice("Auto-send", app: rule.name, value: rule.autosend,
+                   global: model.config?.inline.autosend ?? false) { choice in
+          updateRule(rules, at: index) { $0.autosend = choice }
+        }
+        ruleChoice("Spoken formatting", app: rule.name, value: rule.spokenFormatting,
+                   global: model.config?.cleanup.spokenFormattingEnabled ?? false) { choice in
+          updateRule(rules, at: index) { $0.spokenFormatting = choice }
+        }
+        Spacer(minLength: 0)
         Button { model.saveAppRules(rules.filter { $0.bundleID != rule.bundleID }) } label: {
           Image(systemName: "minus.circle")
         }
@@ -556,6 +565,22 @@ struct SettingsView: View {
         .accessibilityLabel("Remove rule for \(rule.name)")
       }
     }
+  }
+
+  private func ruleChoice(_ title: String, app: String, value: Bool?, global: Bool,
+                          onChange: @escaping (Bool?) -> Void) -> some View {
+    let inherited = global ? "Default (On)" : "Default (Off)"
+    let selected = value.map { $0 ? "true" : "false" } ?? "default"
+    return VStack(alignment: .leading, spacing: 4) {
+      Text(title).font(.caption).foregroundStyle(.secondary)
+      KhulumaDropdown(value.map { $0 ? "On" : "Off" } ?? inherited,
+                      items: [.choice(inherited, "default"), .choice("On", "true"), .choice("Off", "false")],
+                      selected: selected, expands: true, maxWidth: 135,
+                      accessibilityLabel: "\(title) for \(app)",
+                      onSelect: { onChange(Bool($0)) })
+        .disabled(!model.editable)
+    }
+    .frame(maxWidth: 135, alignment: .leading)
   }
 
   private func addAppDropdown(_ rules: [AppSettings.AppRule]) -> some View {
@@ -577,8 +602,7 @@ struct SettingsView: View {
     return Image(systemName: "app.dashed")
   }
 
-  /// Rules come from the config (one write per change); new apps start
-  /// as "Don't send".
+  /// New apps inherit both settings until a choice is changed.
   private func updateRule(_ rules: [AppSettings.AppRule], at index: Int,
                           _ change: (inout AppSettings.AppRule) -> Void) {
     var rules = rules
@@ -595,7 +619,7 @@ struct SettingsView: View {
       .compactMap { app -> AppSettings.AppRule? in
         guard let id = app.bundleIdentifier?.lowercased(), id != own, !listed.contains(id) else { return nil }
         return AppSettings.AppRule(bundleID: app.bundleIdentifier ?? "",
-                                   name: app.localizedName ?? id, autosend: false)
+                                   name: app.localizedName ?? id)
       }
       .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
   }
@@ -618,7 +642,7 @@ struct SettingsView: View {
     let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
       ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
       ?? url.deletingPathExtension().lastPathComponent
-    model.saveAppRules(rules + [AppSettings.AppRule(bundleID: id, name: name, autosend: false)])
+    model.saveAppRules(rules + [AppSettings.AppRule(bundleID: id, name: name)])
   }
 
   private func showSoundsFolder(_ library: SoundLibrary) {
@@ -798,7 +822,7 @@ struct SettingsView: View {
     SettingsCard("Delivery") {
       SettingsRow("Auto-send",
                   note: "Paste the transcript, then send it with your send key."
-                    + (rules.isEmpty ? "" : " Apps listed below follow their own rule."),
+                    + (rules.contains { $0.autosend != nil } ? " App rules can override this." : ""),
                   first: true) {
         Toggle("Auto-send", isOn: setting("inline.autosend", autosend))
           .labelsHidden()
@@ -817,7 +841,7 @@ struct SettingsView: View {
           .disabled(!model.editable)
       }
       // Disclosed: paste-only only changes what auto-send does.
-      if autosend || rules.contains(where: \.autosend) {
+      if autosend || rules.contains(where: { $0.autosend == true }) {
         SettingsRow("Paste without sending",
                     note: model.pasteOnlyModifier != .off ? pasteOnlyNote : nil,
                     child: true) {
@@ -1086,7 +1110,7 @@ struct SettingsView: View {
         } else if let message = model.message {
           Image(systemName: showingError ? "exclamationmark.triangle" : "checkmark.circle")
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(showingError ? Ember.accentText : Color.secondary)
+            .foregroundStyle(showingError ? Ember.accentText : ThemeColor.secondary)
           // An error keeps room for its Dismiss button, which never shrinks,
           // and stays inside the card margins at 560 pt.
           toastLine(message, cap: showingError ? 255 : 330)
@@ -1240,7 +1264,7 @@ private struct SidebarRow: View {
         RingMark(symbol: page.symbol, size: 20, tint: selected ? Ember.accent : Ink.color.opacity(0.7))
         Text(page.title)
           .fontWeight(selected ? .semibold : .regular)
-          .foregroundStyle(selected ? Ember.selectedText : Color.primary)
+          .foregroundStyle(selected ? Ember.selectedText : ThemeColor.primary)
         Spacer(minLength: 0)
       }
       .padding(.horizontal, 8)
@@ -1353,7 +1377,7 @@ private struct SettingsRow<Control: View>: View {
       }
       .padding(.horizontal, 14)
       .padding(.vertical, 9)
-      .background(child ? Surface.well.opacity(0.6) : Color.clear)
+      .background(child ? Surface.well.opacity(0.6) : ThemeColor.clear)
     }
   }
 

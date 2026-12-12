@@ -23,6 +23,23 @@ final class HistoryModel: ObservableObject {
   /// hides the action. Called off the main thread.
   var transcribeAgain: ((URL) -> TranscribeAgainOutcome)?
 
+  /// Keep the batch alive across tab changes. Snapshots have no service.
+  var fileService: QuickActionService?
+  @Published private(set) var importingCount = 0
+  @Published var fileResult: FileImportResult?
+
+  @discardableResult
+  func importFiles(_ urls: [URL]) -> Bool {
+    guard let fileService, importingCount == 0, !urls.isEmpty else { return false }
+    fileResult = nil
+    importingCount = urls.count
+    fileService.importFiles(urls) { [weak self] result in
+      self?.importingCount = 0
+      self?.fileResult = result
+    }
+    return true
+  }
+
   /// Where the records live; injectable so snapshots use fixtures.
   var directory = AppRuntimePaths.support.appendingPathComponent("history", isDirectory: true)
   /// The retention line's figure (0 = forever), refreshed on each load when provided.

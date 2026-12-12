@@ -106,7 +106,7 @@ public struct FileTranscribeOptions: Equatable, Sendable {
     usage: khuluma transcribe <file>... [options]
 
     Transcribe audio or video files (m4a, mp3, wav, aac, flac, mp4, mov) with
-    the local Parakeet model and print the raw transcript.
+    the local model (Parakeet or Cohere) and print the raw transcript.
 
     Output (default: stdout):
       -o, --output FILE   write to FILE (single input only)

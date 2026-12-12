@@ -138,8 +138,6 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// files wait until initialization (the import) is done and while a take
   /// is recording or in flight.
   private func registerQuickAction() {
-    // An isolated run must not register Services for the whole login.
-    guard !AppRuntimePaths.isolated else { return }
     let load = settingsFile.loadConfig
     let service = QuickActionService(loadConfig: { load() })
     service.dictationBusy = { [weak self] in
@@ -149,6 +147,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     service.localDaemon = { [weak self] in self?.engine.daemon }
     service.prepareLocalModel = { [weak self] version in self?.engine.prepareLocalModel(version: version) }
     quickAction = service
+    // Isolated windows may use local files without registering system-wide Services.
+    guard !AppRuntimePaths.isolated else { return }
     NSApp.servicesProvider = service
     NSUpdateDynamicServices()
   }
@@ -818,6 +818,7 @@ final class AppController: NSObject, NSApplicationDelegate {
       statsWindow = window
       // History is on screen with the notice: the notice has done its job.
       window.onShowHistory = { [weak self] in self?.menu.clearRecoveredNotice() }
+      window.historyModel.fileService = quickAction
       window.historyModel.retentionProvider = { [weak self] in
         self?.loadedSettings.history.retentionDays ?? 7
       }

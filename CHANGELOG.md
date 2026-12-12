@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drop audio or video files into History or use Choose Files to transcribe locally. Show in Finder reveals the new text files.
+- Choose Dracula, Catppuccin Mocha or Ivory in Settings → General, or keep the macOS appearance.
+- App rules in Settings → Text can turn spoken formatting on or off independently of Auto-send.
+
 - Choose Off, Light, Balanced or Strong cleanup in Settings → Text. Smart cleanup protects repeated laughter and catches more stutters.
 - Optional Cloud cleanup sends new dictation text to OpenAI using your own paid key. Save the key in Settings → Cloud and switch cleanup on to use it. It starts off.
 

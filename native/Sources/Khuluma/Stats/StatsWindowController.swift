@@ -40,8 +40,10 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
     window.contentMinSize = NSSize(width: 560, height: 420)
     window.center()
     if !AppRuntimePaths.isolated { window.setFrameAutosaveName("KhulumaStats") }
-    window.appearance = Self.forcedAppearance
-    window.backgroundColor = Surface.canvasColor
+    settings.onAppThemeChange = { [weak window] theme in
+      window?.applyTheme(theme)
+    }
+    window.applyTheme(settings.appTheme)
     super.init(window: window)
     window.delegate = self
     let toolbar = NSToolbar(identifier: "Khuluma.Main")
@@ -103,7 +105,9 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
       detailsPopover.performClose(sender)
       return
     }
-    let content = NSHostingController(rootView: StatsDetailsView(model: model))
+    detailsPopover.appearance = window?.appearance
+    let content = NSHostingController(rootView: StatsDetailsView(model: model)
+      .environment(\.appTheme, settingsModel.appTheme))
     content.sizingOptions = [.preferredContentSize]
     detailsPopover.contentViewController = content
     detailsPopover.behavior = .transient
@@ -149,7 +153,7 @@ final class StatsWindowController: NSWindowController, NSWindowDelegate, NSToolb
       item.label = "View"
       item.toolTip = "Stats (⌘1), History (⌘2), Vocabulary (⌘3), Settings (⌘4 or ⌘,)"
       // A fixed size from the SwiftUI layout, so the toolbar can centre it.
-      let host = NSHostingView(rootView: ToolbarTabs(navigation: navigation))
+      let host = NSHostingView(rootView: WindowTabs(navigation: navigation, settings: settingsModel))
       let size = host.fittingSize
       host.sizingOptions = []
       host.translatesAutoresizingMaskIntoConstraints = false
@@ -252,7 +256,16 @@ final class AppNavigation: ObservableObject {
   var onChange: () -> Void = {}
 }
 
-/// Stats | Vocabulary | Settings, in the window's toolbar.
+/// Toolbar items live in a separate hosting view from the content.
+private struct WindowTabs: View {
+  let navigation: AppNavigation
+  @ObservedObject var settings: SettingsModel
+
+  var body: some View {
+    ToolbarTabs(navigation: navigation).environment(\.appTheme, settings.appTheme)
+  }
+}
+
 struct ToolbarTabs: View {
   @ObservedObject var navigation: AppNavigation
 
@@ -290,10 +303,20 @@ struct AppView: View {
     }
     .frame(minWidth: 560, minHeight: 420)
     .background(Surface.canvas)
+    .environment(\.appTheme, settings.appTheme)
   }
 }
 
 private final class StatsWindow: NSWindow {
+  func applyTheme(_ theme: AppTheme) {
+    switch theme {
+    case .default: appearance = StatsWindowController.forcedAppearance
+    case .dracula, .catppuccinMocha: appearance = NSAppearance(named: .darkAqua)
+    case .ivory: appearance = NSAppearance(named: .aqua)
+    }
+    backgroundColor = theme.windowCanvas
+  }
+
   var onSelect: (AppNavigation.Page) -> Void = { _ in }
   var onRefresh: () -> Void = {}
   /// Usage information or an open vocabulary row handles Escape first.

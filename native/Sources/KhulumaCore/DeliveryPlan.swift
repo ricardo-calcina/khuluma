@@ -34,16 +34,18 @@ public enum DeliveryDelay {
   }
 }
 
-/// Which app a take's auto-send choice comes from, per `inline.app_rules`.
+/// Overrides for the target app, per `inline.app_rules`.
 public enum AppRules {
-  /// The matching rule's answer, or the global default when the app is
-  /// unknown or unlisted (bundle ids compare case-insensitively).
+  static func match(bundleID: String?, rules: [AppSettings.AppRule]) -> AppSettings.AppRule? {
+    guard let bundleID, !bundleID.isEmpty else { return nil }
+    return rules.first { $0.bundleID.caseInsensitiveCompare(bundleID) == .orderedSame }
+  }
+
+  /// A formatting-only rule doesn't count as an auto-send match.
   public static func autosend(bundleID: String?, default defaultValue: Bool,
                               rules: [AppSettings.AppRule]) -> (autosend: Bool, matched: Bool) {
-    guard let bundleID,
-          let rule = rules.first(where: { $0.bundleID.caseInsensitiveCompare(bundleID) == .orderedSame })
-    else { return (defaultValue, false) }
-    return (rule.autosend, true)
+    let value = match(bundleID: bundleID, rules: rules)?.autosend
+    return (value ?? defaultValue, value != nil)
   }
 }
 

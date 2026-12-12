@@ -1,14 +1,40 @@
 import AppKit
 import SwiftUI
+import KhulumaCore
 
-// Khuluma's look, shared by Stats, Vocabulary and Settings. Text and marks
-// are one ink, like the app icon's black line art (black on light, white on
-// dark); colour is the ember ramp, amber to red, used for activity, progress
-// and selection. See DESIGN.md.
+private enum AppThemeKey: EnvironmentKey {
+  static let defaultValue = AppTheme.default
+}
 
-/// Every colour Khuluma draws, for one appearance. Tokens below pick the
-/// light or dark palette by the view's appearance, so another theme can
-/// later slot in as one more pair of palettes.
+extension EnvironmentValues {
+  var appTheme: AppTheme {
+    get { self[AppThemeKey.self] }
+    set { self[AppThemeKey.self] = newValue }
+  }
+
+  fileprivate var palette: Palette {
+    appTheme.fixedPalette ?? (colorScheme == .dark ? .dark : .light)
+  }
+}
+
+extension AppTheme {
+  fileprivate var fixedPalette: Palette? {
+    switch self {
+    case .default: nil
+    case .dracula: .dracula
+    case .catppuccinMocha: .mocha
+    case .ivory: .ivory
+    }
+  }
+
+  var windowCanvas: NSColor {
+    fixedPalette?.canvas ?? NSColor(name: NSColor.Name("Khuluma.canvas")) { appearance in
+      appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? Palette.dark.canvas : Palette.light.canvas
+    }
+  }
+}
+
+/// Every colour Khuluma draws, for one appearance.
 struct Palette {
   var canvas: NSColor
   var track: NSColor
@@ -48,14 +74,59 @@ struct Palette {
     accentText: hex(0xF59656), selectedText: hex(0xFFB48E), selection: hex(0xEA5F2A, alpha: 0.22),
     barBase: hex(0xF6B44B), barTop: hex(0xEA5F2A), barOpacity: 0.8)
 
-  static func current(_ appearance: NSAppearance) -> Palette {
-    appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-  }
+  static let dracula = Palette(
+    canvas: hex(0x282A36), track: hex(0x44475A), rule: hex(0x474B60),
+    well: hex(0x313441), control: hex(0x44475A), controlBorder: hex(0x6272A4), toast: hex(0x383A4C),
+    amber: hex(0x66518D), orange: hex(0x976BD2), flame: hex(0xBD93F9), red: hex(0xFF79C6),
+    accentText: hex(0xD3B6FF), selectedText: hex(0xF8F8F2), selection: hex(0xBD93F9, alpha: 0.22),
+    barBase: hex(0xBD93F9), barTop: hex(0xFF79C6), barOpacity: 0.8)
+
+  static let mocha = Palette(
+    canvas: hex(0x1E1E2E), track: hex(0x313244), rule: hex(0x45475A),
+    well: hex(0x272739), control: hex(0x313244), controlBorder: hex(0x585B70), toast: hex(0x313244),
+    amber: hex(0x415278), orange: hex(0x6188C7), flame: hex(0x89B4FA), red: hex(0xCBA6F7),
+    accentText: hex(0x89DCEB), selectedText: hex(0xCDD6F4), selection: hex(0x89B4FA, alpha: 0.18),
+    barBase: hex(0x89B4FA), barTop: hex(0xCBA6F7), barOpacity: 0.8)
+
+  static let ivory = Palette(
+    canvas: hex(0xFFFAEE), track: hex(0xEFE7D6), rule: hex(0xE0D5BF),
+    well: hex(0xF8F1E2), control: hex(0xFFFDF6), controlBorder: hex(0xD2C4AA), toast: hex(0xFFFDF6),
+    amber: hex(0xD6AB58), orange: hex(0xC87E33), flame: hex(0xAB5627), red: hex(0x803A21),
+    accentText: hex(0x8B411F), selectedText: hex(0x753317), selection: hex(0xAB5627, alpha: 0.14),
+    barBase: hex(0xC87E33), barTop: hex(0x803A21), barOpacity: 0.9)
 }
 
-/// A token that follows the view's appearance.
-private func token(_ name: String, _ value: @escaping (Palette) -> NSColor) -> NSColor {
-  NSColor(name: NSColor.Name("Khuluma.\(name)")) { value(Palette.current($0)) }
+/// Resolve per view, so even a dark-to-dark change invalidates existing
+/// shapes without replacing views or losing their state.
+struct ThemeColor: ShapeStyle {
+  private let value: @Sendable (Palette) -> Color
+
+  init(_ color: @escaping @Sendable (Palette) -> NSColor) {
+    value = { Color(nsColor: color($0)) }
+  }
+
+  private init(value: @escaping @Sendable (Palette) -> Color) { self.value = value }
+
+  static let primary = ThemeColor(value: { _ in .primary })
+  static let secondary = ThemeColor(value: { _ in .secondary })
+  static let clear = ThemeColor(value: { _ in .clear })
+
+  func opacity(_ amount: Double) -> Self {
+    ThemeColor(value: { palette in value(palette).opacity(amount) })
+  }
+
+  func resolve(in environment: EnvironmentValues) -> Color { value(environment.palette) }
+}
+
+struct ThemeGradient: ShapeStyle {
+  let vertical: Bool
+
+  func resolve(in environment: EnvironmentValues) -> LinearGradient {
+    let palette = environment.palette
+    let stops = vertical ? [palette.barBase, palette.barTop] : [palette.amber, palette.flame, palette.red]
+    return LinearGradient(colors: stops.map { Color(nsColor: $0) },
+                          startPoint: vertical ? .bottom : .leading, endPoint: vertical ? .top : .trailing)
+  }
 }
 
 private func hex(_ value: UInt32, alpha: CGFloat = 1) -> NSColor {
@@ -76,26 +147,25 @@ private func ink(_ opacity: CGFloat) -> NSColor {
 
 /// Window and page backgrounds.
 enum Surface {
-  static let canvasColor = token("canvas", \.canvas)
-  static let canvas = Color(nsColor: canvasColor)
+  static let canvas = ThemeColor { $0.canvas }
   /// A card's header band, and the tint behind a disclosed child row.
-  static let well = Color(nsColor: token("well", \.well))
+  static let well = ThemeColor { $0.well }
   /// A raised pill: the Settings dropdown.
-  static let control = Color(nsColor: token("control", \.control))
+  static let control = ThemeColor { $0.control }
   /// The hairline around a control.
-  static let controlBorder = Color(nsColor: token("controlBorder", \.controlBorder))
+  static let controlBorder = ThemeColor { $0.controlBorder }
   /// The opaque floating toast. In dark it is a solid #3A3A3A: a translucent
   /// pill let the page's cards and text show through while it scrolled.
-  static let toast = Color(nsColor: token("toast", \.toast))
+  static let toast = ThemeColor { $0.toast }
 }
 
 /// One ink, in steps of opacity.
 enum Ink {
-  static let color = Color.primary
+  static let color = ThemeColor.primary
   /// Empty days, tracks and quiet fills.
-  static let track = Color(nsColor: token("track", \.track))
+  static let track = ThemeColor { $0.track }
   /// Hairlines between sections and rows.
-  static let rule = Color(nsColor: token("rule", \.rule))
+  static let rule = ThemeColor { $0.rule }
 
   /// A small caps label: under a figure, or heading a group of rows.
   static func label(_ text: String) -> some View {
@@ -108,38 +178,35 @@ enum Ink {
   }
 }
 
-/// Amber to red: the brand colour.
+/// Activity and selection colours. Default uses the original ember ramp.
 enum Ember {
-  static let amber = Color(nsColor: token("amber", \.amber))
-  static let orange = Color(nsColor: token("orange", \.orange))
-  static let flame = Color(nsColor: token("flame", \.flame))
-  static let red = Color(nsColor: token("red", \.red))
+  static let amber = ThemeColor { $0.amber }
+  static let orange = ThemeColor { $0.orange }
+  static let flame = ThemeColor { $0.flame }
+  static let red = ThemeColor { $0.red }
 
   /// Heatmap levels 1–4, faint to hot.
   static let levels = [amber, orange, flame, red]
   /// The single accent: selection, focus marks, the active control.
   static let accent = flame
   /// Text in the accent colour.
-  static let accentText = Color(nsColor: token("accentText", \.accentText))
+  static let accentText = ThemeColor { $0.accentText }
   /// Text on `selection`.
-  static let selectedText = Color(nsColor: token("selectedText", \.selectedText))
+  static let selectedText = ThemeColor { $0.selectedText }
   /// The selected row or segment's fill.
-  static let selection = Color(nsColor: token("selection", \.selection))
+  static let selection = ThemeColor { $0.selection }
 
-  static let horizontal = LinearGradient(colors: [amber, flame, red], startPoint: .leading, endPoint: .trailing)
-  /// Bars, base to top. Light starts at orange: amber reads washed out there.
-  static let vertical = LinearGradient(colors: [Color(nsColor: token("barBase", \.barBase)),
-                                                Color(nsColor: token("barTop", \.barTop))],
-                                       startPoint: .bottom, endPoint: .top)
+  static let horizontal = ThemeGradient(vertical: false)
+  static let vertical = ThemeGradient(vertical: true)
 }
 
 /// A bar's opacity: full when highlighted, else the palette's resting value.
 struct BarOpacity: ViewModifier {
   let highlighted: Bool
-  @Environment(\.colorScheme) private var scheme
+  @Environment(\.palette) private var palette
 
   func body(content: Content) -> some View {
-    content.opacity(highlighted ? 1 : (scheme == .dark ? Palette.dark : Palette.light).barOpacity)
+    content.opacity(highlighted ? 1 : palette.barOpacity)
   }
 }
 
@@ -147,7 +214,7 @@ struct BarOpacity: ViewModifier {
 enum HeatColor {
   static let empty = Ink.track
 
-  static func fill(_ level: Int) -> Color {
+  static func fill(_ level: Int) -> ThemeColor {
     Ember.levels[min(max(level, 1), Ember.levels.count) - 1]
   }
 }
@@ -157,7 +224,7 @@ enum HeatColor {
 struct RingMark: View {
   let symbol: String
   var size: CGFloat = 24
-  var tint: Color = Ink.color.opacity(0.85)
+  var tint: ThemeColor = Ink.color.opacity(0.85)
 
   var body: some View {
     Circle()
@@ -331,7 +398,7 @@ struct KhulumaSegments<Option: Hashable>: View {
         Text(title)
           .font(size.font)
           .fontWeight(selected ? .semibold : .regular)
-          .foregroundStyle(selected ? Ember.selectedText : hover.active && enabled ? Color.primary : Color.secondary)
+          .foregroundStyle(selected ? Ember.selectedText : hover.active && enabled ? ThemeColor.primary : ThemeColor.secondary)
           .lineLimit(1)
           .minimumScaleFactor(0.7)
           .frame(width: width)
@@ -616,7 +683,7 @@ struct KhulumaSearchField: View {
     HStack(spacing: 5) {
       Image(systemName: "magnifyingglass")
         .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(focused ? Ember.accent : Color.secondary)
+        .foregroundStyle(focused ? Ember.accent : ThemeColor.secondary)
         .accessibilityHidden(true)
       TextField(accessibilityLabel, text: $text,
                 prompt: Text(prompt).foregroundStyle(.secondary))

@@ -23,7 +23,7 @@ public struct AppConfig: Decodable, Equatable, Sendable {
     public let sendDelayMs: Int
     /// Restore the previous clipboard after a successful paste.
     public let restoreClipboard: Bool
-    /// Per-app auto-send rules, matched by bundle id.
+    /// Per-app overrides, matched by bundle id.
     public let appRules: [AppSettings.AppRule]
 
     public init(autosend: Bool, sendMode: String, pasteTarget: String, processSound: Bool,
@@ -72,6 +72,17 @@ public struct AppConfig: Decodable, Equatable, Sendable {
   public let inline: Inline
   /// Text cleanup settings for the native TextPipeline.
   public let cleanup: CleanupSettings
+
+  /// Use the same resolved settings for protecting phrases and formatting the result.
+  public func cleanup(forBundleID bundleID: String?) -> CleanupSettings {
+    guard !usingFallbackDefaults,
+          let enabled = AppRules.match(bundleID: bundleID, rules: inline.appRules)?.spokenFormatting
+    else { return cleanup }
+    var resolved = cleanup
+    resolved.spokenFormatting = enabled ? "1" : nil
+    return resolved
+  }
+
   /// Transcription settings for the native path.
   public let transcription: TranscriptionSettings
   /// Whether settings.json parsed.

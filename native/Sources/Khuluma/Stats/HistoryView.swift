@@ -30,6 +30,11 @@ struct HistoryView: View {
         .padding(.horizontal, 20)
         .padding(.top, 14)
         .padding(.bottom, 10)
+      if model.fileService != nil {
+        HistoryFileImport(model: model)
+          .padding(.horizontal, 20)
+          .padding(.bottom, 10)
+      }
       if model.filtered.isEmpty {
         Spacer()
         Text(emptyMessage)
