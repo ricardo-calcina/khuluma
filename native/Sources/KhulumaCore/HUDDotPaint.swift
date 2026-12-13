@@ -134,6 +134,13 @@ public enum HUDPaletteRamp {
     switch dot.tint {
     case .ember:
       return ember(dot, palette: palette)
+    case .pink: return tinted(srgb(0xFF6BA7), dot, palette: palette, glow: 0.5 * Double(dot.heat))
+    case .purple: return tinted(srgb(0xB480FF), dot, palette: palette, glow: 0.48 * Double(dot.heat))
+    case .orange: return tinted(srgb(0xFF681D), dot, palette: palette, glow: 0.46 * Double(dot.heat))
+    case .mint: return tinted(srgb(0x68FFAC), dot, palette: palette, glow: 0.45 * Double(dot.heat))
+    case .sky: return tinted(srgb(0x55C5FF), dot, palette: palette, glow: 0.52 * Double(dot.heat))
+    case .cream: return tinted(srgb(0xFFF2DA), dot, palette: palette, glow: 0.48 * Double(dot.heat))
+    case .marigold: return tinted(srgb(0xFFA628), dot, palette: palette, glow: 0.54 * Double(dot.heat))
     case .coal: return tinted(srgb(0x856C61), dot, palette: palette)
     case .fire, .blueFire:
       let ramp = dot.tint == .fire ? emberRamp : blueRamp

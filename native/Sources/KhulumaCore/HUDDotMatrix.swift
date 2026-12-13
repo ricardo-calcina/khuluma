@@ -82,6 +82,7 @@ public enum HUDDotTint: String, CaseIterable, Hashable, Sendable {
   case neutral, fur, warm, ember
   case coal, fire, blueFire, spark, blueSpark, aurora, violet
   case snow, ice, gold, pine, spruce, wood, berry
+  case pink, purple, orange, mint, sky, cream, marigold
 }
 
 /// One dot in a frame. The intensity is always in 0...1. `heat` (0...1) is how
@@ -266,7 +267,8 @@ public enum HUDDotMatrix {
 
   public static func grid(for style: HUDStyle, position: HUDPosition) -> HUDDotGrid {
     switch style {
-    case .bars, .sineWave, .oscilloscope, .hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora:
+    case .bars, .sineWave, .oscilloscope, .hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora,
+         .newYear, .valentine, .stPatrick, .easter, .halloween, .dayOfTheDead:
       // Only Yarn Cat needs a shorter upright field. Bars draw separately.
       return position.isVertical ? tallOscilloscopeGrid : wideOscilloscopeGrid
     case .yarnCat:
@@ -1441,7 +1443,8 @@ public struct HUDDotMatrixScene: Sendable {
       // One calm travelling strand, its amplitude following the voice.
       guard !reduceMotion else { return HUDSineWave.stillFrame(grid: grid) }
       return sineWave.frame(dt: step, level: level, grid: grid)
-    case .hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora:
+    case .hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora,
+         .newYear, .valentine, .stPatrick, .easter, .halloween, .dayOfTheDead:
       if reduceMotion { return HUDLandscape.stillFrame(style: style, grid: grid) }
       return landscape.frame(style: style, dt: step, level: level)
     case .yarnCat:

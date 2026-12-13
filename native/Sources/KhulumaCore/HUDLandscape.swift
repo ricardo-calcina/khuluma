@@ -23,6 +23,8 @@ struct HUDLandscape: Sendable {
   private var wind = 0.0
   private var flurry = 0.0
   private var nextFlake = 0
+  private lazy var party = HUDHolidayParty()
+  private lazy var lights = HUDHolidayLights()
 
   init(grid: HUDDotGrid) {
     self.grid = grid
@@ -74,6 +76,10 @@ struct HUDLandscape: Sendable {
     phase += 0.009 + 0.21 * level
     history[tick % history.count] = level
     switch style {
+    case .newYear, .easter, .halloween:
+      party.advance(style, grid: grid, level: level, attack: attack, beat: beat)
+    case .valentine, .stPatrick, .dayOfTheDead:
+      lights.advance(style, grid: grid, level: level, attack: attack, beat: beat)
     case .snowGlobe: shake(attack)
     case .hearth, .hearthBlueCore, .hearthBlue: stoke(attack)
     default: break
@@ -84,9 +90,11 @@ struct HUDLandscape: Sendable {
     history[(tick + history.count - steps) % history.count]
   }
 
-  private func draw(_ style: HUDStyle) -> HUDDotFrame {
+  private mutating func draw(_ style: HUDStyle) -> HUDDotFrame {
     var frame = HUDDotFrame(grid: grid)
     switch style {
+    case .newYear, .easter, .halloween: party.draw(style, into: &frame)
+    case .valentine, .stPatrick, .dayOfTheDead: lights.draw(style, into: &frame)
     case .snowGlobe: snow(&frame)
     case .aurora: aurora(&frame)
     default: fire(&frame, style: style)

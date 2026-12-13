@@ -118,13 +118,8 @@ extension SettingsView {
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
           }
-          SettingsRow("Indicator style", child: true) {
-            KhulumaDropdown(model.hud.style.title,
-                            items: HUDStyle.allCases.map { .choice($0.title, $0.rawValue) },
-                            selected: model.hud.style.rawValue,
-                            accessibilityLabel: "Indicator style",
-                            onSelect: { model.save("hud.style", $0) })
-              .disabled(!model.editable)
+          SettingsRow("Indicator style", child: true, stacked: true) {
+            indicatorPicker
           }
           SettingsRow("Indicator colour", child: true, stacked: true) {
             KhulumaSegments(label: "Indicator colour",
@@ -167,6 +162,41 @@ extension SettingsView {
     }
   }
 
+  private var indicatorPicker: some View {
+    let style = model.hud.style
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 12) {
+        KhulumaDropdown(style.familyTitle,
+                        items: HUDStyle.families.map { .choice($0.familyTitle, $0.rawValue) },
+                        selected: style.family.rawValue,
+                        accessibilityLabel: "Indicator style",
+                        onSelect: { if $0 != style.family.rawValue { model.save("hud.style", $0) } })
+          .disabled(!model.editable)
+        Spacer(minLength: 0)
+        if style.isDotMatrix {
+          IndicatorSample(style: style, palette: model.hud.palette)
+            .id(style)
+        }
+      }
+      if style.family == .hearth {
+        KhulumaSegments(label: "Flame",
+                        options: HUDStyle.flames.map { (value: $0, title: $0.variantTitle) },
+                        selection: Binding(get: { model.hud.style },
+                                           set: { model.save("hud.style", $0.rawValue) }),
+                        compact: true, maxWidth: Self.controlWidth)
+          .disabled(!model.editable)
+      } else if style.family == .snowGlobe {
+        KhulumaDropdown(style.variantTitle,
+                        items: HUDStyle.holidays.map { .choice($0.variantTitle, $0.rawValue) },
+                        selected: style.rawValue, expands: true,
+                        accessibilityLabel: "Holiday",
+                        onSelect: { model.save("hud.style", $0) })
+          .disabled(!model.editable)
+      }
+    }
+    .frame(maxWidth: Self.controlWidth)
+  }
+
   /// The same choice as the menu's Microphone row, for when that is hidden:
   /// the pill names the input the next take uses.
   private var microphoneRow: some View {
@@ -190,5 +220,56 @@ extension SettingsView {
 
   private func microphoneLabel(_ option: MicrophoneChoice.Option) -> String {
     option.detail.map { "\(option.title) (\($0))" } ?? option.title
+  }
+}
+
+/// Play a short, silent example at actual size on selection or click. The live
+/// microphone, timer and floating recording panel never participate.
+private struct IndicatorSample: View {
+  let style: HUDStyle
+  let palette: HUDPalette
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @StateObject private var sample = Sample()
+
+  private final class Sample: ObservableObject {
+    @Published var frame: HUDDotFrame?
+    @Published var replay = 0
+  }
+
+  var body: some View {
+    let layout = HUDDotMatrix.layout(for: style, position: .bottom, showTimer: false)
+    Button { sample.replay += 1 } label: {
+      let pose = reduceMotion ? nil : sample.frame
+      Canvas { context, size in
+        var scene = HUDDotMatrixScene(style: style)
+        let frame = pose ?? scene.frame(dt: 0, level: 0, reduceMotion: true)
+        DotMatrixPainter.draw(frame, palette: palette, in: &context, size: size, pitch: layout.pitch)
+      }
+      .frame(width: layout.fieldWidth, height: layout.fieldHeight)
+      .padding(1.5)
+      .modifier(DotMatrixPill())
+    }
+    .buttonStyle(.plain)
+    .disabled(reduceMotion)
+    .accessibilityLabel("Preview " + style.title)
+    .help("Replay with simulated speech")
+    .task(id: reduceMotion ? -1 : sample.replay) {
+      guard !reduceMotion else { return }
+      var scene = HUDDotMatrixScene(style: style)
+      for tick in 0..<69 {
+        guard !Task.isCancelled else { return }
+        let level: Float
+        switch tick {
+        case 0..<5: level = 0.38
+        case 9..<17: level = 0.68
+        case 24..<29: level = 0.42
+        case 33..<48: level = 0.56
+        default: level = 0
+        }
+        sample.frame = scene.frame(dt: 1.0 / 30, level: level, reduceMotion: false)
+        try? await Task.sleep(for: .milliseconds(33))
+      }
+      sample.frame = nil
+    }
   }
 }

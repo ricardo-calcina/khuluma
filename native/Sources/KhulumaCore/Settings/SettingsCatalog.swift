@@ -49,7 +49,7 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Recording", "While recording", "Keep Mac awake", "recording.keep_awake", preference: "keepAwakeWhileRecording"),
     .init("Recording", "On-screen indicator", "Show on-screen indicator", "hud.enabled", preference: "showRecordingHUD"),
     .init("Recording", "On-screen indicator", "Indicator position", "hud.position", HUDPosition.allCases.map(\.rawValue), in: "Appearance and position"),
-    .init("Recording", "On-screen indicator", "Indicator style", "hud.style", HUDStyle.allCases.map(\.rawValue), in: "Appearance and position", hint: "Waveform and animation " + HUDStyle.allCases.map(\.title).joined(separator: " ")),
+    .init("Recording", "On-screen indicator", "Indicator style", "hud.style", HUDStyle.allCases.map(\.rawValue), in: "Appearance and position", hint: "Waveform and animation holidays Christmas fireworks bunny pumpkins hearts shamrock Day of the Dead " + HUDStyle.allCases.map(\.title).joined(separator: " ")),
     .init("Recording", "On-screen indicator", "Indicator colour", "hud.palette", HUDPalette.allCases.map(\.rawValue), in: "Appearance and position", hint: "Color"),
     .init("Recording", "On-screen indicator", "Cancelled indicator", "hud.cancel_style", HUDCancelStyle.allCases.map(\.rawValue), in: "Appearance and position"),
     .init("Recording", "On-screen indicator", "No speech indicator", "hud.no_speech_style", HUDNoSpeechStyle.allCases.map(\.rawValue), in: "Appearance and position"),

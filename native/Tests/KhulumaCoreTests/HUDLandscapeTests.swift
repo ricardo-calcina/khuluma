@@ -2,7 +2,16 @@ import Testing
 @testable import KhulumaCore
 
 @Suite struct HUDLandscapeTests {
-  static let styles: [HUDStyle] = [.hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora]
+  static let styles = HUDStyle.flames + HUDStyle.holidays + [.aurora]
+
+  @Test func allStylesReachableInSettings() {
+    #expect(Set(HUDStyle.allCases.map(\.family)) == Set(HUDStyle.families))
+    #expect(HUDStyle.holidays.allSatisfy { $0.familyTitle == "Holidays" })
+    #expect(HUDStyle.flames.allSatisfy { $0.familyTitle == "Hearth" })
+    for word in ["Christmas", "fireworks", "holiday", "blue core", "Easter", "Day of the Dead"] {
+      #expect(SettingTopic.find(word).contains { $0.key == "hud.style" })
+    }
+  }
 
   @Test(arguments: styles)
   func voiceAndMotion(_ style: HUDStyle) {

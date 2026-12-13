@@ -183,14 +183,18 @@ import Testing
 
   @Test func styleCasesTitlesRawValuesAndCoding() throws {
     #expect(HUDStyle.allCases == [.bars, .sineWave, .oscilloscope, .yarnCat, .hearth,
-                                  .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora])
+                                  .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora, .newYear,
+                                  .valentine, .stPatrick, .easter, .halloween, .dayOfTheDead])
     #expect(HUDStyle.allCases.map(\.rawValue) == [
       "bars", "sine_wave", "oscilloscope", "yarn_cat", "hearth", "hearth_blue_core",
-      "hearth_blue", "snow_globe", "aurora",
+      "hearth_blue", "snow_globe", "aurora", "new_year", "valentine", "st_patrick", "easter",
+      "halloween", "day_of_the_dead",
     ])
     #expect(HUDStyle.allCases.map(\.title)
               == ["Bars", "Sine Wave", "Oscilloscope", "Yarn Cat", "Hearth",
-                  "Hearth · Blue core", "Hearth · Blue flame", "Snow Globe", "Aurora"])
+                  "Hearth · Blue core", "Hearth · Blue flame", "Snow Globe", "Aurora",
+                  "New Year’s Eve", "Valentine’s Day", "St Patrick’s Day", "Easter",
+                  "Halloween", "Día de los Muertos"])
     #expect(HUDStyle(rawValue: "yarn_cat") == .yarnCat)
     #expect(HUDStyle(rawValue: "yarnCat") == nil)
     #expect(HUDStyle.bars.isDotMatrix == false)

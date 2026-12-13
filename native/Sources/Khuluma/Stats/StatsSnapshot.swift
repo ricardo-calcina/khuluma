@@ -110,13 +110,16 @@ enum StatsSnapshot {
       shortcuts.page = .recording
       shortcuts.openDetails.insert("More shortcuts")
       save("settings-shortcuts", view: AnyView(SettingsView(model: shortcuts)), width: 560, height: 634)
-      var indicatorFixture = UISettingsFixture()
-      try indicatorFixture.save("hud.style", value: HUDStyle.hearthBlue.rawValue)
-      let indicator = try indicatorFixture.model()
-      indicator.page = .recording
-      indicator.setShowRecordingHUD(true)
-      indicator.openDetails.insert("Appearance and position")
-      save("settings-indicator", view: AnyView(SettingsView(model: indicator)), width: 560, height: 1400)
+      for style in [HUDStyle.hearthBlueCore, .snowGlobe] {
+        var indicatorFixture = UISettingsFixture()
+        try indicatorFixture.save("hud.style", value: style.rawValue)
+        let indicator = try indicatorFixture.model()
+        indicator.page = .recording
+        indicator.setShowRecordingHUD(true)
+        indicator.openDetails.insert("Appearance and position")
+        save("settings-indicator-\(style.rawValue)", view: AnyView(SettingsView(model: indicator)),
+             width: 560, height: 1240)
+      }
       let searchSettings = try UISettingsFixture().model()
       searchSettings.search = "paste"
       save("settings-search", view: AnyView(SettingsView(model: searchSettings)), width: 560, height: 420)
@@ -276,7 +279,7 @@ enum StatsSnapshot {
       hudSine.style = .sineWave
       save("hud-sine", view: AnyView(RecordingHUDView(model: hudSine).padding(20)), width: 240)
       // Draw a held syllable with the same painter, pitch and mask as the HUD.
-      for style in [HUDStyle.hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora] {
+      for style in HUDStyle.flames + HUDStyle.holidays + [.aurora] {
         let pose = HStack(spacing: 20) {
           ForEach([HUDPosition.bottom, .right], id: \.self) { edge in
             let layout = HUDDotMatrix.layout(for: style, position: edge, showTimer: false)

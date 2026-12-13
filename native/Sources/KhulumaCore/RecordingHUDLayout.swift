@@ -18,6 +18,36 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
   case hearthBlue = "hearth_blue"
   case snowGlobe = "snow_globe"
   case aurora
+  case newYear = "new_year"
+  case valentine
+  case stPatrick = "st_patrick"
+  case easter, halloween
+  case dayOfTheDead = "day_of_the_dead"
+
+  /// Families are a presentation choice. Each selection is still one atomic
+  /// hud.style value in Settings, the menu, and the command-line helper.
+  public static let flames: [Self] = [.hearth, .hearthBlueCore, .hearthBlue]
+  public static let holidays: [Self] = [.snowGlobe, .newYear, .valentine, .stPatrick,
+                                       .easter, .halloween, .dayOfTheDead]
+  public static let families: [Self] = [.bars, .sineWave, .oscilloscope, .yarnCat, .hearth, .aurora, .snowGlobe]
+
+  public var family: Self {
+    if Self.flames.contains(self) { return .hearth }
+    if Self.holidays.contains(self) { return .snowGlobe }
+    return self
+  }
+
+  public var familyTitle: String { family == .snowGlobe ? "Holidays" : family.title }
+
+  public var variantTitle: String {
+    switch self {
+    case .hearth: return "Ember"
+    case .hearthBlueCore: return "Blue core"
+    case .hearthBlue: return "Blue flame"
+    case .snowGlobe: return "Christmas · Snow Globe"
+    default: return title
+    }
+  }
 
   public var title: String {
     switch self {
@@ -30,6 +60,12 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
     case .hearthBlue: return "Hearth · Blue flame"
     case .snowGlobe: return "Snow Globe"
     case .aurora: return "Aurora"
+    case .newYear: return "New Year’s Eve"
+    case .valentine: return "Valentine’s Day"
+    case .stPatrick: return "St Patrick’s Day"
+    case .easter: return "Easter"
+    case .halloween: return "Halloween"
+    case .dayOfTheDead: return "Día de los Muertos"
     }
   }
 
@@ -37,8 +73,8 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
   /// palette still governs the timer, lock, processing and outcome states.
   public var colourTitle: String {
     switch self {
-    case .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora: return "Colour"
-    default: return HUDPalette.ember.title
+    case .bars, .oscilloscope, .sineWave, .yarnCat: return HUDPalette.ember.title
+    default: return "Colour"
     }
   }
 
