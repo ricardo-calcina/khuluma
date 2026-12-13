@@ -78,7 +78,7 @@ struct HUDLandscape: Sendable {
     switch style {
     case .newYear, .easter, .halloween:
       party.advance(style, grid: grid, level: level, attack: attack, beat: beat)
-    case .valentine, .stPatrick, .dayOfTheDead:
+    case .valentine, .stPatrick, .dayOfTheDead, .lunarNewYear, .midAutumn:
       lights.advance(style, grid: grid, level: level, attack: attack, beat: beat)
     case .snowGlobe: shake(attack)
     case .hearth, .hearthBlueCore, .hearthBlue: stoke(attack)
@@ -94,7 +94,7 @@ struct HUDLandscape: Sendable {
     var frame = HUDDotFrame(grid: grid)
     switch style {
     case .newYear, .easter, .halloween: party.draw(style, into: &frame)
-    case .valentine, .stPatrick, .dayOfTheDead: lights.draw(style, into: &frame)
+    case .valentine, .stPatrick, .dayOfTheDead, .lunarNewYear, .midAutumn: lights.draw(style, into: &frame)
     case .snowGlobe: snow(&frame)
     case .aurora: aurora(&frame)
     default: fire(&frame, style: style)

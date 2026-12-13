@@ -40,30 +40,37 @@ struct HUDHolidayLights: Sendable {
         }
       }
     case .stPatrick:
-      // A rainbow unfurls on both sides of the shamrock, one column per tick.
-      let colours: [HUDDotTint] = [.berry, .gold, .mint, .sky, .purple]
-      for distance in 6...15 {
-        let u = Double(distance - 6) / 9
-        let wave = pulse[distance - 6]
-        let bow = 5.8 - sin(.pi * u) * (1.2 + 3.3 * wave)
-        for (i, tint) in colours.enumerated() {
-          let strength = 0.2 + wave * (0.7 + 0.1 * cos(phase - 6 * u))
-          for along in [19 - distance, 20 + distance] {
-            let cross = bow + Double(i) * 0.87 - 1.5
-            let point = wide ? HUDVector(x: Double(along), y: cross)
-                             : HUDVector(x: cross, y: Double(along))
-            frame.blend(Float(strength), tint: tint, heat: Float(wave * 0.55), at: point)
-          }
-        }
+      // Keep the leaves separate. The gold bounces out of the pots in
+      // response to syllables without changing the clover's silhouette.
+      stamp(wide ? Self.shamrock : Self.uprightShamrock, centre(20), into: &frame, light: energy)
+      for side in [-1, 1] {
+        let wave = pulse[4]
+        let (x, y) = centre(20 + side * 11)
+        stamp(Self.pot, (x, y + 2), into: &frame, light: wave)
+        let rise = Int((wave * (2.3 + 0.7 * sin(phase + Double(side)))).rounded())
+        stamp(Self.coin, (x, y - 1 - rise), into: &frame, light: wave)
       }
-      for along in [3, 36] {
-        let (x, y) = centre(along)
-        let gold = pulse[11]
-        let jump = Int((2 * gold).rounded())
-        let position = wide ? (x, y - jump) : (x - jump, y)
-        stamp(Self.coin, position, into: &frame, light: gold)
+      glints(into: &frame, tint: .gold)
+    case .lunarNewYear:
+      // A string of red silk lanterns. Each one swings a little later.
+      for offset in -2...2 {
+        let wave = pulse[abs(offset) * 4]
+        let (x, y) = centre(20 + offset * 8)
+        let swing = Int((wave * sin(phase + Double(offset)) * 1.5).rounded())
+        let art = offset == 0 ? Self.lantern : Self.smallLantern
+        stamp(art, (x + (wide ? 0 : swing), y + (wide && offset != 0 ? swing : 0)),
+              into: &frame, light: wave)
       }
-      stamp(Self.shamrock, centre(20), into: &frame, light: energy)
+    case .midAutumn:
+      stamp(Self.moon, centre(20), into: &frame, light: energy)
+      // Clouds part around the rising moon as the voice gets louder.
+      for side in [-1, 1] {
+        let wave = pulse[3]
+        let drift = Int((wave * (3 + sin(phase))).rounded())
+        let (x, y) = centre(20 + side * (7 + drift), wide ? 5 + side : 4)
+        stamp(Self.cloud, (x, y), into: &frame, light: wave, petal: .sky)
+      }
+      glints(into: &frame, tint: .cream)
     case .dayOfTheDead:
       // Marigolds open beside a flower-crowned calavera. The two candles
       // flare a little later, following the syllable out to the edges.
@@ -92,11 +99,49 @@ struct HUDHolidayLights: Sendable {
   private static let smallHeart = [".pp.pp.", "pwrrrrp", "prrrrrp", ".prrrp.", "..prp..", "...p..."]
   private static let littleHeart = [".p.p.", "ppppp", ".ppp.", "..p.."]
   private static let tinyHeart = ["p.p", "ppp", ".p."]
+  private func glints(into frame: inout HUDDotFrame, tint: HUDDotTint) {
+    for (i, along) in [3, 14, 26, 36].enumerated() {
+      let outer = i == 0 || i == 3
+      let wave = pulse[outer ? 10 : 2]
+      let across = outer ? 4 : (i == 1 ? 1 : 7)
+      let (x, y) = frame.grid.isWide ? (along, across) : (across, along)
+      let flash = wave * (0.7 + 0.3 * sin(phase * 2 + Double(i)))
+      frame.add(Float(0.38 + 0.62 * flash), tint: tint, heat: Float(wave), row: y, column: x)
+      if flash > 0.4 {
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+          frame.add(Float(flash * 0.85), tint: tint, row: y + dy, column: x + dx)
+        }
+      }
+    }
+  }
+
   private static let shamrock = [
-    "...m.m...", "..mgmgm..", "..ggggg..", ".m.ggg.m.", "mgggmgggm",
-    ".ggggggg.", "mgg.g.ggm", ".g..g..g.", ".....g...",
+    ".....m.m.....",
+    "....mmggg....",
+    ".mm..ggg..mm.",
+    "mmgg..g..gggm",
+    ".ggggggggggg.",
+    "gggg..g..gggg",
+    ".gg...g...gg.",
+    ".......g.....",
+    "........gg...",
   ]
+  private static let uprightShamrock = [
+    "...m.m...", "..mmggg..", "...ggg...", "mm..g..mm", "mgg.g.ggg",
+    ".ggggggg.", "ggg.g.ggg", ".g..g..g.", ".....gg..",
+  ]
+  private static let pot = [".yoyoy.", "yyyyyyy", "gs...ss", "sg...ss", ".sssss."]
   private static let coin = [".y.", "ywy", ".y."]
+  private static let lantern = [
+    "....y....", "..yyyyy..", ".orororo.", "roroyoror", "rorwyoror",
+    ".oroyoro.", "..yyyyy..", "....r....", "...oyo...",
+  ]
+  private static let smallLantern = [".yyy.", "roror", "royor", "roror", ".yyy.", "..r..", "..y.."]
+  private static let moon = [
+    "...yyy...", ".yywwwyy.", ".ywwwwyo.", "ywwwwyyyo", "ywwywyyyo",
+    "ywwyyyoyo", ".yyyyyyo.", ".oyyyyo..", "...ooo...",
+  ]
+  private static let cloud = ["..ppp....", ".pwwwpp..", "wppppwwpp", "...vvv..."]
   private static let calavera = [
     "..oyryo..", ".rwvmvwr.", "wwwwwwwww", "w..wmw..w", "w..www..w",
     ".rww.wwr.", "..wwwww..", "..w.w.w..", "...www...",
@@ -120,6 +165,7 @@ struct HUDHolidayLights: Sendable {
         case "y": tint = .gold
         case "v": tint = .purple
         case "g": tint = .pine
+        case "s": tint = .spruce
         case "m": tint = .mint
         default: continue
         }

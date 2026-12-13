@@ -268,7 +268,7 @@ public enum HUDDotMatrix {
   public static func grid(for style: HUDStyle, position: HUDPosition) -> HUDDotGrid {
     switch style {
     case .bars, .sineWave, .oscilloscope, .hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora,
-         .newYear, .valentine, .stPatrick, .easter, .halloween, .dayOfTheDead:
+         .newYear, .valentine, .stPatrick, .easter, .halloween, .dayOfTheDead, .lunarNewYear, .midAutumn:
       // Only Yarn Cat needs a shorter upright field. Bars draw separately.
       return position.isVertical ? tallOscilloscopeGrid : wideOscilloscopeGrid
     case .yarnCat:
@@ -1444,7 +1444,7 @@ public struct HUDDotMatrixScene: Sendable {
       guard !reduceMotion else { return HUDSineWave.stillFrame(grid: grid) }
       return sineWave.frame(dt: step, level: level, grid: grid)
     case .hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora,
-         .newYear, .valentine, .stPatrick, .easter, .halloween, .dayOfTheDead:
+         .newYear, .valentine, .stPatrick, .easter, .halloween, .dayOfTheDead, .lunarNewYear, .midAutumn:
       if reduceMotion { return HUDLandscape.stillFrame(style: style, grid: grid) }
       return landscape.frame(style: style, dt: step, level: level)
     case .yarnCat:
