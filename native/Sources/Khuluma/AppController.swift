@@ -720,11 +720,18 @@ final class AppController: NSObject, NSApplicationDelegate {
     Log.write("status: cleared the saved-recording error now that recovery transcribed it")
   }
 
+  // Pin the calendar to the start of the take, including when a settings
+  // reload or a lock gesture redraws the indicator after midnight.
+  private func recordingStyle(_ hud: AppSettings.HUD) -> HUDStyle {
+    guard let take, hud.holidayThemes else { return hud.style }
+    return hud.recordingStyle(on: Date(timeIntervalSince1970: Double(take.startedEpochMs) / 1000))
+  }
+
   private func refreshStatus() {
     hud.update(phase: status.phase, recordingStartedAt: take?.startedAt,
                enabled: settingsModel.showRecordingHUD,
                position: settingsModel.hud.position, showTimer: settingsModel.hud.showTimer,
-               style: settingsModel.hud.style, palette: settingsModel.hud.palette,
+               style: recordingStyle(settingsModel.hud), palette: settingsModel.hud.palette,
                transcribingCasing: settingsModel.hud.transcribingCasing,
                cancelStyle: settingsModel.hud.cancelStyle,
                noSpeechStyle: settingsModel.hud.noSpeechStyle,
@@ -782,7 +789,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     // on screen; a hidden or already dismissed one stays down.
     if hudChanged {
       hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
-                    style: settings.hud.style, palette: settings.hud.palette,
+                    style: recordingStyle(settings.hud), palette: settings.hud.palette,
                     transcribingCasing: settings.hud.transcribingCasing,
                     cancelStyle: settings.hud.cancelStyle,
                     noSpeechStyle: settings.hud.noSpeechStyle)
@@ -813,7 +820,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     if hudChanged {
       hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
-                    style: settings.hud.style, palette: settings.hud.palette,
+                    style: recordingStyle(settings.hud), palette: settings.hud.palette,
                     transcribingCasing: settings.hud.transcribingCasing,
                     cancelStyle: settings.hud.cancelStyle,
                     noSpeechStyle: settings.hud.noSpeechStyle)

@@ -110,9 +110,10 @@ enum StatsSnapshot {
       shortcuts.page = .recording
       shortcuts.openDetails.insert("More shortcuts")
       save("settings-shortcuts", view: AnyView(SettingsView(model: shortcuts)), width: 560, height: 634)
-      for style in [HUDStyle.hearthBlueCore, .snowGlobe] {
+      for style in [HUDStyle.hearthBlueCore, .snowGlobe, .oscilloscope] {
         var indicatorFixture = UISettingsFixture()
         try indicatorFixture.save("hud.style", value: style.rawValue)
+        if style == .oscilloscope { try indicatorFixture.save("hud.holiday_themes", value: "true") }
         let indicator = try indicatorFixture.model()
         indicator.page = .recording
         indicator.setShowRecordingHUD(true)
@@ -492,6 +493,7 @@ private struct UISettingsFixture {
     let noSpeech = (object["no_speech_style"] as? String)
       .flatMap(HUDNoSpeechStyle.init(rawValue:)) ?? .flatline
     return AppSettings.HUD(position: position, showTimer: object["show_timer"] as? Bool ?? true,
+                           holidayThemes: object["holiday_themes"] as? Bool ?? false,
                            style: style, palette: palette, transcribingCasing: casing,
                            cancelStyle: cancel, noSpeechStyle: noSpeech)
   }
@@ -537,6 +539,7 @@ private struct UISettingsFixture {
     case "hud.position":
       guard HUDPosition(rawValue: value) != nil else { return }
       set("hud", key: "position", value: value)
+    case "hud.holiday_themes": set("hud", key: "holiday_themes", value: value == "true")
     case "hud.show_timer": set("hud", key: "show_timer", value: value == "true")
     case "hud.style":
       guard HUDStyle(rawValue: value) != nil else { return }

@@ -72,6 +72,7 @@ public enum AgentEditCommand {
       "hud.style": s.hud.style.rawValue,
       "hud.palette": s.hud.palette.rawValue,
       "hud.show_timer": s.hud.showTimer,
+      "hud.holiday_themes": s.hud.holidayThemes,
       "hud.cancel_style": s.hud.cancelStyle.rawValue,
       "hud.no_speech_style": s.hud.noSpeechStyle.rawValue,
       "hud.transcribing_casing": s.hud.transcribingCasing.rawValue,

@@ -5,10 +5,11 @@ extension SettingsView {
   private var indicatorSummary: String {
     let hud = model.hud
     let style: String
-    switch hud.style {
+    let current = hud.recordingStyle(on: model.indicatorDay)
+    switch current {
     case .hearthBlueCore: style = "Blue core"
     case .hearthBlue: style = "Blue flame"
-    default: style = hud.style.title
+    default: style = current.title
     }
     return style + " · " + hud.position.title + (hud.showTimer ? " · Timer" : "")
   }
@@ -121,6 +122,9 @@ extension SettingsView {
           SettingsRow("Indicator style", child: true, stacked: true) {
             indicatorPicker
           }
+          HolidayThemeRow(hud: model.hud, today: model.indicatorDay,
+                          enabled: setting("hud.holiday_themes", model.hud.holidayThemes))
+            .disabled(!model.editable)
           SettingsRow("Indicator colour", child: true, stacked: true) {
             KhulumaSegments(label: "Indicator colour",
                             options: HUDPalette.allCases.map {
@@ -160,6 +164,9 @@ extension SettingsView {
         }
       }
     }
+    .onAppear { model.indicatorDay = Date() }
+    .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in model.indicatorDay = Date() }
+    .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in model.indicatorDay = Date() }
   }
 
   private var indicatorPicker: some View {
@@ -220,6 +227,29 @@ extension SettingsView {
 
   private func microphoneLabel(_ option: MicrophoneChoice.Option) -> String {
     option.detail.map { "\(option.title) (\($0))" } ?? option.title
+  }
+}
+
+/// The picker above always previews the user's usual style. Show the
+/// temporary scene separately so switching it off has a predictable result.
+private struct HolidayThemeRow: View {
+  let hud: AppSettings.HUD
+  let today: Date
+  @Binding var enabled: Bool
+
+  var body: some View {
+    let active = enabled ? HUDHolidayCalendar.scene(on: today) : nil
+    let note = active.map { scene in
+      let end = HUDHolidayCalendar.lastDay(of: scene, from: today)
+      let date = end.formatted(.dateTime.day().month(.wide))
+      return scene.title + " through " + date + ". " + hud.style.title + " plays between holidays."
+    } ?? "Show seasonal scenes automatically, then return to your chosen style."
+    SettingsRow("Holiday themes", footnote: note, child: true) {
+      if let active {
+        IndicatorSample(style: active, palette: hud.palette).id(active)
+      }
+      Toggle("Holiday themes", isOn: $enabled).labelsHidden()
+    }
   }
 }
 

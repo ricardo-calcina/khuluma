@@ -6,7 +6,8 @@
 
 ## Unreleased
 
-- In Settings → Recording, choose Hearth, Aurora or Holidays. Try warm flames, a blue core with orange edges, or an all-blue flame. The seven holiday scenes include Christmas snow, New Year’s Eve fireworks and Halloween pumpkins. Click the indicator preview to replay a sample without using your microphone.
+- Turn on Holiday themes in Recording to see nine seasonal scenes on their dates. Your usual indicator returns between holidays. Look for a shamrock with bouncing coins, Lunar New Year lanterns and a Mid-Autumn moon.
+- In Settings → Recording, choose Hearth, Aurora or Holidays. Try warm flames, a blue core with orange edges, or an all-blue flame. Click the indicator preview to replay a sample without using your microphone.
 - In dark mode, chart bars run from orange to red instead of fading to tan at the bottom.
 - Stats now keeps summaries, plots and captions aligned across all six views and eases between charts and ranges.
 - In Stats › Hours, the bars now use all the space the app list leaves, and turning Show apps on or off or expanding the list eases between layouts. Turning Show apps off no longer blanks the chart while History is read again.

@@ -238,18 +238,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
   public struct HUD: Codable, Equatable, Sendable {
     public var position: HUDPosition = .bottom
     public var showTimer = true
+    public var holidayThemes = false
     public var style: HUDStyle = .bars
     public var palette: HUDPalette = .ember
     public var transcribingCasing: HUDTranscribingCasing = .title
     public var cancelStyle: HUDCancelStyle = .pulseX
     public var noSpeechStyle: HUDNoSpeechStyle = .flatline
     public init(position: HUDPosition = .bottom, showTimer: Bool = true,
-                style: HUDStyle = .bars, palette: HUDPalette = .ember,
+                holidayThemes: Bool = false, style: HUDStyle = .bars, palette: HUDPalette = .ember,
                 transcribingCasing: HUDTranscribingCasing = .title,
                 cancelStyle: HUDCancelStyle = .pulseX,
                 noSpeechStyle: HUDNoSpeechStyle = .flatline) {
       self.position = position
       self.showTimer = showTimer
+      self.holidayThemes = holidayThemes
       self.style = style
       self.palette = palette
       self.transcribingCasing = transcribingCasing
@@ -260,6 +262,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
       case position
       case showTimer = "show_timer"
+      case holidayThemes = "holiday_themes"
       case style
       case palette
       case transcribingCasing = "transcribing_casing"
@@ -273,6 +276,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
       let storedPosition = (try? c.decodeIfPresent(String.self, forKey: .position)) ?? nil
       position = storedPosition.flatMap(HUDPosition.init(rawValue:)) ?? .bottom
       showTimer = ((try? c.decodeIfPresent(Bool.self, forKey: .showTimer)) ?? nil) ?? true
+      holidayThemes = (try? c.decode(Bool.self, forKey: .holidayThemes)) ?? false
       let storedStyle = (try? c.decodeIfPresent(String.self, forKey: .style)) ?? nil
       style = storedStyle.flatMap(HUDStyle.init(rawValue:)) ?? .bars
       let storedPalette = (try? c.decodeIfPresent(String.self, forKey: .palette)) ?? nil

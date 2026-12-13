@@ -283,6 +283,9 @@ import Testing
     // Every existing settings.json (no `hud` at all) still reads the defaults.
     let plain = try SettingsStore.decode(Data(#"{"schema_version":1,"hotkey":"cmd+k"}"#.utf8))
     #expect(plain.hud == AppSettings.HUD())
+    #expect(!plain.hud.holidayThemes)
+    let malformed = try SettingsStore.decode(Data(#"{"schema_version":1,"hud":{"holiday_themes":"yes","style":"hearth"}}"#.utf8))
+    #expect(malformed.hud == AppSettings.HUD(style: .hearth))
     #expect(plain.hud.position == .bottom && plain.hud.showTimer && plain.hud.style == .bars)
     // The transcribing pill reads as a sentence unless told otherwise.
     #expect(plain.hud.transcribingCasing == .title)
@@ -416,10 +419,14 @@ import Testing
       }
       #expect(store.load().settings.hud.transcribingCasing == casing)
     }
+    try store.set("hud.holiday_themes", value: "true")
+    #expect(store.load().settings.hud.holidayThemes)
+    try store.set("hud.holiday_themes", value: "false")
+    #expect(!store.load().settings.hud.holidayThemes)
     // The refusal checks below use a known style, independent of menu order.
     try store.set("hud.style", value: HUDStyle.yarnCat.rawValue)
     let bad: [(String, String)] = [
-      ("hud.position", "centre"), ("hud.position", "Bottom"), ("hud.position", ""),
+      ("hud.holiday_themes", "yes"), ("hud.position", "centre"), ("hud.position", "Bottom"), ("hud.position", ""),
       ("hud.position", "left "), ("hud.show_timer", "yes"), ("hud.show_timer", ""),
       ("hud.style", "Bars"), ("hud.style", "yarn cat"), ("hud.style", "yarnCat"),
       ("hud.style", "oscilloscope "), ("hud.style", ""),

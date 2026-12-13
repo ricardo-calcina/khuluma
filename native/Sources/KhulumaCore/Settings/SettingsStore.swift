@@ -286,6 +286,8 @@ public struct SettingsStore: Sendable {
       return { $0.hud.position = position }
     case "hud.show_timer":
       let b = try bool(); return { $0.hud.showTimer = b }
+    case "hud.holiday_themes":
+      let b = try bool(); return { $0.hud.holidayThemes = b }
     case "hud.style":
       guard let style = HUDStyle(rawValue: value) else {
         let styles = HUDStyle.allCases.map(\.rawValue).joined(separator: ", ")

@@ -110,6 +110,7 @@ final class SettingsModel: ObservableObject {
   /// settings.json `hud`: the indicator's edge and its timer, refreshed when
   /// a config is adopted.
   @Published private(set) var hud = AppSettings.HUD()
+  @Published var indicatorDay = Date()
   var hudProvider: () -> AppSettings.HUD = { AppSettings.HUD() }
   /// `~` expansion, as the sound resolver applies it.
   var expandSoundPath: (String) -> String = { $0 }
