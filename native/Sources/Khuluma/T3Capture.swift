@@ -16,6 +16,17 @@ enum T3Capture {
   static let bundleID = StartingRoute.t3BundleID
   private static let manual = "AXManualAccessibility" as CFString
   private static var enabledByUs: NSRunningApplication?
+  private static let mismatchLock = NSLock()
+  private static var mismatchesLogged: Set<String> = []
+
+  /// T3 changed its composer markup if a focused text area fails these checks.
+  /// Log each fixed reason once per launch; never log field contents or URLs.
+  private static func logMismatch(_ reason: String) {
+    mismatchLock.lock()
+    let first = mismatchesLogged.insert(reason).inserted
+    mismatchLock.unlock()
+    if first { Log.write("t3 capture: focused text area did not match composer (\(reason))") }
+  }
 
   static func warm(_ app: NSRunningApplication) {
     dispatchPrecondition(condition: .onQueue(.main))
@@ -63,26 +74,31 @@ enum T3Capture {
     func read(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
       guard ContinuousClock.now < deadline, AXUIElementSetMessagingTimeout(node, 0.01) == .success
       else { return nil }
-      var value: CFTypeRef?
-      guard AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success else { return nil }
-      return value
+      return AXRead.attribute(node, name)
     }
     func element(_ node: AXUIElement, _ name: String) -> AXUIElement? {
-      guard let value = read(node, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-      return (value as! AXUIElement)
+      AXRead.element(read(node, name))
     }
     func hasClass(_ node: AXUIElement, _ name: String) -> Bool {
       (read(node, "AXDOMClassList") as? [String])?.contains(name) == true
     }
     let root = AXUIElementCreateApplication(app.processIdentifier)
     guard let field = pinned ?? element(root, kAXFocusedUIElementAttribute),
-          read(field, kAXRoleAttribute) as? String == kAXTextAreaRole,
-          hasClass(field, "composer-tiptap") else { return nil }
+          read(field, kAXRoleAttribute) as? String == kAXTextAreaRole else { return nil }
+    // Only a fresh capture of a focused T3 text area within the deadline counts
+    // as a markup mismatch. Timeouts and pinned re-reads stay quiet.
+    func mismatch(_ reason: String) -> (target: T3Target, focused: Bool?, hasText: Bool)? {
+      if pinned == nil, ContinuousClock.now < deadline { logMismatch(reason) }
+      return nil
+    }
+    guard hasClass(field, "composer-tiptap") else { return mismatch("no composer-tiptap class") }
 
     // Empty ProseMirror editors can report one character for the trailing
     // break. Require the empty paragraph and placeholder, never read AXValue.
     let length = read(field, kAXNumberOfCharactersAttribute) as? Int
-    guard let length, let children = read(field, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
+    guard let length, let children = read(field, kAXChildrenAttribute) as? [AXUIElement] else {
+      return mismatch("no character count or children")
+    }
     let paragraph = children.count == 1 && children.first.flatMap {
       read($0, kAXSubroleAttribute) as? String
     } == "AXEmptyGroup"
@@ -92,10 +108,11 @@ enum T3Capture {
     var node = field
     for _ in 0..<36 {
       guard let parent = element(node, kAXParentAttribute),
-            let role = read(parent, kAXRoleAttribute) as? String else { return nil }
+            let role = read(parent, kAXRoleAttribute) as? String else { return mismatch("ancestor unreadable") }
       if role == "AXWebArea" {
-        guard composer, let url = read(parent, kAXURLAttribute) as? URL,
-              let address = T3Address(url) else { return nil }
+        guard composer else { return mismatch("no group/composer-surface ancestor") }
+        guard let url = read(parent, kAXURLAttribute) as? URL,
+              let address = T3Address(url) else { return mismatch("web area address not recognised") }
         let active = app.isActive
         let focused: Bool? = active
           ? element(root, kAXFocusedUIElementAttribute).map { CFEqual($0, field) }
@@ -118,6 +135,6 @@ enum T3Capture {
       }
       node = parent
     }
-    return nil
+    return mismatch("no web area within 36 ancestors")
   }
 }

@@ -65,14 +65,10 @@ enum ScreenContext {
     var total = 0
     func full() -> Bool { total >= maxChars || monotonicMs() >= deadline }
     func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
-      guard !full() else { return nil }
-      var value: CFTypeRef?
-      guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
-      return value
+      full() ? nil : AXRead.attribute(element, attribute)
     }
     func element(_ owner: AXUIElement, _ attribute: String) -> AXUIElement? {
-      guard let value = value(owner, attribute), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-      return (value as! AXUIElement)
+      AXRead.element(value(owner, attribute))
     }
     func add(_ owner: AXUIElement, _ attribute: String) {
       guard let text = value(owner, attribute) as? String, !text.isEmpty else { return }

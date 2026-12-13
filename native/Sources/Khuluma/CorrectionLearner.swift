@@ -84,19 +84,11 @@ final class CorrectionLearner {
     start()
   }
 
-  private static func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
-    var result: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(element, key as CFString, &result) == .success else { return nil }
-    return result
-  }
-
   private static func focused(_ app: AXUIElement) -> AXUIElement? {
-    guard attribute(app, kAXFrontmostAttribute) as? Bool == true,
-          let element = attribute(app, kAXFocusedUIElementAttribute),
-          CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
-    let field = element as! AXUIElement
+    guard AXRead.attribute(app, kAXFrontmostAttribute) as? Bool == true,
+          let field = AXRead.element(AXRead.attribute(app, kAXFocusedUIElementAttribute)) else { return nil }
     guard AXUIElementSetMessagingTimeout(field, 0.03) == .success,
-          let role = attribute(field, kAXRoleAttribute) as? String,
+          let role = AXRead.attribute(field, kAXRoleAttribute) as? String,
           role == kAXTextAreaRole || role == kAXTextFieldRole else { return nil }
     var subrole: CFTypeRef?
     switch AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole) {
@@ -110,8 +102,8 @@ final class CorrectionLearner {
 
   private static func position(_ field: AXUIElement) -> (count: Int, selection: CFRange)? {
     var range = CFRange()
-    guard let count = attribute(field, kAXNumberOfCharactersAttribute) as? Int,
-          let value = attribute(field, kAXSelectedTextRangeAttribute),
+    guard let count = AXRead.attribute(field, kAXNumberOfCharactersAttribute) as? Int,
+          let value = AXRead.attribute(field, kAXSelectedTextRangeAttribute),
           CFGetTypeID(value) == AXValueGetTypeID(),
           AXValueGetValue(value as! AXValue, .cfRange, &range) else { return nil }
     return (count, range)

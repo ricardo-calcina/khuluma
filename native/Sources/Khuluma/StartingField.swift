@@ -59,7 +59,7 @@ struct StartingField {
           let field = element(application, kAXFocusedUIElementAttribute),
           let window = element(application, kAXFocusedWindowAttribute),
           let owner = element(field, kAXWindowAttribute), CFEqual(owner, window),
-          let role = attribute(field, kAXRoleAttribute) as? String,
+          let role = AXRead.attribute(field, kAXRoleAttribute) as? String,
           role == kAXTextAreaRole || role == kAXTextFieldRole else { return nil }
 
     var subrole: CFTypeRef?
@@ -78,7 +78,7 @@ struct StartingField {
     var node = field
     for _ in 0..<24 {
       guard ContinuousClock.now < deadline, let parent = element(node, kAXParentAttribute),
-            let role = attribute(parent, kAXRoleAttribute) as? String, role != "AXWebArea" else { return nil }
+            let role = AXRead.attribute(parent, kAXRoleAttribute) as? String, role != "AXWebArea" else { return nil }
       if CFEqual(parent, window) { return (window, field) }
       node = parent
     }
@@ -87,8 +87,8 @@ struct StartingField {
 
   private static func position(_ field: AXUIElement) -> Position? {
     var range = CFRange()
-    guard let count = attribute(field, kAXNumberOfCharactersAttribute) as? Int,
-          let value = attribute(field, kAXSelectedTextRangeAttribute),
+    guard let count = AXRead.attribute(field, kAXNumberOfCharactersAttribute) as? Int,
+          let value = AXRead.attribute(field, kAXSelectedTextRangeAttribute),
           CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cfRange, &range),
           range.location >= 0, range.location <= count, range.length >= 0,
           range.length <= count - range.location else { return nil }
@@ -96,14 +96,7 @@ struct StartingField {
   }
 
   private static func element(_ object: AXUIElement, _ key: String) -> AXUIElement? {
-    guard let value = attribute(object, key), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-    let result = value as! AXUIElement
+    guard let result = AXRead.element(AXRead.attribute(object, key)) else { return nil }
     return AXUIElementSetMessagingTimeout(result, 0.015) == .success ? result : nil
-  }
-
-  private static func attribute(_ object: AXUIElement, _ key: String) -> CFTypeRef? {
-    var value: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(object, key as CFString, &value) == .success else { return nil }
-    return value
   }
 }

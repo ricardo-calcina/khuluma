@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recording copies microphone audio into a fixed buffer without waiting on other work, so a busy Mac is less likely to cause a gap. If that buffer ever fills, Khuluma keeps the audio before it and marks the recording incomplete.
+- If T3 Code changes its chat box so Khuluma no longer recognises it, the log now says which check failed.
+
 - Fixed a case where Cohere repeated phrases at chunk boundaries in long recordings with similar sentences.
 
 - If live transcription falls more than a minute behind, Khuluma limits extra audio copies and transcribes the full recording when you stop.
