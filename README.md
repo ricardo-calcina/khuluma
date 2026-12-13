@@ -23,7 +23,7 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 - Pick up: T3 preview and attachment checks passed in a disposable chat · next: verify T3 desktop cold launch and real Codex question focus before promotion (#2893), measure warm Cohere deliveries and build 590+ first audio without pre-roll (#2908) once available · branch: main.
 - Open work is on the shared `vb` board: `vb tasks --label project=khuluma` for what an agent can do, `proj/waiting-on-ricardo` (label `status=awaiting_approval`) for what only Ricardo can decide or test.
 - Open: his trial of round 2, exploring a future 8-bit/chibi pixel-art mini-game style for Yarn Cat beyond dot-matrix, the Apple Developer Program then phase 2 (Developer ID signing, notarised .dmg with Sparkle), and the khuluma.app site.
-- Rollback: build 607 is the one copy kept, in `~/Applications/.khuluma-app.7x737v/previous.app`; older copies were binned on 2026-12-13. Anything earlier is rebuilt from git.
+- Rollback: the build script keeps the one previous bundle in `~/Applications/.khuluma-app.*/previous.app` (now build 607). Anything earlier is rebuilt from its commit.
 
 ## Decisions
 
@@ -97,7 +97,7 @@ open ~/Applications/Khuluma.app
 
 On first launch, allow Khuluma to use the microphone for recording and Accessibility for pasting. If either is off, open **System Settings → Privacy & Security**, select **Microphone** or **Accessibility** and enable Khuluma. Wait for the local model download to finish before your first dictation.
 
-After pulling changes, run `tools/build-khuluma-app.sh` again. It requests a graceful quit before replacement and relaunches an app that was running. Khuluma saves queued takes and drains its work; the helper waits up to 60 seconds and refuses replacement if the app stays open. The previous bundle is kept for rollback.
+After pulling changes, run `tools/build-khuluma-app.sh` again. It requests a graceful quit before replacement and relaunches an app that was running. Khuluma saves queued takes and drains its work; the helper waits up to 60 seconds and refuses replacement if the app stays open. The previous bundle is kept for rollback, one copy only: `~/Applications/.khuluma-app.*/previous.app`. To go back further, check out the commit you want and run the script again; each `launch:` line in `app.log` names the build's commit.
 
 The bundle ID is `com.ricardo-nth.khuluma`, signed with a dedicated `Khuluma Local Code Signing` identity so rebuilds keep the macOS permissions.
 

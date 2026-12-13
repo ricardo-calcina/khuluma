@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Assemble Khuluma.app. Preview requires a fresh explicit output; installation
-# preserves the previous verified bundle for rollback and never creates a key.
+# preserves the previous verified bundle for rollback (one copy; older ones
+# are removed after a successful install) and never creates a key.
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PKG="$ROOT/native"
@@ -388,7 +389,20 @@ if [[ "$INSTALL" == 1 ]]; then
 else
   echo "Preview ready: $OUT (no app launch or service registration)"
 fi
-[[ "$previous" == 0 ]] || echo "Previous app retained for rollback: $transaction/previous.app"
+if [[ "$previous" == 1 ]]; then
+  echo "Previous app retained for rollback: $transaction/previous.app"
+  # Keep one rollback copy. Earlier installs' copies go once this install has
+  # succeeded; anything older is rebuilt from its commit. Only a directory
+  # holding nothing but previous.app is removed: a recovery workspace with a
+  # candidate or a failed bundle is left for a person to look at.
+  for old in "$parent"/.khuluma-app.*; do
+    [[ "$old" != "$transaction" && -d "$old" && ! -L "$old" && -O "$old" ]] || continue
+    [[ "$(ls -A "$old")" == "previous.app" ]] || continue
+    rm -rf -- "$old"
+    echo "Older rollback copy removed: $old"
+  done
+fi
+echo "To go back further: git checkout <commit> in $ROOT and run this script again (app.log's launch: line names each build's commit)."
 # The release build tree (~1.2 GB) is only needed to inspect a failed build;
 # after a verified success keep the source snapshot and staged bundle, not it.
 # KHULUMA_KEEP_BUILD=1 keeps it too.

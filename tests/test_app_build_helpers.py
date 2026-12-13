@@ -245,7 +245,7 @@ def main() -> int:
     def case(name: str, *, mode: str = "preview", settings: dict | None = None,
              identity: str | None = None, existing: str | None = None, output_kind: str = "fresh",
              explicit_out: bool = True, existing_executable: str = "Khuluma",
-             extra_args: tuple = (), expected: int = 0, verify=None) -> None:
+             extra_args: tuple = (), expected: int = 0, older_copies: bool = False, verify=None) -> None:
         root = run / name
         root.mkdir(mode=0o700)
         shutil.copytree(template, root / "fixture", symlinks=True)
@@ -266,6 +266,11 @@ def main() -> int:
             output = root / "alias/Preview.app"
         if existing:
             make_bundle(output, identifier=existing, executable=existing_executable)
+            if older_copies:
+                # An earlier install's rollback copy, and a recovery workspace.
+                make_bundle(output.parent / ".khuluma-app.older1/previous.app", identifier=existing)
+                make_bundle(output.parent / ".khuluma-app.failed1/candidate.app", identifier=existing)
+                (root / "older-copies").touch()
         if output_kind == "symlink":
             target = root / "original-target"
             target.mkdir()
@@ -366,7 +371,11 @@ def main() -> int:
         settings = json.loads((root / "settings.json").read_text())
         assert commands.count("open") == int(bool(settings.get("running"))), "unexpected app launch count"
         previous = [path / "previous.app" for path in output.parent.glob(".khuluma-app.*")]
-        assert len(previous) == 1 and inspect_bundle(previous[0]) == "original", "verified previous app was not retained"
+        previous = [path for path in previous if path.exists()]
+        assert len(previous) == 1 and inspect_bundle(previous[0]) == "original", "exactly one rollback copy, the app just replaced, must remain"
+        assert not (output.parent / ".khuluma-app.older1").exists(), "older rollback copy was not removed"
+        if (root / "older-copies").exists():
+            assert (output.parent / ".khuluma-app.failed1/candidate.app").exists(), "a recovery workspace must be left alone"
 
     def original_untouched_before_lifecycle(root, output, events, result):
         original_retained(root, output, events, result)
@@ -460,7 +469,7 @@ def main() -> int:
     case("preview-copy-failure-retained", settings={"copy_failure": True}, expected=1)
     case("preview-candidate-verification-failure", settings={"candidate_verify_failure": True}, expected=1)
     case("preview-output-race-retained", settings={"race_on_build": True}, expected=1, verify=build_race_retained)
-    case("install-existing-idle", mode="install", existing="com.ricardo-nth.khuluma", verify=install_new)
+    case("install-existing-idle", mode="install", existing="com.ricardo-nth.khuluma", older_copies=True, verify=install_new)
     case("install-existing-running", mode="install", existing="com.ricardo-nth.khuluma", settings={"running": True}, verify=install_new)
     case("install-unrelated-bundle-rejected", mode="install", existing="org.unrelated.application", expected=1, verify=original_retained)
     case("install-sign-failure-keeps-original", mode="install", existing="com.ricardo-nth.khuluma", settings={"sign_failure": True}, expected=1, verify=original_untouched_before_lifecycle)
