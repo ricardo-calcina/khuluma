@@ -658,13 +658,16 @@ struct ProvisionerLockTests {
 struct DaemonReadinessTests {
   private actor SlowLoad: DaemonRequestHandling {
     var loaded = false
+    private var released = false
+    /// Ends the load. Until then it is still loading however slow the machine is.
+    func release() { released = true }
     func handle(_ request: DaemonRequest) async -> DaemonResponse {
       switch request.op {
       case .ping:
         return DaemonResponse(id: request.id, ok: true, version: "0.3.0", activeRequests: 1, pid: 1, generation: "g",
                               modelLoaded: loaded ? .init(path: "/m", version: "v3") : nil)
       case .warmup, .transcribe:
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        while !released { try? await Task.sleep(nanoseconds: 20_000_000) }
         loaded = true
         return DaemonResponse(id: request.id, ok: true, text: "hello")
       }
@@ -673,7 +676,8 @@ struct DaemonReadinessTests {
 
   @Test func aLoadLongerThanTheTakeTimeoutIsNotReady() async throws {
     let path = NSTemporaryDirectory() + "khuluma-\(UUID().uuidString.prefix(8)).sock"
-    let server = UnixSocketServer(socketPath: path, handler: SlowLoad())
+    let load = SlowLoad()
+    let server = UnixSocketServer(socketPath: path, handler: load)
     try server.start()
     defer { server.stop() }
     let client = DaemonClient(socketPath: path)
@@ -685,10 +689,11 @@ struct DaemonReadinessTests {
           continuation.resume(returning: "no error" as String?)
         } catch {
           continuation.resume(returning: DaemonReadiness.notReadyReason(
-            error, modelPath: "/m", modelVersion: "v3", statusAfter: { client.status(timeout: 1) }))
+            error, modelPath: "/m", modelVersion: "v3", statusAfter: { client.status(timeout: 30) }))
         }
       }
     }
+    await load.release()
     #expect(reason == "speech model still loading")
   }
 
