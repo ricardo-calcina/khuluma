@@ -3,6 +3,8 @@ import SwiftUI
 
 struct ModelPerformanceView: View {
   let data: HistoryInsights
+  let height: CGFloat
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private final class Selection: ObservableObject {
     @Published var transcription = false
   }
@@ -11,62 +13,51 @@ struct ModelPerformanceView: View {
 
   var body: some View {
     let rows = transcription ? data.transcription : data.delivery
-    VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Text("Model performance").font(.headline)
-        Spacer()
-        KhulumaSegments(label: "Timing", options: [(false, "Stop to delivery"), (true, "Transcription")],
-                        selection: $selection.transcription, size: .small, compact: true)
-      }
+    let summary = transcription
+      ? "Transcribing after stop · Live can start earlier"
+      : "Stop to delivery includes cleanup and paste"
+    ChartSlot(height: height, summary: summary) {
+      KhulumaSegments(label: "Timing", options: [(false, "Stop to delivery"), (true, "Transcription")],
+                      selection: $selection.transcription, size: .small, compact: true)
+    } plot: {
       if rows.isEmpty {
         Text("No original dictations with these timings in recent History.")
           .font(.callout).foregroundStyle(.secondary)
       } else {
-        Text(transcription
-          ? "Time spent transcribing after you stop. Live transcription can start earlier."
-          : "Time from stopping to delivery, including cleanup and paste.")
-          .font(.callout).foregroundStyle(.secondary)
         let peak = max(1, rows.map(\.medianMs).max() ?? 1)
-        VStack(spacing: 9) {
+        let available = height - ChartSlotMetrics.chrome
+        let rowHeight = min(44, max(22, available / CGFloat(rows.count + 1)))
+        VStack(spacing: 0) {
           HStack(spacing: 10) {
-            Ink.label("Model").frame(width: 120, alignment: .leading)
+            Ink.label("Model").frame(width: 148, alignment: .leading)
+            Spacer(minLength: 0)
             Ink.label("Takes").frame(width: 44, alignment: .trailing)
             Ink.label("Recording").frame(width: 76, alignment: .trailing).help("Median recording length")
-            Spacer()
             Ink.label("Median").frame(width: 68, alignment: .trailing)
             Ink.label("P95").frame(width: 68, alignment: .trailing)
               .help("95% of takes finished within this time.")
           }
+          .frame(height: rowHeight)
           ForEach(rows) { row in
             let recording = duration(row.medianRecordingMs)
             let median = duration(row.medianMs)
             let tail = row.p95Ms.map { duration(Double($0)) }
-            HStack(spacing: 10) {
-              Text(row.id).lineLimit(1).frame(width: 120, alignment: .leading).help(row.id)
+            ChartRow(name: row.id, fraction: CGFloat(row.medianMs / peak), trackHeight: 8) {
               Text(row.takes.formatted()).frame(width: 44, alignment: .trailing)
               Text(recording).foregroundStyle(.secondary).frame(width: 76, alignment: .trailing)
-              GeometryReader { proxy in
-                Capsule().fill(Ink.track)
-                  .overlay(alignment: .leading) {
-                    Capsule().fill(Ember.horizontal)
-                      .frame(width: max(2, proxy.size.width * CGFloat(row.medianMs / peak)))
-                  }
-              }
-              .frame(height: 6)
               Text(median).fontWeight(.semibold).frame(width: 68, alignment: .trailing)
               Text(tail ?? "–").frame(width: 68, alignment: .trailing)
             }
-            .font(.callout).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-            .accessibilityElement(children: .ignore)
+            .frame(height: rowHeight)
+            .minimumScaleFactor(0.8)
             .accessibilityLabel("\(row.id), \(row.takes) takes, median recording \(recording), median wait \(median), 95th percentile \(tail ?? "unavailable")")
           }
         }
-        .padding(12)
-        .background(Surface.well, in: RoundedRectangle(cornerRadius: 10))
-        Text("Recent History · Original takes only · Recording shows the median length · P95 needs 20 takes")
-          .font(.caption).foregroundStyle(.secondary)
       }
+    } footer: {
+      Text("Median wait · Original takes only · Recording shows the median length · P95 needs 20 takes")
     }
+    .animation(ChartMotion.animation(reduceMotion), value: transcription)
   }
 
   private func duration(_ ms: Double) -> String {

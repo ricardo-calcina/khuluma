@@ -64,6 +64,8 @@ private struct StatsContent: View {
     .frame(minHeight: minimumHeight, alignment: .top)
   }
 
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   private var activitySection: some View {
     VStack(alignment: .leading, spacing: 10) {
       if model.refreshFailed {
@@ -85,6 +87,7 @@ private struct StatsContent: View {
         HistoryInsightsView(updatedAt: model.updatedAt, fixture: model.fixture, chartHeight: chartBodyHeight,
                             performance: model.activityView == .models, previewApps: model.previewApps)
           .frame(minHeight: chartBodyHeight, alignment: .top)
+          .transition(.chart)
       } else {
         switch stats.dailyStatus {
         case nil, "unreadable":
@@ -94,7 +97,8 @@ private struct StatsContent: View {
           if stats.dailyStatus == "not_started" {
             Notice(symbol: "calendar.badge.clock", text: "Daily stats start with your next dictation.")
           }
-          Activity(stats: stats, rangeDays: $model.rangeDays, view: $model.activityView, cellHeight: cellHeight)
+          Activity(stats: stats, rangeDays: $model.rangeDays, view: $model.activityView, cellHeight: cellHeight, chartHeight: chartBodyHeight)
+            .transition(.chart)
           if !stats.coverageComplete {
             Notice(symbol: "info.circle",
                    text: "\(stats.untrackedDeliveries.formatted()) dictation\(stats.untrackedDeliveries == 1 ? " was" : "s were") "
@@ -103,6 +107,8 @@ private struct StatsContent: View {
         }
       }
     }
+    .animation(ChartMotion.animation(reduceMotion), value: model.activityView)
+    .animation(ChartMotion.animation(reduceMotion), value: model.rangeDays)
   }
 
   private var recent: Bool { model.activityView == .hours || model.activityView == .models }
@@ -115,7 +121,7 @@ private struct StatsContent: View {
   }
 
   private var chartBodyHeight: CGFloat {
-    Heatmap.monthRow + 7 * (cellHeight + Heatmap.gap) + 51
+    Heatmap.monthRow + 7 * (cellHeight + Heatmap.gap) + ChartSlotMetrics.chrome
   }
 
   private var progressSection: some View {
@@ -222,7 +228,7 @@ private struct Activity: View {
   /// The chart area, the same for every range and view so the panel never
   /// jumps: the heatmap's month row and seven rows of cells.
   let cellHeight: CGFloat
-  private var chartHeight: CGFloat { Heatmap.monthRow + 7 * (cellHeight + Heatmap.gap) }
+  let chartHeight: CGFloat
 
   /// Cells stay near square; the heatmap is centred when the weeks don't
   /// need the full width.
@@ -236,18 +242,12 @@ private struct Activity: View {
     let range = stats.range(days: rangeDays)
     let weeks = stats.heatmap(days: rangeDays)
     let days = weeks.joined().filter { $0.state != .outsideRange && $0.state != .future }
-    VStack(alignment: .leading, spacing: 8) {
-      // The range's totals, or the hovered day's figures in their place. A
-      // fixed frame and no scaling, so the text can never move anything.
-      Text(hover.week.map(Format.weekLine)
-           ?? hover.cell.map { Format.cellLine($0, coverageComplete: stats.coverageComplete) }
-           ?? Format.rangeLine(range, since: stats.dailySince))
-        .font(.callout)
-        .monospacedDigit()
-        .foregroundStyle(hover.cell == nil && hover.week == nil ? .secondary : .primary)
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .frame(width: Self.width, height: 18, alignment: .leading)
+    let summary = hover.week.map(Format.weekLine)
+      ?? hover.cell.map { Format.cellLine($0, coverageComplete: stats.coverageComplete) }
+      ?? Format.rangeLine(range, since: stats.dailySince)
+    ChartSlot(height: chartHeight, summary: summary, inspecting: hover.cell != nil || hover.week != nil) {
+      EmptyView()
+    } plot: {
       Group {
         switch view {
         case .hours, .models: EmptyView()
@@ -261,27 +261,27 @@ private struct Activity: View {
                       pace: view == .pace, average: range.wordsPerMinute, hover: hover)
         }
       }
-      .frame(width: Self.width, height: chartHeight, alignment: .top)
-      .padding(.top, 2)
-      // Keep the same height when switching charts.
-      HStack {
-        if view == .pace, let average = range.wordsPerMinute {
-          DashedRule().frame(width: 22, height: 1).accessibilityHidden(true)
-          Text("Range average: \(average) WPM").font(.caption).foregroundStyle(.secondary)
-        }
+      .id(view)
+      .id(rangeDays)
+      .transition(.chart)
+    } footer: {
+      switch view {
+      case .heatmap:
+        Text("Dictations per day")
         Spacer()
-        if view == .weeks || view == .pace {
-          Text(view == .weeks ? "Words per week" : "Speaking pace per week")
-            .font(.caption).foregroundStyle(.secondary)
-          Text("·  * Partial week")
-            .font(.caption).foregroundStyle(.secondary)
-        } else {
-          Legend(showUntracked: weeks.joined().contains { $0.state == .untracked })
-            .opacity(view == .heatmap ? 1 : 0)
-            .accessibilityHidden(view != .heatmap)
+        Legend(showUntracked: weeks.joined().contains { $0.state == .untracked })
+      case .bars:
+        Text("Words per day")
+      case .weeks, .pace:
+        Text(view == .weeks ? "Words per week" : "Speaking pace per week")
+        Text("·  * Partial week")
+        if view == .pace, let average = range.wordsPerMinute {
+          Spacer()
+          DashedRule().frame(width: 22, height: 1).accessibilityHidden(true)
+          Text("Range average: \(average) WPM")
         }
+      case .hours, .models: EmptyView()
       }
-      .frame(height: 15)
     }
     .onChange(of: stats) { hover.reset() }
     .onChange(of: view) { hover.reset() }
@@ -394,76 +394,23 @@ private struct HeatCell: View {
   }
 }
 
-/// Words per day, one bar a day, sharing the heatmap's hover line and its
-/// space. Drawn by hand: it is only bars and two axes.
 private struct WordsPerDay: View {
   let days: [UsageStats.Cell]
   let today: CivilDate
   let rangeDays: Int
   @ObservedObject var hover: Hover
 
-  /// The y-axis labels' column and the x-axis labels' row.
-  static let axisWidth: CGFloat = 40
-  static let axisHeight: CGFloat = 16
-
   var body: some View {
-    let ticks = Self.ticks(peak: days.map(\.words).max() ?? 0)
-    let top = CGFloat(ticks.last ?? 1)
-    GeometryReader { proxy in
-      let plot = proxy.size.height - Self.axisHeight
-      HStack(alignment: .top, spacing: 6) {
-        // Y axis: word counts, centred on their gridlines.
-        ZStack(alignment: .topTrailing) {
-          ForEach(ticks, id: \.self) { tick in
-            Text(Self.short(tick))
-              .font(.caption2).monospacedDigit()
-              .foregroundStyle(.secondary)
-              .frame(width: Self.axisWidth - 6, height: 12, alignment: .trailing)
-              .offset(y: plot * (1 - CGFloat(tick) / top) - 6)
-          }
-        }
-        .frame(width: Self.axisWidth - 6, height: plot, alignment: .topTrailing)
-        VStack(spacing: 0) {
-          ZStack(alignment: .top) {
-            ForEach(ticks, id: \.self) { tick in
-              Rectangle().fill(tick == 0 ? Ink.rule : Ink.rule.opacity(0.6)).frame(height: 1)
-                .offset(y: plot * (1 - CGFloat(tick) / top) - (tick == 0 ? 1 : 0.5))
-            }
-            HStack(alignment: .bottom, spacing: days.count > 45 ? 1 : 2) {
-              ForEach(days, id: \.date) { cell in
-                ZStack(alignment: .bottom) {
-                  Color.clear
-                  if cell.words > 0 {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                      .fill(Ember.vertical)
-                      .modifier(BarOpacity(highlighted: hover.cell?.date == cell.date || cell.date == today))
-                      .frame(height: max(2, plot * CGFloat(cell.words) / top))
-                  }
-                }
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .onHover { hover.update(cell, inside: $0) }
-              }
-            }
-            .frame(height: plot)
-          }
-          .frame(height: plot, alignment: .top)
-          // X axis: a date every week or two, ending on today.
-          HStack(spacing: days.count > 45 ? 1 : 2) {
-            ForEach(Array(days.enumerated()), id: \.element.date) { index, cell in
-              Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
-                // The last label ends at today's bar, so it stays inside.
-                .overlay(alignment: index == days.count - 1 ? .topTrailing : .top) {
-                  if Self.labelled(index: index, count: days.count, rangeDays: rangeDays) {
-                    Text(Format.shortDate(cell.date))
-                      .font(.caption2).foregroundStyle(.secondary)
-                      .fixedSize()
-                      .padding(.top, 4)
-                  }
-                }
-            }
-          }
-          .frame(height: Self.axisHeight, alignment: .top)
+    ChartPlot(ticks: ChartScale.ticks(peak: days.map(\.words).max() ?? 0), count: days.count) { plot in
+      HStack(spacing: 0) {
+        ForEach(Array(days.enumerated()), id: \.element.date) { index, cell in
+          ChartBar(amount: plot.amount(cell.words), current: cell.date == today,
+                   highlighted: hover.cell?.date == cell.date)
+            .frame(width: plot.column, height: plot.height)
+            .chartLabel(Self.labelled(index: index, count: days.count, rangeDays: rangeDays)
+                        ? Format.shortDate(cell.date) : nil, alignment: index == days.count - 1 ? .bottomTrailing : .bottom)
+            .contentShape(Rectangle())
+            .onHover { hover.update(cell, inside: $0) }
         }
       }
     }
@@ -479,20 +426,6 @@ private struct WordsPerDay: View {
     return fromEnd % step == 0 && index >= step / 3
   }
 
-  /// Three or four round steps from zero to just above the peak.
-  static func ticks(peak: Int) -> [Int] {
-    guard peak > 0 else { return [0, 100] }
-    let raw = Double(peak) / 3
-    let magnitude = pow(10, floor(log10(raw)))
-    let step = max(1, Int([1, 2, 2.5, 5, 10].map { $0 * magnitude }.first { $0 >= raw } ?? 10 * magnitude))
-    let top = Int((Double(peak) / Double(step)).rounded(.up)) * step
-    return Array(stride(from: 0, through: top, by: step))
-  }
-
-  static func short(_ value: Int) -> String {
-    value >= 1000 ? (value % 1000 == 0 ? "\(value / 1000)k" : String(format: "%.1fk", Double(value) / 1000))
-      : "\(value)"
-  }
 }
 
 /// One column per locale week. Missing pace is a break in the line, never a
@@ -514,57 +447,41 @@ private struct WeeklyChart: View {
     let samples = values
     let points = samples.compactMap { $0 }
     let ticks = pace ? UsageStats.paceTicks(points + [average].compactMap { $0 })
-                     : WordsPerDay.ticks(peak: points.max() ?? 0)
-    let baseline = ticks.first ?? 0
-    GeometryReader { proxy in
-      let height = proxy.size.height - 24
-      let width = (proxy.size.width - WordsPerDay.axisWidth) / CGFloat(max(1, weeks.count))
-      let scale = height / CGFloat((ticks.last ?? 1) - baseline)
+                     : ChartScale.ticks(peak: points.max() ?? 0)
+    return ChartPlot(ticks: ticks, count: weeks.count) { plot in
+      let height = plot.height
+      let width = plot.column
       ZStack(alignment: .topLeading) {
-        ForEach(ticks, id: \.self) { tick in
-          HStack(spacing: 6) {
-            Text(WordsPerDay.short(tick)).font(.caption2).monospacedDigit()
-              .foregroundStyle(.secondary)
-              .frame(width: WordsPerDay.axisWidth - 6, alignment: .trailing)
-            Rectangle().fill(Ink.rule).frame(height: 1)
-          }
-          .frame(height: 12)
-          .offset(y: height - scale * CGFloat(tick - baseline) - 6)
-          .accessibilityHidden(true)
-        }
         if pace {
           if let average {
             DashedRule()
               .frame(height: 1)
-              .padding(.leading, WordsPerDay.axisWidth)
-              .offset(y: height - CGFloat(average - baseline) * scale)
+              .offset(y: height - plot.amount(average))
               .accessibilityHidden(true)
           }
           Path { path in
             var connected = false
             for (index, value) in samples.enumerated() {
               guard let value else { connected = false; continue }
-              let point = CGPoint(x: width * (CGFloat(index) + 0.5), y: height - CGFloat(value - baseline) * scale)
+              let point = CGPoint(x: width * (CGFloat(index) + 0.5), y: height - plot.amount(value))
               if connected { path.addLine(to: point) } else { path.move(to: point) }
               connected = true
             }
           }
           .stroke(Ember.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-          .offset(x: WordsPerDay.axisWidth)
           .accessibilityHidden(true)
         }
         HStack(alignment: .top, spacing: 0) {
           ForEach(weeks.indices, id: \.self) { index in
             column(index: index, value: samples[index], width: width, height: height,
-                   amount: CGFloat((samples[index] ?? baseline) - baseline) * scale)
+                   amount: plot.amount(samples[index]))
           }
         }
-        .padding(.leading, WordsPerDay.axisWidth)
         if !samples.contains(where: { $0 != nil }) {
           Text(pace ? "No speaking pace recorded in this range." : "No weekly totals recorded in this range.")
             .font(.callout).foregroundStyle(.secondary)
             .padding(8).background(Surface.canvas, in: RoundedRectangle(cornerRadius: 6))
-            .frame(width: proxy.size.width, height: height)
+            .frame(width: plot.width, height: height)
         }
       }
     }
@@ -582,7 +499,7 @@ private struct WeeklyChart: View {
     }
     let showDate = partial || width >= 56 || (!adjacentPartial && (weeks.count - 1 - index).isMultiple(of: 2))
     return ZStack(alignment: .bottom) {
-      if highlighted {
+      if highlighted && pace {
         RoundedRectangle(cornerRadius: 5).fill(Ember.selection)
       }
       if let value {
@@ -597,25 +514,17 @@ private struct WeeklyChart: View {
             .frame(width: highlighted ? 11 : 8, height: highlighted ? 11 : 8)
             .overlay(Circle().stroke(Surface.canvas, lineWidth: 1.5))
             .offset(y: (highlighted ? 5.5 : 4) - amount)
-        } else if value > 0 {
-          RoundedRectangle(cornerRadius: 4).fill(Ember.vertical)
-            .modifier(BarOpacity(highlighted: highlighted || index == weeks.count - 1))
-            .frame(width: min(54, width * 0.72), height: max(2, amount))
         } else {
-          Text("0").font(.caption2).foregroundStyle(.secondary).padding(.bottom, 3)
+          ChartBar(amount: amount, current: index == weeks.count - 1, highlighted: highlighted)
         }
       } else if !pace {
         Text(week.trackedDays == 0 ? "–" : "·").foregroundStyle(.secondary).padding(.bottom, 3)
       }
     }
     .frame(width: width, height: height, alignment: .bottom)
-    .overlay(alignment: .bottom) {
-      if showDate {
-        Text(Format.shortDate(week.start) + (partial ? "*" : ""))
-          .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-          .minimumScaleFactor(0.7).offset(y: 18)
-      }
-    }
+    .chartLabel(showDate ? Format.shortDate(week.start) + (partial ? "*" : "") : nil,
+                alignment: width >= 56 ? .bottom : index == 0 ? .bottomLeading
+                  : index == weeks.count - 1 ? .bottomTrailing : .bottom)
     .contentShape(Rectangle())
     .onHover { inside in
       if inside { hover.week = week }
@@ -654,7 +563,7 @@ private struct Legend: View {
       ForEach(1...4, id: \.self) { level in
         RoundedRectangle(cornerRadius: 3).fill(HeatColor.fill(level)).frame(width: 11, height: 11)
       }
-      Text("More dictations")
+      Text("More")
     }
     .font(.caption)
     .foregroundStyle(.secondary)

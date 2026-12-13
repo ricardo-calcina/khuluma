@@ -12,7 +12,7 @@ struct HistoryInsightsView: View {
 
   /// One curve for every change of this chart's layout, so the bars, the
   /// app list and the sections below it move together.
-  private var motion: Animation? { reduceMotion ? nil : .smooth(duration: 0.38) }
+  private var motion: Animation? { ChartMotion.animation(reduceMotion) }
 
   init(updatedAt: Date?, fixture: Bool, chartHeight: CGFloat, performance: Bool = false,
        previewApps: Bool = false) {
@@ -31,12 +31,12 @@ struct HistoryInsightsView: View {
     VStack(alignment: .leading, spacing: 0) {
       if performance {
         if let data = model.data, data.count > 0 {
-          ModelPerformanceView(data: data)
+          ModelPerformanceView(data: data, height: chartHeight).transition(.chart)
         } else {
           Text(model.message).font(.callout).foregroundStyle(.secondary)
         }
       } else {
-        activity
+        activity.transition(.chart)
       }
     }
     .task(id: Request(updatedAt: updatedAt, includeApps: model.showApps)) {
@@ -45,99 +45,74 @@ struct HistoryInsightsView: View {
   }
 
   private var activity: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Text("Time of day").font(.headline)
-        Spacer()
-        Toggle("Show apps", isOn: Binding(get: { model.showApps }, set: { on in
-          withAnimation(motion) { model.setShowApps(on) }
-        }))
-          .toggleStyle(.switch).controlSize(.small).tint(Ember.accent)
-          .help("Show destination names from recent History here. No separate app log is kept.")
-      }
-      if let data = model.data, let first = data.first, let last = data.last {
-        Text(coverage(data.count, first: first, last: last))
-          .font(.caption).foregroundStyle(.secondary)
-          .help("Local time when entries were saved. Uses up to the latest \(HistoryInsights.fileLimit) History files, excluding failed pastes.")
-        hours(data.hours)
-        if model.showApps, !data.apps.isEmpty {
-          destinations(data).transition(.opacity)
+    ChartSlot(height: chartHeight, summary: summary) {
+      Toggle("Show apps", isOn: Binding(get: { model.showApps }, set: { on in
+        withAnimation(motion) { model.setShowApps(on) }
+      }))
+        .toggleStyle(.switch).controlSize(.small).tint(Ember.accent)
+        .help("Show destination names from recent History here. No separate app log is kept.")
+    } plot: {
+      if let data = model.data, data.first != nil {
+        VStack(alignment: .leading, spacing: 8) {
+          hours(data.hours).transition(.chart)
+          if model.showApps, !data.apps.isEmpty {
+            destinations(data).transition(.opacity)
+          }
         }
-      } else {
-        Text(model.message).font(.callout).foregroundStyle(.secondary)
       }
+    } footer: {
+      Text("Dictations by hour · Local time")
+      Spacer()
+      Text("Up to \(HistoryInsights.fileLimit) files")
     }
-    // The bars take whatever the slot has left after the app list. A list
-    // too long for the slot grows it once the bars reach their minimum.
-    .frame(minHeight: model.data?.first == nil ? nil : chartHeight,
-           idealHeight: model.data?.first == nil ? nil : chartHeight, alignment: .top)
-    .fixedSize(horizontal: false, vertical: true)
+    .help("Local time when entries were saved. Uses up to the latest \(HistoryInsights.fileLimit) History files, excluding failed pastes.")
+  }
+
+  private var summary: String {
+    guard let data = model.data, let first = data.first, let last = data.last else { return model.message }
+    return coverage(data.count, first: first, last: last)
   }
 
   private func coverage(_ count: Int, first: Date, last: Date) -> String {
     let start = first.formatted(date: .abbreviated, time: .omitted)
     let end = last.formatted(date: .abbreviated, time: .omitted)
     let dates = start == end ? start : "\(start) – \(end)"
-    return "\(count) dictation\(count == 1 ? "" : "s") · \(dates) · Up to \(HistoryInsights.fileLimit) files"
+    return "\(count) dictation\(count == 1 ? "" : "s") · \(dates)"
   }
 
   private func hours(_ counts: [Int]) -> some View {
-    let peak = max(1, counts.max() ?? 0)
-    return HStack(alignment: .bottom, spacing: 4) {
-      ForEach(counts.indices, id: \.self) { hour in
-        let count = counts[hour]
-        let label = String(format: "%02d:00", hour)
-        let description = "\(label) · \(count) dictation\(count == 1 ? "" : "s")"
-        VStack(spacing: 4) {
-          let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
-          GeometryReader { proxy in
-            ZStack(alignment: .bottom) {
-              shape.fill(Ink.track).frame(height: 3)
-              if count > 0 {
-                shape.fill(Ember.vertical)
-                  .frame(height: max(4, proxy.size.height * CGFloat(count) / CGFloat(peak)))
-              }
+    return ChartPlot(ticks: ChartScale.ticks(peak: counts.max() ?? 0), count: counts.count) { plot in
+      HStack(spacing: 0) {
+        ForEach(counts.indices, id: \.self) { hour in
+          let count = counts[hour]
+          let label = String(format: "%02d:00", hour)
+          let description = "\(label) · \(count) dictation\(count == 1 ? "" : "s")"
+          ChartBar(amount: plot.amount(count), current: false, highlighted: model.hoverHour == hour)
+            .frame(width: plot.column, height: plot.height)
+            .chartLabel(hour.isMultiple(of: 3) ? String(label.prefix(2)) : nil)
+            .contentShape(Rectangle())
+            .onHover { inside in
+              if inside { model.hoverHour = hour }
+              else if model.hoverHour == hour { model.hoverHour = nil }
             }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
-          }
-          .frame(minHeight: Self.shortestBars)
-          Text(hour.isMultiple(of: 3) ? String(label.prefix(2)) : " ")
-            .monospacedDigit().font(.caption2).foregroundStyle(.secondary)
+            .help(description)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(description)
         }
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .help(description)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(description)
       }
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Dictations by hour, local time")
   }
 
-  /// The bars never get shorter than this, however long the app list.
-  private static let shortestBars: CGFloat = 48
-
   private func destinations(_ data: HistoryInsights) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       Ink.label("By destination app")
       ForEach(data.apps.prefix(model.expanded ? data.apps.count : 4)) { app in
         let name = app.name ?? "Unknown app"
-        HStack(spacing: 10) {
-          Text(name).lineLimit(1).truncationMode(.tail)
-            .frame(width: 148, alignment: .leading).help(name)
-          GeometryReader { proxy in
-            Capsule().fill(Ink.track)
-              .overlay(alignment: .leading) {
-                Capsule().fill(Ember.horizontal)
-                  .frame(width: max(3, proxy.size.width * CGFloat(app.count) / CGFloat(data.count)))
-              }
-          }
-          .frame(height: 6)
-          Text(app.count.formatted()).monospacedDigit().frame(width: 30, alignment: .trailing)
+        ChartRow(name: name, fraction: CGFloat(app.count) / CGFloat(data.count)) {
+          Text(app.count.formatted()).frame(width: 30, alignment: .trailing)
         }
-        .font(.callout)
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(app.count) dictation\(app.count == 1 ? "" : "s")")
         .transition(.opacity)
       }
@@ -158,6 +133,7 @@ private final class HistoryInsightsModel: ObservableObject {
   @Published private(set) var data: HistoryInsights?
   @Published private(set) var showApps: Bool
   @Published private(set) var message = "Reading recent History…"
+  @Published var hoverHour: Int?
   @Published var expanded = false
 
   init(fixture: Bool, previewApps: Bool) {
@@ -190,8 +166,7 @@ private final class HistoryInsightsModel: ObservableObject {
     guard !Task.isCancelled, includeApps == showApps else { return }
     switch result {
     case .success(let insights):
-      // Only a chart already on screen animates; the first one just appears.
-      withAnimation(data == nil ? nil : animation) { data = insights }
+      withAnimation(animation) { data = insights }
       message = "No recent dictations in History."
     case .failure:
       data = nil
