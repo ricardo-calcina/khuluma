@@ -75,7 +75,7 @@ struct HUDLandscape: Sendable {
     history[tick % history.count] = level
     switch style {
     case .snowGlobe: shake(attack)
-    case .hearth, .hearthBlueTips, .hearthBlue: stoke(attack)
+    case .hearth, .hearthBlueCore, .hearthBlue: stoke(attack)
     default: break
     }
   }
@@ -157,7 +157,7 @@ struct HUDLandscape: Sendable {
       for x in 0..<grid.columns {
         let edge = grid.isWide ? unit(Double(min(x, grid.columns - 1 - x)) / 5) : 1
         var heat = (0.44 + 0.13 * sin(Double(x) * 1.4 + phase) + 0.32 * level) * exp(-z * 0.87)
-        var tip = false
+        var inside = z == 0
         for flame in flames {
           let q = z / (flame.height + 0.4)
           guard q < 1.3, abs(Double(x) - flame.x) < 6 else { continue }
@@ -168,19 +168,28 @@ struct HUDLandscape: Sendable {
           let brightness = core * (1 - 0.6 * q) * unit(1.6 - q) * exp(-1.28 * pow(distance / width, 1.65))
           if brightness > heat {
             heat = brightness
-            tip = q > 0.53 && z >= 1.5
+            // Blue tracks the cone inside each tongue, leaving a warm
+            // perimeter and a red-orange tip even as the flame bends.
+            inside = z == 0 || (q < 0.51 && distance < width * (0.66 - 0.48 * q))
           }
         }
-        let blue = style == .hearthBlue || (style == .hearthBlueTips && tip)
+        let blue = style == .hearthBlue || (style == .hearthBlueCore && inside)
         let value = unit(heat * edge)
         guard value > 0.05 else { continue }
-        let temperature = blue && tip ? unit(0.2 + value) : value
+        let temperature: Double
+        if blue {
+          temperature = 0.16 + 0.77 * value
+        } else if style == .hearthBlueCore {
+          temperature = 0.19 + 0.49 * value
+        } else {
+          temperature = value
+        }
         frame.add(Float(value * 1.85), tint: blue ? .blueFire : .fire,
                   heat: Float(temperature), row: y, column: x)
       }
     }
     for spark in sparks {
-      frame.blend(Float(unit((spark.y + 0.8) / 2)), tint: style == .hearth ? .spark : .blueSpark,
+      frame.blend(Float(unit((spark.y + 0.8) / 2)), tint: style == .hearthBlue ? .blueSpark : .spark,
                   at: HUDVector(x: spark.x, y: spark.y))
     }
   }

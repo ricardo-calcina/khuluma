@@ -276,7 +276,7 @@ enum StatsSnapshot {
       hudSine.style = .sineWave
       save("hud-sine", view: AnyView(RecordingHUDView(model: hudSine).padding(20)), width: 240)
       // Draw a held syllable with the same painter, pitch and mask as the HUD.
-      for style in [HUDStyle.hearth, .hearthBlueTips, .hearthBlue, .snowGlobe, .aurora] {
+      for style in [HUDStyle.hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora] {
         let pose = HStack(spacing: 20) {
           ForEach([HUDPosition.bottom, .right], id: \.self) { edge in
             let layout = HUDDotMatrix.layout(for: style, position: edge, showTimer: false)

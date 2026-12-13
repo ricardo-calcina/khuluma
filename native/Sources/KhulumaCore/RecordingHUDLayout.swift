@@ -14,7 +14,7 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
   case oscilloscope
   case yarnCat = "yarn_cat"
   case hearth
-  case hearthBlueTips = "hearth_blue_tips"
+  case hearthBlueCore = "hearth_blue_core"
   case hearthBlue = "hearth_blue"
   case snowGlobe = "snow_globe"
   case aurora
@@ -26,7 +26,7 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
     case .oscilloscope: return "Oscilloscope"
     case .yarnCat: return "Yarn Cat"
     case .hearth: return "Hearth"
-    case .hearthBlueTips: return "Hearth · Blue tips"
+    case .hearthBlueCore: return "Hearth · Blue core"
     case .hearthBlue: return "Hearth · Blue flame"
     case .snowGlobe: return "Snow Globe"
     case .aurora: return "Aurora"
@@ -37,7 +37,7 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
   /// palette still governs the timer, lock, processing and outcome states.
   public var colourTitle: String {
     switch self {
-    case .hearthBlueTips, .hearthBlue, .snowGlobe, .aurora: return "Colour"
+    case .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora: return "Colour"
     default: return HUDPalette.ember.title
     }
   }

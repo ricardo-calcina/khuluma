@@ -2,7 +2,7 @@ import Testing
 @testable import KhulumaCore
 
 @Suite struct HUDLandscapeTests {
-  static let styles: [HUDStyle] = [.hearth, .hearthBlueTips, .hearthBlue, .snowGlobe, .aurora]
+  static let styles: [HUDStyle] = [.hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora]
 
   @Test(arguments: styles)
   func voiceAndMotion(_ style: HUDStyle) {
@@ -45,22 +45,27 @@ import Testing
     }
   }
 
-  @Test func blueTipsFollowTheFlameAndKeepTheEmbersWarm() {
+  @Test func mixedFlameHasBlueCoalsAndWarmOuterEdges() {
     for position in [HUDPosition.bottom, .right] {
       var warm = HUDDotMatrixScene(style: .hearth, position: position)
-      var tips = HUDDotMatrixScene(style: .hearthBlueTips, position: position)
+      var mixed = HUDDotMatrixScene(style: .hearthBlueCore, position: position)
       var blue = HUDDotMatrixScene(style: .hearthBlue, position: position)
       var blueCount = 0
       for _ in 0..<30 {
         let a = warm.frame(dt: 1.0 / 30, level: 0.6, reduceMotion: false)
-        let b = tips.frame(dt: 1.0 / 30, level: 0.6, reduceMotion: false)
+        let b = mixed.frame(dt: 1.0 / 30, level: 0.6, reduceMotion: false)
         let c = blue.frame(dt: 1.0 / 30, level: 0.6, reduceMotion: false)
         #expect(a.intensities == b.intensities && b.intensities == c.intensities)
         #expect(!a.dots.contains { $0.tint == .blueFire })
         #expect(!c.dots.contains { $0.tint == .fire })
-        #expect(b.dots.contains { $0.tint == .fire })
+        let base = b.dots.suffix(b.grid.columns)
+        #expect(base.contains { $0.tint == .blueFire && $0.intensity > 0.4 })
+        #expect(!base.contains { $0.tint == .fire })
+        #expect(!b.dots.contains { $0.tint == .blueSpark })
         for index in b.grid.indices where b[index].tint == .blueFire {
-          #expect(b.grid.row(of: index) < b.grid.rows - 2)
+          if b.grid.row(of: index) < b.grid.rows - 1 {
+            #expect(b.dots.contains { $0.tint == .fire })
+          }
           let paint = HUDPaletteRamp.paint(b[index], in: .ember)
           #expect(paint.blue > paint.red)
           blueCount += 1

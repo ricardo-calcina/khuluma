@@ -6,7 +6,7 @@ extension SettingsView {
     let hud = model.hud
     let style: String
     switch hud.style {
-    case .hearthBlueTips: style = "Blue tips"
+    case .hearthBlueCore: style = "Blue core"
     case .hearthBlue: style = "Blue flame"
     default: style = hud.style.title
     }

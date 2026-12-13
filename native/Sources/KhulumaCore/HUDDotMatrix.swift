@@ -266,7 +266,7 @@ public enum HUDDotMatrix {
 
   public static func grid(for style: HUDStyle, position: HUDPosition) -> HUDDotGrid {
     switch style {
-    case .bars, .sineWave, .oscilloscope, .hearth, .hearthBlueTips, .hearthBlue, .snowGlobe, .aurora:
+    case .bars, .sineWave, .oscilloscope, .hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora:
       // Only Yarn Cat needs a shorter upright field. Bars draw separately.
       return position.isVertical ? tallOscilloscopeGrid : wideOscilloscopeGrid
     case .yarnCat:
@@ -1441,7 +1441,7 @@ public struct HUDDotMatrixScene: Sendable {
       // One calm travelling strand, its amplitude following the voice.
       guard !reduceMotion else { return HUDSineWave.stillFrame(grid: grid) }
       return sineWave.frame(dt: step, level: level, grid: grid)
-    case .hearth, .hearthBlueTips, .hearthBlue, .snowGlobe, .aurora:
+    case .hearth, .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora:
       if reduceMotion { return HUDLandscape.stillFrame(style: style, grid: grid) }
       return landscape.frame(style: style, dt: step, level: level)
     case .yarnCat:
