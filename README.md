@@ -23,7 +23,7 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 - Pick up: T3 preview and attachment checks passed in a disposable chat · next: verify T3 desktop cold launch and real Codex question focus before promotion (#2893), measure warm Cohere deliveries and build 590+ first audio without pre-roll (#2908) once available · branch: main.
 - Open work is on the shared `vb` board: `vb tasks --label project=khuluma` for what an agent can do, `proj/waiting-on-ricardo` (label `status=awaiting_approval`) for what only Ricardo can decide or test.
 - Open: his trial of round 2, exploring a future 8-bit/chibi pixel-art mini-game style for Yarn Cat beyond dot-matrix, the Apple Developer Program then phase 2 (Developer ID signing, notarised .dmg with Sparkle), and the khuluma.app site.
-- Rollback: build 607 is retained in `~/Applications/.khuluma-app.7x737v/previous.app`; build 594, the last before the capture change, is in `~/Applications/.khuluma-app.WfCTz4/previous.app`.
+- Rollback: build 607 is the one copy kept, in `~/Applications/.khuluma-app.7x737v/previous.app`; older copies were binned on 2026-12-13. Anything earlier is rebuilt from git.
 
 ## Decisions
 
