@@ -15,7 +15,6 @@ import Testing
     "Transcription/Scribe needs an ElevenLabs key.",
     "Delivery/No app rules",
     "Text/Tagger model",
-    "Text/Cloud cleanup",  // Opens Cloud, where the setting is listed.
   ]
 
   struct Sources {

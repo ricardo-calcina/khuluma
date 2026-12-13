@@ -1,5 +1,9 @@
 # Khuluma changelog
 
+## 2026-12-13
+
+- Removed Cloud cleanup. Text cleanup now runs only on your Mac.
+
 ## Unreleased
 
 - Searching Settings for “Remove fillers and repeats” now opens Cleanup level on the Text page.

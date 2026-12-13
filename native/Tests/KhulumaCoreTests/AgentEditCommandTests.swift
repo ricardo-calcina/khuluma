@@ -32,7 +32,7 @@ import Testing
     #expect(SettingTopic.find("dictation undo").first?.key == "text.sentence_undo")
     #expect(SettingTopic.find("clipboard restore").first?.key == "inline.restore_clipboard")
     #expect(SettingTopic.find("auto send").allSatisfy { $0.key == nil })
-    #expect(try run("settings", "find", "OpenAI", "--json").contains(#""writable":false"#))
+    #expect(try run("settings", "find", "ElevenLabs key", "--json").contains(#""writable":false"#))
     #expect(try run("settings", "find", "unknown-option", "--json") == "[]")
     #expect(!FileManager.default.fileExists(atPath: folder.path))
   }

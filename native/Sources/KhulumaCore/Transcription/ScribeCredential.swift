@@ -19,9 +19,6 @@ public struct SystemScribeKeychain: ScribeKeychain {
     service = isolated ? Self.service + ".isolated" : Self.service
   }
 
-  /// Other providers share the generic-password operations only.
-  init(service: String) { self.service = service }
-
   private var query: [String: Any] {
     [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
      kSecAttrAccount as String: Self.account]
