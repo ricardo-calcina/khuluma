@@ -51,6 +51,8 @@ struct HUDHolidayLights: Sendable {
         stamp(Self.coin, (x, y - 1 - rise), into: &frame, light: wave)
       }
       glints(into: &frame, tint: .gold)
+    case .lunarDragon:
+      dragon(into: &frame)
     case .lunarNewYear:
       // A string of red silk lanterns. Each one swings a little later.
       for offset in -2...2 {
@@ -90,6 +92,64 @@ struct HUDHolidayLights: Sendable {
       }
     default: break
     }
+  }
+
+  // Keep the face in the same cells through pauses. A side profile has
+  // room for whiskers, while the nine-column upright pill gets a front view.
+  private static let profile = [
+    "......y...y..y",
+    ".......y.yyyy.",
+    ".....gmmgm.rrr",
+    "..mmggwwggrro.",
+    ".m.gmg.wgmgrrr",
+    ".mmmmgggggrro.",
+    "..w..w.ymggrrr",
+    "...yyyyy.grr..",
+    ".....y..y..r..",
+  ]
+  private static let front = [
+    "..y...y..", ".yy...yy.", "..yrrry..", "rggmmmggr",
+    ".mwwgwwm.", "rg.wgw.gr", ".ggmmmgg.", "ym.ggg.my",
+    ".ymmmmmy.", "..w...w..", "...yyy...",
+  ]
+
+  private func dragon(into frame: inout HUDDotFrame) {
+    let wide = frame.grid.isWide
+    let neck = wide ? 11 : 10
+    // Each successive pair of scales follows the previous meter sample.
+    // Blend the wave into a shallow, stationary curl as the sound dies away.
+    for along in neck..<frame.grid.length {
+      let i = along - neck
+      // Interpolate between meter ticks so a hard consonant never splits
+      // adjacent scales, even as the crest passes the previous trough.
+      let delay = min(i / 2, pulse.count - 2)
+      let a = pulse[delay]
+      let b = pulse[delay + 1]
+      let wave = i.isMultiple(of: 2) ? (pulse[max(0, delay - 1)] + 2 * a + b) / 4 : (a + b) / 2
+      let anchor = min(1, Double(i) / 4)
+      let bend = Double(i) * 0.45
+      let rest = 1.05 * sin(bend)
+      let swing = 2.55 * sin(bend - phase * 1.55)
+      let cross = 4 + anchor * (rest + wave * (swing - rest))
+      let remaining = frame.grid.length - along
+      let intensity = Float(0.44 + wave * 0.56)
+      func point(_ offset: Double) -> HUDVector {
+        wide ? HUDVector(x: Double(along), y: cross + offset)
+             : HUDVector(x: cross + offset, y: Double(along))
+      }
+      if remaining > 3 {
+        frame.blend(intensity, tint: .gold, heat: Float(wave * 0.35), at: point(1))
+        frame.blend(intensity, tint: .pine, at: point(-1))
+        if i.isMultiple(of: 3) {
+          frame.blend(intensity, tint: .berry, heat: Float(wave), at: point(-2))
+        }
+      }
+      let scale: HUDDotTint = i.isMultiple(of: 3) ? .mint : .pine
+      let tint: HUDDotTint = remaining <= 3 ? .marigold : scale
+      frame.blend(intensity, tint: tint, heat: Float(wave * 0.6), at: point(0))
+    }
+    stamp(wide ? Self.profile : Self.front, wide ? (7, 4) : (4, 5), into: &frame,
+          light: 0.35 + 0.65 * pulse[0])
   }
 
   private static let heart = [

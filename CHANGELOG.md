@@ -6,7 +6,7 @@
 
 ## Unreleased
 
-- Turn on Holiday themes in Recording to see nine seasonal scenes on their dates. Your usual indicator returns between holidays. Look for a shamrock with bouncing coins, Lunar New Year lanterns and a Mid-Autumn moon.
+- Turn on Holiday themes in Recording to see ten seasonal scenes across nine holidays. Your usual indicator returns between holidays. On the second day of Lunar New Year, a dragon takes over from the lanterns. Its body ripples as you speak and its face stays visible during pauses. You can also choose either scene year-round.
 - In Settings → Recording, choose Hearth, Aurora or Holidays. Try warm flames, a blue core with orange edges, or an all-blue flame. Click the indicator preview to replay a sample without using your microphone.
 - In dark mode, chart bars run from orange to red instead of fading to tan at the bottom.
 - Stats now keeps summaries, plots and captions aligned across all six views and eases between charts and ranges.

@@ -8,7 +8,7 @@ import Testing
     #expect(Set(HUDStyle.allCases.map(\.family)) == Set(HUDStyle.families))
     #expect(HUDStyle.holidays.allSatisfy { $0.familyTitle == "Holidays" })
     #expect(HUDStyle.flames.allSatisfy { $0.familyTitle == "Hearth" })
-    for word in ["Christmas", "fireworks", "holiday", "blue core", "Easter", "Day of the Dead"] {
+    for word in ["Christmas", "fireworks", "holiday", "blue core", "dragon", "lanterns", "Easter", "Day of the Dead"] {
       #expect(SettingTopic.find(word).contains { $0.key == "hud.style" })
     }
   }
@@ -51,6 +51,31 @@ import Testing
       let expected = steady.frame(dt: 1.0 / 30, level: 0.5, reduceMotion: false)
       let actual = gappy.frame(dt: 1.0 / 30, level: i == 8 ? 0 : 0.5, reduceMotion: false)
       #expect(actual == expected)
+    }
+  }
+
+  @Test func dragonKeepsItsFaceAsSpeechTravelsDownTheBody() {
+    for position in [HUDPosition.bottom, .left] {
+      var scene = HUDDotMatrixScene(style: .lunarDragon, position: position)
+      let grid = scene.grid
+      let idle = scene.frame(dt: 0, level: 0, reduceMotion: false)
+      let face = grid.indices.filter { (grid.isWide ? grid.column(of: $0) : grid.row(of: $0)) < 10 }
+      let tail = grid.indices.filter { (grid.isWide ? grid.column(of: $0) : grid.row(of: $0)) >= 30 }
+      #expect(face.contains { idle[$0].tint == .cream && idle[$0].intensity > 0.8 })
+      #expect(face.contains { idle[$0].tint == .gold && idle[$0].intensity > 0.6 })
+      let start = scene.frame(dt: 1.0 / 30, level: 0.65, reduceMotion: false)
+      #expect(tail.allSatisfy { start[$0] == idle[$0] })
+      var moved = false
+      for _ in 0..<24 {
+        let frame = scene.frame(dt: 1.0 / 30, level: 0.65, reduceMotion: false)
+        #expect(face.allSatisfy { frame[$0].tint == idle[$0].tint })
+        if tail.contains(where: { idle[$0].tint == .coal && frame[$0].intensity > 0.6 }) {
+          moved = true
+        }
+      }
+      #expect(moved)
+      for _ in 0..<60 { _ = scene.frame(dt: 1.0 / 30, level: 0, reduceMotion: false) }
+      #expect(scene.frame(dt: 0, level: 0, reduceMotion: false) == idle)
     }
   }
 

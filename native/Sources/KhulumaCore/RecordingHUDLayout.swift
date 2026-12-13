@@ -25,11 +25,12 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
   case dayOfTheDead = "day_of_the_dead"
   case lunarNewYear = "lunar_new_year"
   case midAutumn = "mid_autumn"
+  case lunarDragon = "lunar_dragon"
 
   /// Families are a presentation choice. Each selection is still one atomic
   /// hud.style value in Settings, the menu, and the command-line helper.
   public static let flames: [Self] = [.hearth, .hearthBlueCore, .hearthBlue]
-  public static let holidays: [Self] = [.snowGlobe, .newYear, .lunarNewYear, .valentine,
+  public static let holidays: [Self] = [.snowGlobe, .newYear, .lunarNewYear, .lunarDragon, .valentine,
                                        .stPatrick, .easter, .midAutumn, .halloween, .dayOfTheDead]
   public static let families: [Self] = [.bars, .sineWave, .oscilloscope, .yarnCat, .hearth, .aurora, .snowGlobe]
 
@@ -63,7 +64,8 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
     case .snowGlobe: return "Snow Globe"
     case .aurora: return "Aurora"
     case .newYear: return "New Year"
-    case .lunarNewYear: return "Lunar New Year"
+    case .lunarNewYear: return "Lunar New Year · Lanterns"
+    case .lunarDragon: return "Lunar New Year · Dragon"
     case .midAutumn: return "Mid-Autumn Festival"
     case .valentine: return "Valentine’s Day"
     case .stPatrick: return "St Patrick’s Day"

@@ -26,7 +26,8 @@ public enum HUDHolidayCalendar {
       if lunar.month == 1, lunar.day == 1, lunar.isLeapMonth != true { return .lunarNewYear }
       if month == 2, (13...15).contains(day) { return .valentine }
       guard lunar.isLeapMonth != true, let lunarDay = lunar.day else { return nil }
-      if lunar.month == 1, (2...3).contains(lunarDay) { return .lunarNewYear }
+      if lunar.month == 1, lunarDay == 2 { return .lunarDragon }
+      if lunar.month == 1, lunarDay == 3 { return .lunarNewYear }
       if lunar.month == 8, (14...16).contains(lunarDay) { return .midAutumn }
       return nil
     default: return nil

@@ -20,7 +20,8 @@ import Testing
       let expected: HUDStyle? = switch day {
       case 101...104: .newYear
       case 213...215: .valentine
-      case 217...219: .lunarNewYear
+      case 217, 219: .lunarNewYear
+      case 218: .lunarDragon
       case 316...318: .stPatrick
       case 403...406: .easter
       case 924...926: .midAutumn
@@ -41,6 +42,9 @@ import Testing
       HUDHolidayCalendar.scene(on: try instant(day + "T00:00:00Z"), timeZone: utc)
     }
     #expect(try scene("2027-02-06") == .lunarNewYear)
+    #expect(try scene("2027-02-07") == .lunarDragon)
+    #expect(try scene("2027-02-08") == .lunarNewYear)
+    #expect(try scene("2027-02-09") == nil)
     #expect(try scene("2027-03-28") == .easter)
     #expect(try scene("2028-04-16") == .easter)
     #expect(try scene("2024-04-01") == .easter) // Easter Sunday fell in March

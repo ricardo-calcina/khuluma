@@ -185,17 +185,18 @@ import Testing
     #expect(HUDStyle.allCases == [.bars, .sineWave, .oscilloscope, .yarnCat, .hearth,
                                   .hearthBlueCore, .hearthBlue, .snowGlobe, .aurora, .newYear,
                                   .valentine, .stPatrick, .easter, .halloween, .dayOfTheDead,
-                                  .lunarNewYear, .midAutumn])
+                                  .lunarNewYear, .midAutumn, .lunarDragon])
     #expect(HUDStyle.allCases.map(\.rawValue) == [
       "bars", "sine_wave", "oscilloscope", "yarn_cat", "hearth", "hearth_blue_core",
       "hearth_blue", "snow_globe", "aurora", "new_year", "valentine", "st_patrick", "easter",
-      "halloween", "day_of_the_dead", "lunar_new_year", "mid_autumn",
+      "halloween", "day_of_the_dead", "lunar_new_year", "mid_autumn", "lunar_dragon",
     ])
     #expect(HUDStyle.allCases.map(\.title)
               == ["Bars", "Sine Wave", "Oscilloscope", "Yarn Cat", "Hearth",
                   "Hearth · Blue core", "Hearth · Blue flame", "Snow Globe", "Aurora",
                   "New Year", "Valentine’s Day", "St Patrick’s Day", "Easter",
-                  "Halloween", "Día de los Muertos", "Lunar New Year", "Mid-Autumn Festival"])
+                  "Halloween", "Día de los Muertos", "Lunar New Year · Lanterns",
+                  "Mid-Autumn Festival", "Lunar New Year · Dragon"])
     #expect(HUDStyle(rawValue: "yarn_cat") == .yarnCat)
     #expect(HUDStyle(rawValue: "yarnCat") == nil)
     #expect(HUDStyle.bars.isDotMatrix == false)
