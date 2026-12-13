@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Stats no longer scrolls when it fits the window; it scrolls only in a window too short to show everything.
+- The Snippets heading and saved snippets use the same text sizes as the other Settings pages.
 - Searching Settings for “Remove fillers and repeats” now opens Cleanup level on the Text page.
 - Recording copies microphone audio into a fixed buffer without waiting on other work, so a busy Mac is less likely to cause a gap. If that buffer ever fills, Khuluma keeps the audio before it and marks the recording incomplete.
 - If T3 Code changes its chat box so Khuluma no longer recognises it, the log now says which check failed.

@@ -13,7 +13,9 @@ struct SnippetsSettingsView: View {
       let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
       VStack(spacing: 0) {
         HStack {
-          Text("Saved on this Mac").fontWeight(.semibold)
+          // The same type as a SettingsCard heading and its rows.
+          Text("Saved on this Mac").font(.system(size: 15, weight: .semibold))
+            .accessibilityAddTraits(.isHeader)
           Spacer()
           Button { model.edit(nil) } label: { Label("Add snippet", systemImage: "plus") }
         }
@@ -27,8 +29,8 @@ struct SnippetsSettingsView: View {
           if entry != model.entries.first { Rule().padding(.horizontal, 14) }
           HStack {
             VStack(alignment: .leading, spacing: 4) {
-              Text("Insert \(entry.trigger)").fontWeight(.medium)
-              Text(verbatim: entry.body).foregroundStyle(.secondary).lineLimit(2)
+              Text("Insert \(entry.trigger)").font(.system(size: 15))
+              Text(verbatim: entry.body).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button("Edit") { model.edit(entry) }

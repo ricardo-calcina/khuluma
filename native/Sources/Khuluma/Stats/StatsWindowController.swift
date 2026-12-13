@@ -294,9 +294,13 @@ struct AppView: View {
       switch navigation.selection {
       case .stats:
         GeometryReader { viewport in
-          ScrollView {
-            StatsView(model: stats, minimumHeight: viewport.size.height)
-              .frame(maxWidth: .infinity)
+          let page = StatsView(model: stats, minimumHeight: viewport.size.height)
+            .frame(maxWidth: .infinity)
+          // Stats is laid out to fit the window. Scroll only in a window
+          // too short for it, so nothing is cut off.
+          ViewThatFits(in: .vertical) {
+            page
+            ScrollView { page }
           }
         }
       case .history:
