@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- In Settings → Recording, choose Hearth, Snow Globe or Aurora to see flames, falling snow or ribbons of light respond to your voice. Hearth also comes with blue tips or an all-blue flame.
+
 - In dark mode, chart bars run from orange to red instead of fading to tan at the bottom.
 - Stats now keeps summaries, plots and captions aligned across all six views and eases between charts and ranges.
 - In Stats › Hours, the bars now use all the space the app list leaves, and turning Show apps on or off or expanding the list eases between layouts. Turning Show apps off no longer blanks the chart while History is read again.

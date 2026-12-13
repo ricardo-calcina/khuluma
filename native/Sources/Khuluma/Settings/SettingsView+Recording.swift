@@ -4,7 +4,13 @@ import SwiftUI
 extension SettingsView {
   private var indicatorSummary: String {
     let hud = model.hud
-    return hud.style.title + " · " + hud.position.title + (hud.showTimer ? " · Timer" : "")
+    let style: String
+    switch hud.style {
+    case .hearthBlueTips: style = "Blue tips"
+    case .hearthBlue: style = "Blue flame"
+    default: style = hud.style.title
+    }
+    return style + " · " + hud.position.title + (hud.showTimer ? " · Timer" : "")
   }
 
   @ViewBuilder var recording: some View {
@@ -112,17 +118,19 @@ extension SettingsView {
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
           }
-          SettingsRow("Indicator style", child: true, stacked: true) {
-            KhulumaSegments(label: "Indicator style",
-                            options: HUDStyle.allCases.map { (value: $0, title: $0.title) },
-                            selection: Binding(get: { model.hud.style },
-                                               set: { model.save("hud.style", $0.rawValue) }),
-                            compact: true, maxWidth: Self.controlWidth)
+          SettingsRow("Indicator style", child: true) {
+            KhulumaDropdown(model.hud.style.title,
+                            items: HUDStyle.allCases.map { .choice($0.title, $0.rawValue) },
+                            selected: model.hud.style.rawValue,
+                            accessibilityLabel: "Indicator style",
+                            onSelect: { model.save("hud.style", $0) })
               .disabled(!model.editable)
           }
           SettingsRow("Indicator colour", child: true, stacked: true) {
             KhulumaSegments(label: "Indicator colour",
-                            options: HUDPalette.allCases.map { (value: $0, title: $0.title) },
+                            options: HUDPalette.allCases.map {
+                              (value: $0, title: $0 == .ember ? model.hud.style.colourTitle : $0.title)
+                            },
                             selection: Binding(get: { model.hud.palette },
                                                set: { model.save("hud.palette", $0.rawValue) }),
                             compact: true, maxWidth: Self.controlWidth)

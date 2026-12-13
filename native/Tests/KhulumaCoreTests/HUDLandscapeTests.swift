@@ -1,0 +1,83 @@
+import Testing
+@testable import KhulumaCore
+
+@Suite struct HUDLandscapeTests {
+  static let styles: [HUDStyle] = [.hearth, .hearthBlueTips, .hearthBlue, .snowGlobe, .aurora]
+
+  @Test(arguments: styles)
+  func voiceAndMotion(_ style: HUDStyle) {
+    for position in [HUDPosition.bottom, .left] {
+      var scene = HUDDotMatrixScene(style: style, position: position)
+      let still = scene.frame(dt: 0, level: 0, reduceMotion: true)
+      let rest = scene.frame(dt: 0, level: 0, reduceMotion: false)
+      let onset = scene.frame(dt: 1.0 / 30, level: 0.5, reduceMotion: false)
+      #expect(onset != rest)
+      #expect(still.peak > 0.5)
+      let held = scene.frame(dt: 0.25, level: 0.5, reduceMotion: false)
+      #expect(held != onset)
+      #expect(held.intensities.reduce(0, +) > rest.intensities.reduce(0, +))
+      #expect(scene.frame(dt: 0.25, level: 1, reduceMotion: true) == still)
+      #expect(scene.frame(dt: .nan, level: .nan, reduceMotion: false) == held)
+      let mask = HUDDotMatrix.capsuleMask(scene.grid)
+      for index in scene.grid.indices {
+        let dot = held[index]
+        #expect((0...mask[index]).contains(dot.intensity))
+        let mono = HUDPaletteRamp.paint(dot, in: .monochrome)
+        #expect(mono.isNeutral && (mono.glow?.isNeutral ?? true))
+      }
+      for _ in 0..<12 { _ = scene.frame(dt: 0.25, level: 0, reduceMotion: false) }
+      let quiet = scene.frame(dt: 0, level: 0, reduceMotion: false)
+      #expect(quiet.intensities.reduce(0, +) < held.intensities.reduce(0, +))
+      scene.configure(style: style, position: position.isVertical ? .bottom : .left)
+      scene.configure(style: style, position: position)
+      #expect(scene.frame(dt: 0, level: 0, reduceMotion: false) == rest)
+    }
+  }
+
+  @Test(arguments: styles)
+  func oneEmptyMeterPollDoesNotRetriggerTheScene(_ style: HUDStyle) {
+    var steady = HUDDotMatrixScene(style: style)
+    var gappy = HUDDotMatrixScene(style: style)
+    for i in 0..<15 {
+      let expected = steady.frame(dt: 1.0 / 30, level: 0.5, reduceMotion: false)
+      let actual = gappy.frame(dt: 1.0 / 30, level: i == 8 ? 0 : 0.5, reduceMotion: false)
+      #expect(actual == expected)
+    }
+  }
+
+  @Test func blueTipsFollowTheFlameAndKeepTheEmbersWarm() {
+    for position in [HUDPosition.bottom, .right] {
+      var warm = HUDDotMatrixScene(style: .hearth, position: position)
+      var tips = HUDDotMatrixScene(style: .hearthBlueTips, position: position)
+      var blue = HUDDotMatrixScene(style: .hearthBlue, position: position)
+      var blueCount = 0
+      for _ in 0..<30 {
+        let a = warm.frame(dt: 1.0 / 30, level: 0.6, reduceMotion: false)
+        let b = tips.frame(dt: 1.0 / 30, level: 0.6, reduceMotion: false)
+        let c = blue.frame(dt: 1.0 / 30, level: 0.6, reduceMotion: false)
+        #expect(a.intensities == b.intensities && b.intensities == c.intensities)
+        #expect(!a.dots.contains { $0.tint == .blueFire })
+        #expect(!c.dots.contains { $0.tint == .fire })
+        #expect(b.dots.contains { $0.tint == .fire })
+        for index in b.grid.indices where b[index].tint == .blueFire {
+          #expect(b.grid.row(of: index) < b.grid.rows - 2)
+          let paint = HUDPaletteRamp.paint(b[index], in: .ember)
+          #expect(paint.blue > paint.red)
+          blueCount += 1
+        }
+      }
+      #expect(blueCount > 0)
+    }
+  }
+
+  @Test(arguments: styles)
+  func drawsTheSameSyllableAtDifferentFrameRates(_ style: HUDStyle) {
+    var regular = HUDDotMatrixScene(style: style)
+    var batched = HUDDotMatrixScene(style: style)
+    for level: Float in [0.4, 0.1, 0.8, 0] {
+      for _ in 0..<3 { _ = regular.frame(dt: 1.0 / 30, level: level, reduceMotion: false) }
+      let frame = batched.frame(dt: 0.1, level: level, reduceMotion: false)
+      #expect(regular.frame(dt: 0, level: level, reduceMotion: false) == frame)
+    }
+  }
+}

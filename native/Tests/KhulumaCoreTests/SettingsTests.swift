@@ -416,6 +416,8 @@ import Testing
       }
       #expect(store.load().settings.hud.transcribingCasing == casing)
     }
+    // The refusal checks below use a known style, independent of menu order.
+    try store.set("hud.style", value: HUDStyle.yarnCat.rawValue)
     let bad: [(String, String)] = [
       ("hud.position", "centre"), ("hud.position", "Bottom"), ("hud.position", ""),
       ("hud.position", "left "), ("hud.show_timer", "yes"), ("hud.show_timer", ""),

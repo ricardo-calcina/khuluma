@@ -288,7 +288,8 @@ public struct SettingsStore: Sendable {
       let b = try bool(); return { $0.hud.showTimer = b }
     case "hud.style":
       guard let style = HUDStyle(rawValue: value) else {
-        throw InvalidSetting("indicator style must be bars, sine_wave, oscilloscope or yarn_cat")
+        let styles = HUDStyle.allCases.map(\.rawValue).joined(separator: ", ")
+        throw InvalidSetting("indicator style must be one of \(styles)")
       }
       return { $0.hud.style = style }
     case "hud.palette":

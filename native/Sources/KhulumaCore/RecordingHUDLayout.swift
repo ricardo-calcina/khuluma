@@ -13,6 +13,11 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
   case sineWave = "sine_wave"
   case oscilloscope
   case yarnCat = "yarn_cat"
+  case hearth
+  case hearthBlueTips = "hearth_blue_tips"
+  case hearthBlue = "hearth_blue"
+  case snowGlobe = "snow_globe"
+  case aurora
 
   public var title: String {
     switch self {
@@ -20,6 +25,20 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
     case .sineWave: return "Sine Wave"
     case .oscilloscope: return "Oscilloscope"
     case .yarnCat: return "Yarn Cat"
+    case .hearth: return "Hearth"
+    case .hearthBlueTips: return "Hearth · Blue tips"
+    case .hearthBlue: return "Hearth · Blue flame"
+    case .snowGlobe: return "Snow Globe"
+    case .aurora: return "Aurora"
+    }
+  }
+
+  /// The full-colour choice describes the scene's own colours. The stored
+  /// palette still governs the timer, lock, processing and outcome states.
+  public var colourTitle: String {
+    switch self {
+    case .hearthBlueTips, .hearthBlue, .snowGlobe, .aurora: return "Colour"
+    default: return HUDPalette.ember.title
     }
   }
 

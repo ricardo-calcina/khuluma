@@ -80,6 +80,8 @@ public struct HUDDotGrid: Hashable, Sendable {
 /// running from deep ember trails to cream-gold crests.
 public enum HUDDotTint: String, CaseIterable, Hashable, Sendable {
   case neutral, fur, warm, ember
+  case coal, fire, blueFire, spark, blueSpark, aurora, violet
+  case snow, ice, gold, pine, spruce, wood, berry
 }
 
 /// One dot in a frame. The intensity is always in 0...1. `heat` (0...1) is how
@@ -264,10 +266,8 @@ public enum HUDDotMatrix {
 
   public static func grid(for style: HUDStyle, position: HUDPosition) -> HUDDotGrid {
     switch style {
-    case .bars, .sineWave, .oscilloscope:
-      // The bars draw with `HUDBarLayout` and never read a dot field; the sine
-      // wave draws its strand in the oscilloscope's own field, so all three
-      // share it and the switch stays total.
+    case .bars, .sineWave, .oscilloscope, .hearth, .hearthBlueTips, .hearthBlue, .snowGlobe, .aurora:
+      // Only Yarn Cat needs a shorter upright field. Bars draw separately.
       return position.isVertical ? tallOscilloscopeGrid : wideOscilloscopeGrid
     case .yarnCat:
       return position.isVertical ? tallYarnCatGrid : wideYarnCatGrid
@@ -287,15 +287,14 @@ public enum HUDDotMatrix {
     // border, and the capsule still grows by the same 18 pt.
     let lockShift = locked ? HUDLockBadge.spacing(for: position) : 0
     let lockSpace = 0.0
-    switch (style, position.isVertical) {
-    case (.bars, false), (.oscilloscope, false), (.yarnCat, false), (.sineWave, false):
+    if !position.isVertical {
       // Edge to edge; a timer takes the trailing cap, clear of its curve.
       let inset = fieldInset
       return HUDDotLayout(grid: grid, pitch: fieldPitch, top: inset, leading: inset + lockShift,
                           bottom: inset, trailing: showTimer ? 12 : inset,
                           timerSpacing: 8, timerMaxWidth: nil,
                           lockPad: lockPad, lockSpace: lockSpace)
-    case (.bars, true), (.oscilloscope, true), (.yarnCat, true), (.sineWave, true):
+    } else {
       // The timer beneath shrinks to a narrow column inside the field's width,
       // so a long `10:00` keeps clear air on both sides of the digits instead
       // of running into the capsule's curve.
@@ -1407,6 +1406,7 @@ public struct HUDDotMatrixScene: Sendable {
   public private(set) var yarnCat: HUDYarnCat
   public private(set) var oscilloscope: HUDOscilloscope
   public private(set) var sineWave: HUDSineWave
+  private lazy var landscape = HUDLandscape(grid: grid)
 
   public init(style: HUDStyle = .bars, position: HUDPosition = .bottom) {
     self.style = style
@@ -1422,11 +1422,7 @@ public struct HUDDotMatrixScene: Sendable {
   /// Switching style or edge while the pill is on screen starts a fresh scene.
   public mutating func configure(style: HUDStyle, position: HUDPosition) {
     guard style != self.style || position != self.position else { return }
-    self.style = style
-    self.position = position
-    yarnCat = HUDYarnCat()
-    oscilloscope = HUDOscilloscope()
-    sineWave = HUDSineWave()
+    self = HUDDotMatrixScene(style: style, position: position)
   }
 
   /// Advances the simulation by `dt` seconds and renders the grid. `level` is
@@ -1445,6 +1441,9 @@ public struct HUDDotMatrixScene: Sendable {
       // One calm travelling strand, its amplitude following the voice.
       guard !reduceMotion else { return HUDSineWave.stillFrame(grid: grid) }
       return sineWave.frame(dt: step, level: level, grid: grid)
+    case .hearth, .hearthBlueTips, .hearthBlue, .snowGlobe, .aurora:
+      if reduceMotion { return HUDLandscape.stillFrame(style: style, grid: grid) }
+      return landscape.frame(style: style, dt: step, level: level)
     case .yarnCat:
       // One cozy still pose under Reduce Motion: no time, no afterglow.
       guard !reduceMotion else { return HUDYarnCat.stillFrame(grid: grid) }

@@ -1,7 +1,7 @@
 import KhulumaCore
 import SwiftUI
 
-/// The dot-matrix styles (`oscilloscope`, `sineWave`, `yarnCat`): one
+/// All dot-matrix styles share one
 /// matte-black pill with a grid of dots, drawn by `HUDDotMatrix` at 30 fps.
 ///
 /// The canvas animates itself, so it reads the live level from

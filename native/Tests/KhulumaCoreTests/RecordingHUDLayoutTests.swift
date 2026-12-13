@@ -172,7 +172,7 @@ import Testing
 }
 
 /// The indicator's dot-matrix styles: the style choices, the responsive level
-/// curve, and the two themes' grids, frames and state machine.
+/// curve, and the themes' grids, frames and state machine.
 @Suite struct RecordingHUDDotMatrixTests {
   static let wide = HUDDotMatrix.grid(for: .oscilloscope, position: .bottom)
   static let tall = HUDDotMatrix.grid(for: .oscilloscope, position: .left)
@@ -182,10 +182,15 @@ import Testing
   // MARK: Style
 
   @Test func styleCasesTitlesRawValuesAndCoding() throws {
-    #expect(HUDStyle.allCases == [.bars, .sineWave, .oscilloscope, .yarnCat])
-    #expect(HUDStyle.allCases.map(\.rawValue) == ["bars", "sine_wave", "oscilloscope", "yarn_cat"])
+    #expect(HUDStyle.allCases == [.bars, .sineWave, .oscilloscope, .yarnCat, .hearth,
+                                  .hearthBlueTips, .hearthBlue, .snowGlobe, .aurora])
+    #expect(HUDStyle.allCases.map(\.rawValue) == [
+      "bars", "sine_wave", "oscilloscope", "yarn_cat", "hearth", "hearth_blue_tips",
+      "hearth_blue", "snow_globe", "aurora",
+    ])
     #expect(HUDStyle.allCases.map(\.title)
-              == ["Bars", "Sine Wave", "Oscilloscope", "Yarn Cat"])
+              == ["Bars", "Sine Wave", "Oscilloscope", "Yarn Cat", "Hearth",
+                  "Hearth · Blue tips", "Hearth · Blue flame", "Snow Globe", "Aurora"])
     #expect(HUDStyle(rawValue: "yarn_cat") == .yarnCat)
     #expect(HUDStyle(rawValue: "yarnCat") == nil)
     #expect(HUDStyle.bars.isDotMatrix == false)

@@ -119,11 +119,39 @@ public enum HUDPaletteRamp {
     (0.75, (0.92, 0.92, 0.92)), (1, (1, 1, 1)),
   ]
 
+  private static let blueRamp: [(stop: Double, rgb: (Double, Double, Double))] = [
+    (0, srgb(0x102464)), (0.2, srgb(0x2150EA)), (0.4, srgb(0x218BFF)),
+    (0.6, srgb(0x32C5FF)), (0.8, srgb(0x80EDFF)), (1, srgb(0xE2FCFF)),
+  ]
+
+  private static let auroraRamp: [(stop: Double, rgb: (Double, Double, Double))] = [
+    (0, srgb(0x29234F)), (0.2, srgb(0x5A46B8)), (0.4, srgb(0x9377FB)),
+    (0.6, srgb(0x41C1E4)), (0.8, srgb(0x4DF8BF)), (1, srgb(0xDDFFE0)),
+  ]
+
   /// How bright and how hot one dot draws in a palette.
   public static func paint(_ dot: HUDDot, in palette: HUDPalette) -> HUDDotPaint {
     switch dot.tint {
     case .ember:
       return ember(dot, palette: palette)
+    case .coal: return tinted(srgb(0x856C61), dot, palette: palette)
+    case .fire, .blueFire:
+      let ramp = dot.tint == .fire ? emberRamp : blueRamp
+      let temperature = Double(dot.heat)
+      return tinted(sample(ramp, at: temperature), dot, palette: palette,
+                    glow: 0.42 * max(0, 2 * temperature - 1))
+    case .spark: return tinted(srgb(0xFFC250), dot, palette: palette, glow: 0.34)
+    case .blueSpark: return tinted(srgb(0x83EBFF), dot, palette: palette, glow: 0.34)
+    case .aurora: return tinted(sample(auroraRamp, at: Double(dot.heat)), dot,
+                                palette: palette, glow: 0.34 * Double(dot.heat))
+    case .violet: return tinted(srgb(0xB98CFF), dot, palette: palette, glow: 0.22)
+    case .snow: return tinted(srgb(0xDFF2FF), dot, palette: palette, glow: 0.24 * Double(dot.heat))
+    case .ice: return tinted(srgb(0x6EA5D1), dot, palette: palette)
+    case .gold: return tinted(srgb(0xFFD667), dot, palette: palette, glow: 0.8 * Double(dot.heat))
+    case .berry: return tinted(srgb(0xFF4E38), dot, palette: palette, glow: 0.66 * Double(dot.heat))
+    case .pine: return tinted(srgb(0x37CB82), dot, palette: palette)
+    case .spruce: return tinted(srgb(0x278473), dot, palette: palette)
+    case .wood: return tinted(srgb(0xB45E2F), dot, palette: palette)
     case .neutral:
       return tinted((1, 1, 1), dot, palette: palette)
     case .fur:
@@ -153,9 +181,12 @@ public enum HUDPaletteRamp {
   /// for that tint. Monochrome keeps their brightness and drops the warm hue:
   /// its greys are the tint's own luminance, so R == G == B for every dot.
   private static func tinted(_ rgb: (Double, Double, Double), _ dot: HUDDot,
-                             palette: HUDPalette) -> HUDDotPaint {
+                             palette: HUDPalette, glow: Double = 0) -> HUDDotPaint {
     let colour = palette == .ember ? rgb : grey(rgb)
-    return HUDDotPaint(colour, opacity: Double(dot.intensity))
+    let opacity = Double(dot.intensity)
+    let halo = glow > 0 ? HUDDotGlow(red: colour.0, green: colour.1, blue: colour.2,
+                                     opacity: glow * opacity) : nil
+    return HUDDotPaint(colour, opacity: opacity, glow: halo)
   }
 
   /// The bars' fill for one bar: the palette's ramp from the bar's base to its
