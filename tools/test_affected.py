@@ -57,6 +57,9 @@ OVERRIDES: dict[str, dict] = {
     "native/Sources/KhulumaCLIKit/**": {"files": {CORE_T: ["native/Tests/KhulumaCoreTests/FileTranscriptionTests.swift"]}},
     # SoundsAndPermissionsTests lists assets/sounds/khuluma by #filePath.
     "assets/sounds/**": {"suites": {CORE_T: ["SoundsAndPermissionsTests"]}},
+    # SettingsCatalogTests reads the Settings views by path to catch drift
+    # between their labels and SettingTopic.all.
+    "native/Sources/Khuluma/Settings/**": {"files": {CORE_T: ["native/Tests/KhulumaCoreTests/SettingsCatalogTests.swift"]}},
     # Repo files read by #filePath from the Swift tests.
     "tests/fixtures/cleanup/**": {"files": {CORE_T: ["native/Tests/KhulumaCoreTests/CleanupParityTests.swift"]}},
     "tests/fixtures/settings/**": {"files": {CORE_T: ["native/Tests/KhulumaCoreTests/SettingsTests.swift"]}},
