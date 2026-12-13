@@ -18,6 +18,18 @@ public struct HistoryInsights: Sendable {
   public let last: Date?
   public var count: Int { hours.reduce(0, +) }
 
+  /// The same figures with the destination names dropped.
+  public var withoutApps: HistoryInsights { HistoryInsights(self, apps: []) }
+
+  private init(_ other: HistoryInsights, apps: [Destination]) {
+    delivery = other.delivery
+    transcription = other.transcription
+    hours = other.hours
+    self.apps = apps
+    first = other.first
+    last = other.last
+  }
+
   public init(entries: [(date: Date, app: String?)], includeApps: Bool, calendar: Calendar = .current,
               timings: [ModelPerformance.Sample] = []) {
     delivery = ModelPerformance.summarize(timings, transcription: false)

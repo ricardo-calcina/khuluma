@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- In Stats › Hours, the bars now use all the space the app list leaves, and turning Show apps on or off or expanding the list eases between layouts. Turning Show apps off no longer blanks the chart while History is read again.
 - Stats no longer scrolls when it fits the window; it scrolls only in a window too short to show everything.
 - The Snippets heading and saved snippets use the same text sizes as the other Settings pages.
 - Searching Settings for “Remove fillers and repeats” now opens Cleanup level on the Text page.

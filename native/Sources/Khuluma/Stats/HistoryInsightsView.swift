@@ -8,6 +8,11 @@ struct HistoryInsightsView: View {
   /// The shared chart slot. Hours fills it unless the app list needs the room.
   let chartHeight: CGFloat
   @StateObject private var model: HistoryInsightsModel
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  /// One curve for every change of this chart's layout, so the bars, the
+  /// app list and the sections below it move together.
+  private var motion: Animation? { reduceMotion ? nil : .smooth(duration: 0.38) }
 
   init(updatedAt: Date?, fixture: Bool, chartHeight: CGFloat, performance: Bool = false,
        previewApps: Bool = false) {
@@ -35,7 +40,7 @@ struct HistoryInsightsView: View {
       }
     }
     .task(id: Request(updatedAt: updatedAt, includeApps: model.showApps)) {
-      await model.reload()
+      await model.reload(animation: motion)
     }
   }
 
@@ -44,7 +49,9 @@ struct HistoryInsightsView: View {
       HStack {
         Text("Time of day").font(.headline)
         Spacer()
-        Toggle("Show apps", isOn: Binding(get: { model.showApps }, set: model.setShowApps))
+        Toggle("Show apps", isOn: Binding(get: { model.showApps }, set: { on in
+          withAnimation(motion) { model.setShowApps(on) }
+        }))
           .toggleStyle(.switch).controlSize(.small).tint(Ember.accent)
           .help("Show destination names from recent History here. No separate app log is kept.")
       }
@@ -54,13 +61,17 @@ struct HistoryInsightsView: View {
           .help("Local time when entries were saved. Uses up to the latest \(HistoryInsights.fileLimit) History files, excluding failed pastes.")
         hours(data.hours)
         if model.showApps, !data.apps.isEmpty {
-          destinations(data)
+          destinations(data).transition(.opacity)
         }
       } else {
         Text(model.message).font(.callout).foregroundStyle(.secondary)
       }
     }
-    .frame(height: model.showApps || model.data?.first == nil ? nil : chartHeight, alignment: .top)
+    // The bars take whatever the slot has left after the app list. A list
+    // too long for the slot grows it once the bars reach their minimum.
+    .frame(minHeight: model.data?.first == nil ? nil : chartHeight,
+           idealHeight: model.data?.first == nil ? nil : chartHeight, alignment: .top)
+    .fixedSize(horizontal: false, vertical: true)
   }
 
   private func coverage(_ count: Int, first: Date, last: Date) -> String {
@@ -72,8 +83,6 @@ struct HistoryInsightsView: View {
 
   private func hours(_ counts: [Int]) -> some View {
     let peak = max(1, counts.max() ?? 0)
-    // With apps shown the bars stay short; otherwise they take the slot's spare height.
-    let compact: CGFloat? = model.showApps ? 48 : nil
     return HStack(alignment: .bottom, spacing: 4) {
       ForEach(counts.indices, id: \.self) { hour in
         let count = counts[hour]
@@ -91,7 +100,7 @@ struct HistoryInsightsView: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
           }
-          .frame(height: compact)
+          .frame(minHeight: Self.shortestBars)
           Text(hour.isMultiple(of: 3) ? String(label.prefix(2)) : " ")
             .monospacedDigit().font(.caption2).foregroundStyle(.secondary)
         }
@@ -105,6 +114,9 @@ struct HistoryInsightsView: View {
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Dictations by hour, local time")
   }
+
+  /// The bars never get shorter than this, however long the app list.
+  private static let shortestBars: CGFloat = 48
 
   private func destinations(_ data: HistoryInsights) -> some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -127,10 +139,11 @@ struct HistoryInsightsView: View {
         .font(.callout)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(app.count) dictation\(app.count == 1 ? "" : "s")")
+        .transition(.opacity)
       }
       if data.apps.count > 4 {
         Button(model.expanded ? "Show fewer" : "Show all \(data.apps.count) destinations") {
-          model.expanded.toggle()
+          withAnimation(motion) { model.expanded.toggle() }
         }
         .buttonStyle(.link).font(.caption)
       }
@@ -160,12 +173,13 @@ private final class HistoryInsightsModel: ObservableObject {
       data = Self.example(includeApps: on)
     } else {
       AppRuntimePaths.defaults.set(on, forKey: Self.key)
-      // Drop any cached app names immediately on opt-out.
-      if !on { data = nil; message = "Reading recent History…" }
+      // Drop any cached app names immediately on opt-out. The hours stay,
+      // so the chart doesn't blank while History is read again.
+      if !on { data = data?.withoutApps }
     }
   }
 
-  func reload() async {
+  func reload(animation: Animation?) async {
     guard !fixture else { return }
     let includeApps = showApps
     let directory = AppRuntimePaths.support.appendingPathComponent("history", isDirectory: true)
@@ -176,7 +190,8 @@ private final class HistoryInsightsModel: ObservableObject {
     guard !Task.isCancelled, includeApps == showApps else { return }
     switch result {
     case .success(let insights):
-      data = insights
+      // Only a chart already on screen animates; the first one just appears.
+      withAnimation(data == nil ? nil : animation) { data = insights }
       message = "No recent dictations in History."
     case .failure:
       data = nil

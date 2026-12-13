@@ -282,26 +282,34 @@ struct ToolbarTabs: View {
   }
 }
 
+/// The laid-out height of the Stats page. (An object, not `@State`: the
+/// command-line toolchain this package builds with has no macro plugins.)
+private final class StatsLayout: ObservableObject {
+  @Published var height: CGFloat = 0
+}
+
 struct AppView: View {
   @ObservedObject var stats: StatsModel
   @ObservedObject var settings: SettingsModel
   @ObservedObject var navigation: AppNavigation
   @ObservedObject var history: HistoryModel = HistoryModel()
   let vocabulary: VocabularyModel
+  @StateObject private var statsLayout = StatsLayout()
 
   var body: some View {
     Group {
       switch navigation.selection {
       case .stats:
         GeometryReader { viewport in
-          let page = StatsView(model: stats, minimumHeight: viewport.size.height)
-            .frame(maxWidth: .infinity)
-          // Stats is laid out to fit the window. Scroll only in a window
-          // too short for it, so nothing is cut off.
-          ViewThatFits(in: .vertical) {
-            page
-            ScrollView { page }
+          // Stats is laid out to fit the window. Scroll only when it is
+          // taller than the window (a short window, or a long app list), so
+          // nothing is cut off. One hierarchy either way keeps the page's state.
+          ScrollView {
+            StatsView(model: stats, minimumHeight: viewport.size.height)
+              .frame(maxWidth: .infinity)
+              .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { statsLayout.height = $0 }
           }
+          .scrollDisabled(statsLayout.height <= viewport.size.height + 0.5)
         }
       case .history:
         HistoryView(model: history)
