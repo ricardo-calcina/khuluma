@@ -72,7 +72,7 @@ struct Palette {
     amber: hex(0xF6B44B), orange: hex(0xF28C38), flame: hex(0xEA5F2A), red: hex(0xD93A26),
     // #F59656: 4.5:1 on the dark canvas, its wells and error surfaces.
     accentText: hex(0xF59656), selectedText: hex(0xFFB48E), selection: hex(0xEA5F2A, alpha: 0.22),
-    barBase: hex(0xF6B44B), barTop: hex(0xEA5F2A), barOpacity: 0.8)
+    barBase: hex(0xF28C38), barTop: hex(0xD93A26), barOpacity: 0.9)
 
   static let dracula = Palette(
     canvas: hex(0x282A36), track: hex(0x44475A), rule: hex(0x474B60),
