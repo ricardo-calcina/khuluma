@@ -7,7 +7,6 @@ struct DictationOutputTests {
       let result = DictationOutput(
         heard: "insert signature", local: "Camel case user profile.", developerMode: true,
         snippet: { matched && $0 == "insert signature" ? "Exact\nbody" : nil },
-        cloud: { _ in Issue.record("Unexpected upload"); return nil },
         hints: { _ in Issue.record("Unexpected rewrite"); return "" })
       #expect(result.text == (matched ? "Exact\nbody" : "userProfile"))
       #expect(!result.allowsAutoSend)
@@ -16,8 +15,8 @@ struct DictationOutputTests {
 
   @Test func normalOutputUsesHintsLast() {
     let result = DictationOutput(heard: "hello", local: "Hello", developerMode: false,
-                                 snippet: { _ in nil }, cloud: { $0 + " world" }, hints: { $0 + "!" })
-    #expect(result.text == "Hello world!")
+                                 snippet: { _ in nil }, hints: { $0 + "!" })
+    #expect(result.text == "Hello!")
     #expect(result.allowsAutoSend)
   }
 

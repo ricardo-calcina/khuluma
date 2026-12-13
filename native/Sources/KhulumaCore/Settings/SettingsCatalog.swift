@@ -86,8 +86,6 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Sounds", "Events", "Cancelled", "audio.sounds.cancel.enabled"),
     .init("Sounds", "Events", "Problem", "audio.sounds.error.enabled"),
     .init("Sounds", "Files", "Sounds folder"),
-    .init("Cloud", "OpenAI", "Cloud cleanup", hint: "OpenAI API key and text uploads"),
-    .init("Cloud", "OpenAI", "OpenAI key", hint: "Saved in Keychain"),
     .init("Cloud", "ElevenLabs", "ElevenLabs key", hint: "Scribe audio uploads"),
     .init("Advanced", "Diagnostics", "Diagnostic logging"),
     .init("Advanced", "Files", "Log", hint: "Diagnostic log and usage stats"),

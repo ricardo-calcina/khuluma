@@ -7,35 +7,6 @@ extension SettingsView {
       .font(.system(size: 12)).foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true)
       .padding(.top, 8)
-    SettingsCard("OpenAI") {
-      SettingsRow("Cloud cleanup", note: "Uses your paid OpenAI API key.",
-                  footnote: "Sends only the locally processed text of new dictations to OpenAI (gpt-4.1-mini). "
-                    + "No audio goes to OpenAI. If cleanup fails, Khuluma uses the local text.",
-                  first: true) {
-        Toggle("Cloud cleanup", isOn: Binding(get: { model.cloudCleanupEnabled }, set: model.setCloudCleanup))
-          .labelsHidden()
-          .disabled(!model.cloudKeyAvailable && !model.cloudCleanupEnabled)
-      }
-      SettingsRow("OpenAI key", note: model.cloudKeyAvailable ? "In Keychain" : "Save a key to enable cleanup.",
-                  stacked: true) {
-        HStack(spacing: 8) {
-          SecureField("API key", text: $model.cloudKeyDraft)
-            .labelsHidden().frame(minWidth: 72, maxWidth: 110)
-            .accessibilityLabel("OpenAI API key")
-            .onSubmit { model.saveCloudKey() }
-          Button("Save") { model.saveCloudKey() }
-            .fixedSize()
-            .disabled(model.cloudKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          if model.cloudKeyAvailable {
-            Button("Remove") { model.removeCloudKey() }
-              .fixedSize()
-          }
-          Spacer(minLength: 0)
-        }
-      }
-    }
-    .disabled(!model.cloudCleanupAvailable)
-    .onAppear { model.refreshCloudKey() }
     SettingsCard("ElevenLabs") {
       let available = model.config?.transcription.keyAvailable == true
       SettingsRow("ElevenLabs key", note: Self.keyStatus(model.keySource, available: available),

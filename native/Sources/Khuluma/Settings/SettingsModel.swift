@@ -57,17 +57,12 @@ final class SettingsModel: ObservableObject {
   @Published var search = ""
   @Published var openDetails: Set<String> = []
   @Published var page: SettingsPage = .recording {
-    didSet { clearKeyDrafts(); openDetails.removeAll() }
+    didSet { keyDraft = ""; openDetails.removeAll() }
   }
   /// Where the ElevenLabs key was found (never the key itself).
   @Published private(set) var keySource: ScribeCredential.Source?
   /// What is typed in the API key field; cleared on save.
   @Published var keyDraft = ""
-  @Published var cloudKeyDraft = ""
-  @Published private(set) var cloudKeyAvailable = false
-  @Published private(set) var cloudCleanupEnabled: Bool
-  private let cloudCredential = CloudCleanupCredential()
-  private var cloudKeyCheck = 0
   var credential = ScribeCredential()
   var onSave: (String, String) -> Void = { _, _ in }
   var onReload: () -> Void = {}
@@ -172,7 +167,6 @@ final class SettingsModel: ObservableObject {
   init(defaults: UserDefaults = AppRuntimePaths.defaults, isolated: Bool = AppRuntimePaths.isolated) {
     self.defaults = defaults
     self.isolated = isolated
-    cloudCleanupEnabled = CloudCleanupPreference.isEnabled(in: defaults, isolated: isolated)
     appTheme = AppTheme(storedValue: defaults.string(forKey: Self.appThemeKey))
     iconTheme = StatusIconTheme(storedValue: defaults.string(forKey: Self.iconThemeKey))
     pasteOnlyModifier = PasteOnlyModifier(storedValue: defaults.string(forKey: Self.pasteOnlyModifierKey))
@@ -207,71 +201,12 @@ final class SettingsModel: ObservableObject {
   /// transcription opt-in applies.
   var isLocalProvider: Bool { TranscriptionSettings.isLocalProvider(provider) }
   func adopt(_ config: AppConfig) {
-    if self.config?.transcription.provider != config.transcription.provider { clearKeyDrafts() }
+    if self.config?.transcription.provider != config.transcription.provider { keyDraft = "" }
     self.config = config
     refreshConfiguredSounds()
     history = historyProvider()
     hud = hudProvider()
     refreshKeySource()
-  }
-
-  func clearKeyDrafts() {
-    keyDraft = ""
-    cloudKeyDraft = ""
-  }
-
-  var cloudCleanupAvailable: Bool { !preview && !isolated }
-
-  // Only check the Keychain when the Cloud page opens. A late result
-  // must never override a subsequent save or removal.
-  func refreshCloudKey() {
-    guard cloudCleanupAvailable else { return }
-    cloudKeyCheck += 1
-    let check = cloudKeyCheck
-    let credential = cloudCredential
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let available = credential.read() != nil
-      DispatchQueue.main.async {
-        guard let self, self.cloudKeyCheck == check else { return }
-        self.cloudKeyAvailable = available
-      }
-    }
-  }
-
-  func setCloudCleanup(_ enabled: Bool) {
-    guard cloudCleanupAvailable, !enabled || cloudKeyAvailable else { return }
-    CloudCleanupPreference.setEnabled(enabled, in: defaults)
-    cloudCleanupEnabled = enabled
-  }
-
-  func saveCloudKey() {
-    guard cloudCleanupAvailable else { return }
-    let typed = cloudKeyDraft
-    cloudKeyDraft = ""
-    // A replacement key also needs fresh consent before first use.
-    setCloudCleanup(false)
-    do {
-      try cloudCredential.save(typed)
-      cloudKeyCheck += 1
-      cloudKeyAvailable = true
-      showConfirmation("OpenAI key saved. Turn on cloud cleanup to use it.")
-    } catch {
-      showError(error.localizedDescription)
-    }
-  }
-
-  func removeCloudKey() {
-    guard cloudCleanupAvailable else { return }
-    cloudKeyDraft = ""
-    setCloudCleanup(false)
-    do {
-      try cloudCredential.remove()
-      cloudKeyCheck += 1
-      cloudKeyAvailable = false
-      showConfirmation("OpenAI key removed")
-    } catch {
-      showError(error.localizedDescription)
-    }
   }
 
   /// Presence and place only; the key is not kept.

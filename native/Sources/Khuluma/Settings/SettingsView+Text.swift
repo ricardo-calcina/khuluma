@@ -49,7 +49,7 @@ extension SettingsView {
           Toggle("Scratchpad", isOn: Binding(get: { model.scratchpadEnabled }, set: model.setScratchpadEnabled))
             .labelsHidden().disabled(!model.editable)
         }
-        SettingsRow("Developer mode", note: "Say “camel case user profile” on its own. Skips cloud cleanup, screen hints and Auto-send.") {
+        SettingsRow("Developer mode", note: "Say “camel case user profile” on its own. Skips screen hints and Auto-send.") {
           Toggle("Developer mode", isOn: Binding(get: { model.developerMode }, set: model.setDeveloperMode))
             .labelsHidden().disabled(!model.editable)
         }
@@ -155,9 +155,6 @@ extension SettingsView {
         }
         Rule().padding(.horizontal, 14)
         manageVocabularyRow
-      }
-      SettingsRow("Cloud cleanup", note: model.cloudCleanupEnabled ? "On · OpenAI" : "Off · OpenAI") {
-        Button("Open Cloud") { model.page = .cloud }
       }
     }
   }

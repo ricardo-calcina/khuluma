@@ -345,12 +345,6 @@ final class TakePipeline {
     let output = DictationOutput(
       heard: heard, local: local, developerMode: take.developerMode,
       snippet: SnippetStore().expand,
-      cloud: { text in
-        guard take.cloudCleanup, CloudCleanupPreference.isEnabled,
-              let key = CloudCleanupCredential().read(), CloudCleanupPreference.isEnabled else { return nil }
-        let result = OpenAICleanup.clean(text, apiKey: key)
-        return CloudCleanupPreference.isEnabled ? result : nil
-      },
       hints: { take.hints?.apply(to: $0) ?? $0 })
     let text = output.text
     let delivery = output.allowsAutoSend ? destination.delivery : destination.delivery.withoutSending()

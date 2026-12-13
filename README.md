@@ -1,6 +1,6 @@
 # Khuluma
 
-Dictation for macOS. Press a key, speak, and the text is pasted into the app in front of you. Parakeet (Swift/CoreML) transcribes locally by default. You can explicitly choose ElevenLabs Scribe v2 in Settings; that sends audio to ElevenLabs and uses your API credits. Separately, optional OpenAI cleanup sends dictation text to OpenAI using your own paid key.
+Dictation for macOS. Press a key, speak, and the text is pasted into the app in front of you. Parakeet (Swift/CoreML) transcribes locally by default. You can explicitly choose ElevenLabs Scribe v2 in Settings; that sends audio to ElevenLabs and uses your API credits. Text cleanup always runs on this Mac.
 
 **Khuluma** means "speak" in isiNdebele and isiZulu. What is built, installed and still open is in [Status](#status) below; open work lives on the shared `vb` board, not in this repo. The [archived identity-rename outcome](docs/plans/archive/KHULUMA_IDENTITY_RENAME.md) records the transition from the earlier Tmux Whisper/Lowkey identities. Everything is one Swift package in `native/`:
 
@@ -27,11 +27,13 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 
 ## Decisions
 
+- Text cleanup is local only (2026-12-13), whichever transcription provider you choose.
+
 - Microphone capture uses an AVAudioSinkNode for small input blocks and a serial queue for conversion. Stop drains captured blocks before handing off the take. Live recognition can hold up to 60 seconds of queued and running segments. If it falls further behind, Khuluma transcribes the full recording at Stop. If conversion fails, the queue fills or the input disconnects, the captured portion is processed with Auto-send disabled. With Keep microphone ready off, the engine prepares again while stopped. The ready chime still waits for captured audio under the existing timeout policy.
 
 - Starting app still checks the target process before each keystroke. When the starting app was already in front at recognition and remains active at delivery, skip activation and its delay. Keep the paste-to-send gap.
 
-- Settings → Text → Voice editing groups Sentence undo and Smart cleanup. Each is separately optional. Sentence undo runs on the recognised words first. Smart cleanup protects literal command phrases and keeps the original correction if removing “or rather” would duplicate a phrase. Sentence undo only edits the current live dictation. A cleared take stays in History as an undelivered original, counts no usage and triggers no paste, send or cloud text cleanup. File transcription and recovery stay literal with respect to these commands.
+- Settings → Text → Voice editing groups Sentence undo and Smart cleanup. Each is separately optional. Sentence undo runs on the recognised words first. Smart cleanup protects literal command phrases and keeps the original correction if removing “or rather” would duplicate a phrase. Sentence undo only edits the current live dictation. A cleared take stays in History as an undelivered original, counts no usage and triggers no paste or send. File transcription and recovery stay literal with respect to these commands.
 - The window opens at 600 points wide when there is no saved size and still supports 560. The sidebar keeps its collapsed state. Text groups Delivery, Voice editing and Cleanup with expandable secondary controls. Recording groups indicator settings under Appearance and position.
 
 - “T3 or starting app” is experimental. The app chooses the route at recording start. T3 Code uses the strict chat checks below. Other apps use Starting app, including for web inputs such as Codex questions. A failed T3 capture never switches to app activation.
@@ -39,7 +41,7 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 - Background submission uses the local T3 CLI with the captured environment and conversation IDs. The original editor must look empty at capture and again at delivery. A missing editor, changed route, unreadable focus or newly detected draft or attachment sends the take to History. Local thread URLs can identify a UUID or an agent-launched chat. The CLI checks thread state without fetching messages. Khuluma rechecks the original composer and local environment after that lookup before passing the prompt on stdin. These are separate calls. A thread can change state between them, and the CLI may queue a prompt or interpret it as an answer. Unconfirmed sends are never retried automatically. The app does not store conversation IDs in History.
 
 - In Settings → Text → Dictation tools, Scratchpad, Developer mode and Learn from corrections start off. Scratchpad collects takes for the first app in a floating editor. Each original take stays in History under Scratchpad and is excluded from delivery counts. Draft edits live in memory. Paste restores the app and never sends.
-- An exact “insert” command takes priority over Developer mode. Save the trigger without “insert” in Settings → Snippets. Snippet bodies and Developer mode output skip OpenAI cleanup, screen hints, Auto-send and correction learning. The selected transcription provider still handles the spoken audio. Expanded text can appear in History and on the clipboard.
+- An exact “insert” command takes priority over Developer mode. Save the trigger without “insert” in Settings → Snippets. Snippet bodies and Developer mode output skip screen hints, Auto-send and correction learning. The selected transcription provider still handles the spoken audio. Expanded text can appear in History and on the clipboard.
 - Learn from corrections uses Accessibility for up to 15 seconds after ordinary pastes with Auto-send off. It checks the pasted range at the end of supported text fields for a single word change. Fast edits and edits to the last word can be missed. Up to five suggestions stay in memory. Choose Add to draft in Vocabulary, then Save Changes to apply a rule.
 - History → Compare shows both saved versions when they differ. Stats → Models uses original delivered takes with valid timings from recent History. Compare median recording length alongside latency. P95 appears from 20 samples per model and timing type.
 
@@ -111,11 +113,9 @@ Under **Settings → Transcription → Dictation model**, Parakeet is the defaul
 
 **Sentence undo** in Settings → Text → Voice editing removes the previous sentence when you say “Dictation undo.” Pause briefly before and after the command. “Make it blue. Dictation undo. Make it green.” becomes “Make it green.” Recognition must mark a sentence boundary. A comma alone does not count. The command skips quoted or ambiguous wording, paragraph breaks and sentences over 64 words. The recogniser can misplace punctuation, so check Raw or Compare in History for the original if an edit surprises you. The command never changes another take or text already pasted.
 
-**Smart cleanup** in the same group uses a local model to recognise restarts and self-corrections in context. It may shorten “Send it to James, or rather, send it to Mary” to “Send it to Mary”. A trailing “rather” alone is not a command. To keep spoken corrections, leave Smart cleanup and Cloud cleanup off and turn on Sentence undo. Recognition and ordinary filler and repeat filters can still change wording.
+**Smart cleanup** in the same group uses a local model to recognise restarts and self-corrections in context. It may shorten “Send it to James, or rather, send it to Mary” to “Send it to Mary”. A trailing “rather” alone is not a command. To keep spoken corrections, leave Smart cleanup off and turn on Sentence undo. Recognition and ordinary filler and repeat filters can still change wording.
 
-**Cleanup level** in Settings → Text controls local filler and repeat removal. Light removes fillers, Balanced adds repeated words, and Strong includes repeated phrases and sentences. Manual settings can show Custom. Off stops this pass. Smart cleanup and Cloud cleanup each have their own switch.
-
-**Cloud cleanup** is off by default. In Settings → Cloud, save your OpenAI API key in Keychain and enable Cloud cleanup. Replacing or removing the key switches it off. New dictations with any transcription provider can then send locally processed text, including vocabulary corrections, to OpenAI (gpt-4.1-mini) before on-screen hints. Audio, History replays and file transcriptions are excluded from this pass. Requests use `store: false`. Text over 8,000 UTF-8 bytes, request failures, four-second timeouts and edits outside a narrow set of deletions keep the local result.
+**Cleanup level** in Settings → Text controls local filler and repeat removal. Light removes fillers, Balanced adds repeated words, and Strong includes repeated phrases and sentences. Manual settings can show Custom. Off stops this pass. Smart cleanup has its own switch.
 
 **Sounds:** Settings → Sounds sets a sound for each moment: recording starts, recording stops, text delivered, cancelled and a problem. Each event can use the bundled default, be silent (None), or play your own file from the sounds folder (Show in Finder opens it; Choose File… copies a file in). Play sounds turns them all off at once. If there is no Keychain key, Khuluma looks for `ELEVENLABS_API_KEY` or `ELEVEN_LABS_API_KEY` in its environment or as a literal export in supported zsh settings without executing those files.
 
@@ -275,7 +275,7 @@ GitHub Actions runs the Swift suite (`swift.yml`), the repo tool checks (`ci.yml
 
 ## Privacy
 
-- **Audio and text** stay on your Mac.
+- **Text cleanup** always runs on your Mac. Choosing Scribe or Transcribe with Cloud sends audio to ElevenLabs.
 - **What's saved:** history keeps transcripts for the retention period. Before a take reaches history, Khuluma spools its record (text included) to `~/Library/Application Support/Khuluma/pending/`, and removes it once history has it. Saved audio waits in `recovered/` beside it. The usage tally and `app.log` hold counts and timings, never text.
 - **The repository** holds no keys or personal settings. Your settings are never overwritten by a build or install.
 

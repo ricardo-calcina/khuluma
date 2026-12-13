@@ -527,7 +527,6 @@ final class AppController: NSObject, NSApplicationDelegate {
       take?.developerMode = settingsModel.developerMode
       take?.scratchpadEnabled = settingsModel.scratchpadEnabled
       take?.learnCorrections = settingsModel.learnCorrections
-      take?.cloudCleanup = settingsModel.cloudCleanupEnabled
       take?.silenceGate = settingsModel.silenceGate
       if settingsModel.screenContextHints {
         take?.hints = ScreenContext.start(pid: original?.processIdentifier)
