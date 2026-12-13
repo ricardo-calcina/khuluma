@@ -89,7 +89,7 @@ public enum AgentEditCommand {
 
   private static func find(_ query: String, folder: URL, defaults: UserDefaults?, json: Bool) throws -> String {
     let current = values(try readSettings(folder), defaults: defaults)
-    let topics = SettingTopic.find(query)
+    let topics = SettingTopic.find(query, includeHelperOnly: true)
     let rows: [[String: Any]] = topics.map { topic in
       var item: [String: Any] = ["title": topic.title, "page": topic.page, "section": topic.card,
                                  "hint": topic.hint, "writable": topic.key != nil]

@@ -51,12 +51,11 @@ final class AudioRecorder {
   private let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
   private let lock = NSLock()
   private var samples: [Float] = []
-  /// The 16 kHz converter and the buffer format it was built for. Built
-  /// from the tap's format and replaced if the buffers that arrive differ
-  /// (a device settling after it starts). Guarded by `lock`.
+  /// The 16 kHz converter and its input format, guarded by `lock`.
+  /// Reuse it when the next capture ring has the same format.
   private var converter: AVAudioConverter?
   private var converterFormat: CaptureFormat?
-  /// No converter could be made mid-take: the take is being stopped.
+  /// Capture or conversion failed. Ignore remaining buffers for this tap.
   private var converterFailed = false
   /// Bumped per tap installation (kept when an idle tap becomes a take's),
   /// so a late converter failure only acts on the tap it came from.
@@ -803,37 +802,8 @@ final class AudioRecorder {
   /// Converts one chunk read from the ring and stores it in the take or the
   /// pre-roll. Called by the drain, with `drainLock` held.
   private func append(_ buffer: AVAudioPCMBuffer, tap: Int) {
-    let format = CaptureFormat(buffer.format)
-    // Explicit self and types: the local `converter` below otherwise makes
-    // this closure a circular reference for some Swift compilers (CI).
-    let (current, builtFor, failed, take): (AVAudioConverter?, CaptureFormat?, Bool, Int) = lock.withLock {
-      (self.converter, self.converterFormat, self.converterFailed, self.tapID)
-    }
-    // A buffer from a removed tap, or after a converter failure on this one.
-    guard !failed, take == tap else { return }
-    var converter = current
-    if CaptureStartPolicy.needsNewConverter(builtFor: builtFor, buffer: format) {
-      // Rare: the device's format moved after start. Allocated outside the lock.
-      guard let fresh = AVAudioConverter(from: buffer.format, to: targetFormat) else {
-        failConversion("no 16 kHz converter for \(format)", tap: tap)
-        return
-      }
-      let current = lock.withLock { () -> Bool in
-        guard tapID == tap else { return false }
-        self.converter = fresh
-        converterFormat = format
-        // The old converter's buffered frames are dropped: the ring would splice across them.
-        if !capturing { clearRing() }
-        return true
-      }
-      guard current else { return }
-      converter = fresh
-      let old = builtFor.map(String.init(describing:)) ?? "none"
-      RunLoop.main.perform(inModes: [.common]) {
-        Log.write("audio: buffers arrived as \(format), not \(old); rebuilt the 16 kHz converter (the old one's few buffered frames are dropped)")
-      }
-    }
-    guard let converter else { return }
+    // armCapture allocates the drain buffer in the fixed format used to start the converter.
+    guard let converter = lock.withLock({ tapID == tap && !converterFailed ? self.converter : nil }) else { return }
     let ratio = targetFormat.sampleRate / buffer.format.sampleRate
     let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
     let output: AVAudioPCMBuffer
@@ -842,7 +812,7 @@ final class AudioRecorder {
       output = reused
     } else {
       guard let fresh = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else {
-        failConversion("no 16 kHz buffer for \(format)", tap: tap)
+        failConversion("no 16 kHz buffer for \(CaptureFormat(buffer.format))", tap: tap)
         return
       }
       drain.output = fresh
@@ -861,7 +831,7 @@ final class AudioRecorder {
       return buffer
     }
     guard CaptureAudioFormat.accepts(status, error: error), let channel = output.floatChannelData?[0] else {
-      failConversion("cannot convert input buffers in \(format)", tap: tap)
+      failConversion("cannot convert input buffers in \(CaptureFormat(buffer.format))", tap: tap)
       return
     }
     let count = Int(output.frameLength)

@@ -18,10 +18,6 @@ import Testing
     "Text/Cloud cleanup",  // Opens Cloud, where the setting is listed.
   ]
 
-  /// Writable by the local helper with no control of its own: the Cleanup
-  /// level's Off choice is how the window turns it off.
-  static let helperOnly: Set<String> = ["Text/Remove fillers and repeats"]
-
   struct Sources {
     let files: [String: String]
     let pages: [String]
@@ -58,26 +54,27 @@ import Testing
     matches(#"(?<![\w.])"# + call + #"\(\s*"([^"\\]*)""#, in: text)
   }
 
+  @Test func cleanupSearchOpensThePreset() {
+    #expect(SettingTopic.find("Remove fillers and repeats").first?.key == "cleanup.level")
+    #expect(!SettingTopic.find("cleanup.enabled").contains { $0.key == "cleanup.enabled" })
+  }
+
   @Test func pagesMatchTheSidebar() throws {
     let sources = try Sources()
     #expect(!sources.pages.isEmpty)
-    #expect(Set(SettingTopic.all.map(\.page)) == Set(sources.pages))
+    #expect(Set(SettingTopic.find("").map(\.page)) == Set(sources.pages))
     for page in sources.pages {
       #expect(!sources.pageFiles(page).isEmpty, "No file in Settings/ names the \(page) page")
     }
   }
 
-  @Test func everyCatalogEntryIsOnItsPage() throws {
+  @Test func everyWindowResultIsOnItsPage() throws {
     let sources = try Sources()
-    for item in SettingTopic.all {
+    for item in SettingTopic.find("") {
       let text = sources.text(item.page)
       let location = "\(item.page) page (\(sources.pageFiles(item.page).joined(separator: ", ")))"
       #expect(text.contains("\"\(item.card)\""), "Card \"\(item.card)\" is not on the \(location)")
-      if Self.helperOnly.contains(item.page + "/" + item.title) {
-        #expect(!text.contains("\"\(item.title)\""), "\"\(item.title)\" now has a control: drop it from helperOnly")
-      } else {
-        #expect(text.contains("\"\(item.title)\""), "Title \"\(item.title)\" is not on the \(location)")
-      }
+      #expect(text.contains("\"\(item.title)\""), "Title \"\(item.title)\" is not on the \(location)")
       if let disclosure = item.disclosure {
         #expect(Self.literals("details", in: text).contains(disclosure),
                 "Disclosure \"\(disclosure)\" is not on the \(location)")
@@ -90,7 +87,7 @@ import Testing
     var rowsOnPages = 0
     for page in sources.pages {
       let text = sources.text(page)
-      let topics = SettingTopic.all.filter { $0.page == page }
+      let topics = SettingTopic.find("").filter { $0.page == page }
       for card in Self.literals("SettingsCard", in: text) {
         #expect(topics.contains { $0.card == card }, "Card \"\(card)\" on \(page) has no catalog entry")
       }

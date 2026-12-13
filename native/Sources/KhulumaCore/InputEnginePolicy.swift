@@ -197,12 +197,6 @@ public enum CaptureStartPolicy {
     return nodeUsable ? .node : nil
   }
 
-  /// The 16 kHz converter is built for the tap's format and replaced when
-  /// the buffers that arrive differ from it in any way.
-  public static func needsNewConverter(builtFor: CaptureFormat?, buffer: CaptureFormat) -> Bool {
-    builtFor != buffer
-  }
-
   public enum Recovery: Equatable, Sendable {
     /// A fresh engine on the same chosen device, formats read again.
     case sameDevice

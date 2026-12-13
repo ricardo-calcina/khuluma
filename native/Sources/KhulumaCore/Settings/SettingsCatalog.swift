@@ -10,12 +10,13 @@ public struct SettingTopic: Sendable, Identifiable {
   public let key: String?
   public let choices: [String]
   public let hint: String
+  let helperOnly: Bool
   let preference: String?
   public var id: String { page + "/" + card + "/" + title }
 
   private init(_ page: String, _ card: String, _ title: String, _ key: String? = nil,
                _ choices: [String] = ["true", "false"], in disclosure: String? = nil,
-               preference: String? = nil, hint: String = "") {
+               preference: String? = nil, helperOnly: Bool = false, hint: String = "") {
     self.page = page
     self.card = card
     self.title = title
@@ -23,11 +24,12 @@ public struct SettingTopic: Sendable, Identifiable {
     self.choices = key == nil ? [] : choices
     self.disclosure = disclosure
     self.preference = preference
+    self.helperOnly = helperOnly
     self.hint = hint
   }
 
   public static let all: [Self] = [
-    .init("General", "Appearance", "Window theme", hint: "Light or dark mode"),
+    .init("General", "Appearance", "Window theme", hint: "Default follows light or dark mode. Also available are Dracula, Catppuccin Mocha and Ivory"),
     .init("General", "Startup", "Start at login", hint: "Launch on startup"),
     .init("General", "Startup", "Show app icon in Dock"),
     .init("General", "Menu bar and Stats", "Icon style", hint: "Menu bar icons"),
@@ -58,19 +60,19 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Transcription", "Dictation", "Language", "transcription.language", [], hint: "auto or a two or three letter lowercase language code for Cohere or Scribe"),
     .init("Transcription", "Dictation", "Label sounds", hint: "Scribe audio events"),
     .init("Delivery", "Paste and send", "Auto-send", hint: "Send after pasting"),
-    .init("Delivery", "Paste and send", "Paste target", hint: "Frontmost app, starting app, where I started or T3 chat"),
-    .init("Delivery", "Paste and send", "Send key", in: "Send key and clipboard", hint: "Return or Enter"),
+    .init("Delivery", "Paste and send", "Paste target", hint: "Frontmost app, Starting app, Where I started, T3 or starting app"),
+    .init("Delivery", "Paste and send", "Send key", in: "Send key and clipboard", hint: "Return, Control–J or Command–Return"),
     .init("Delivery", "Paste and send", "Paste without sending", in: "Send key and clipboard"),
     .init("Delivery", "Paste and send", "Restore clipboard after pasting", "inline.restore_clipboard", in: "Send key and clipboard"),
     .init("Delivery", "Paste and send", "App rules", in: "App rules", hint: "Per-app Auto-send and spoken formatting"),
-    .init("Text", "Voice editing", "Sentence undo", "text.sentence_undo", preference: "voiceEditing", hint: "Say Dictation undo on its own to remove the previous sentence"),
+    .init("Text", "Voice editing", "Sentence undo", "text.sentence_undo", preference: "voiceEditing", hint: "Pause around Dictation undo to remove the previous sentence"),
     .init("Text", "Voice editing", "Smart cleanup", hint: "Local model for restarts and natural corrections"),
     .init("Text", "Voice editing", "Spoken formatting", "cleanup.spoken_formatting", hint: "New line or new paragraph"),
     .init("Text", "Voice editing", "Scratchpad", in: "Dictation tools", hint: "Collect a draft"),
     .init("Text", "Voice editing", "Developer mode", in: "Dictation tools"),
     .init("Text", "Voice editing", "Learn from corrections", in: "Dictation tools"),
-    .init("Text", "Cleanup", "Cleanup level", "cleanup.level", ["off", "light", "balanced", "strong"], hint: "Changes filler and repeat removal together"),
-    .init("Text", "Cleanup", "Remove fillers and repeats", "cleanup.enabled", hint: "Master switch for the cleanup level"),
+    .init("Text", "Cleanup", "Cleanup level", "cleanup.level", ["off", "light", "balanced", "strong"], hint: "Remove fillers and repeats, or choose Off to keep both"),
+    .init("Text", "Cleanup", "Remove fillers and repeats", "cleanup.enabled", helperOnly: true, hint: "Toggle cleanup without changing the repetition settings"),
     .init("Text", "Cleanup", "Repeated sentences", in: "Repetition settings", hint: "Requires cleanup"),
     .init("Text", "Cleanup", "Repeated words", "cleanup.repeats_level", (0...5).map(String.init), in: "Repetition settings", hint: "Requires cleanup. Levels 3–5 also remove repeated sentences."),
     .init("Text", "Cleanup", "British spelling", "cleanup.british_spelling", in: "Spelling and vocabulary"),
@@ -94,13 +96,14 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Advanced", "Experiments", "Keep microphone ready", hint: "Labs, instant recording")
   ]
 
-  public static func find(_ query: String) -> [Self] {
+  public static func find(_ query: String, includeHelperOnly: Bool = false) -> [Self] {
+    let topics = includeHelperOnly ? all : all.filter { !$0.helperOnly }
     let words = query.lowercased().split { !$0.isLetter && !$0.isNumber }
-    guard !words.isEmpty else { return query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? all : [] }
+    guard !words.isEmpty else { return query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? topics : [] }
     // Return opens the first match. Rank the control above its section.
     var direct: [Self] = []
     var related: [Self] = []
-    for item in all {
+    for item in topics {
       let terms = [item.title, item.page, item.card, item.disclosure ?? "", item.key ?? "", item.hint] + item.choices
       let text = terms.joined(separator: " ").lowercased()
       guard words.allSatisfy({ text.contains($0) }) else { continue }

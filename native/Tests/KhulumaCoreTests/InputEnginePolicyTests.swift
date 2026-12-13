@@ -176,21 +176,6 @@ struct CaptureStartPolicyTests {
     #expect(Policy.tapSource(hardware: nil, node: CaptureFormat(sampleRate: 48_000, channels: 0)) == nil)
   }
 
-  @Test func theConverterIsRebuiltWhenBuffersArriveInAnotherFormat() {
-    #expect(!Policy.needsNewConverter(builtFor: prepared, buffer: prepared))
-    #expect(Policy.needsNewConverter(builtFor: prepared, buffer: settled))
-    #expect(Policy.needsNewConverter(builtFor: nil, buffer: prepared))
-  }
-
-  @Test func aSameRateSameChannelChangeStillNeedsANewConverter() {
-    let int16 = CaptureFormat(sampleRate: 48_000, channels: 1, commonFormat: 3, interleaved: false)
-    let interleaved = CaptureFormat(sampleRate: 48_000, channels: 1, commonFormat: 1, interleaved: true)
-    let laidOut = CaptureFormat(sampleRate: 48_000, channels: 1, layoutTag: 6_553_601)
-    #expect(Policy.needsNewConverter(builtFor: prepared, buffer: int16))
-    #expect(Policy.needsNewConverter(builtFor: prepared, buffer: interleaved))
-    #expect(Policy.needsNewConverter(builtFor: prepared, buffer: laidOut))
-  }
-
   @Test func aChosenMicGetsOneMoreTryThenTheDefaultKeepsTheTake() {
     #expect(Policy.recovery(afterFailure: 1, pinned: true) == .sameDevice)
     #expect(Policy.recovery(afterFailure: 2, pinned: true) == .systemDefault)
