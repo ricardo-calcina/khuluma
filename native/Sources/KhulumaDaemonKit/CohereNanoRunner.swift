@@ -435,7 +435,9 @@ final class CohereNanoRunner: @unchecked Sendable {
     return Self.convertTokensToText(mergedTokens, vocabulary: models.vocabulary)
   }
 
-  private func transcribeChunk(
+  /// One window, prompt to EOS, as token ids. Internal so the upstream parity
+  /// tests can compare it with `CoherePipeline.transcribe(...).tokenIds`.
+  func transcribeChunk(
     audio: [Float],
     language: CohereAsrConfig.Language?,
     transcriptMode: CohereAsrConfig.TranscriptMode,
@@ -658,7 +660,7 @@ final class CohereNanoRunner: @unchecked Sendable {
     }
   }
 
-  private static func argmax(_ logits: MLMultiArray) -> Int {
+  static func argmax(_ logits: MLMultiArray) -> Int {
     let count = logits.count
     guard count > 0 else { return 0 }
     switch logits.dataType {
