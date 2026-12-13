@@ -23,6 +23,10 @@ import os
 /// a take that starts on that running engine begins with the ring's
 /// contents. Off, or whenever the idle engine isn't usable, a take starts
 /// exactly as described above.
+///
+/// Capture is an `AVAudioSinkNode` on the input node. Its callback, on
+/// CoreAudio's real-time thread, only copies each block into a preallocated
+/// `CaptureRing` and signals the drain thread, which converts to 16 kHz.
 final class AudioRecorder {
   private var engine = AVAudioEngine()
   /// Bumped for every engine; configuration notices carry the one they came from.
@@ -59,7 +63,7 @@ final class AudioRecorder {
   /// Guarded by `lock`.
   private var tapID = 0
   private var firstBufferAt: Double?
-  /// Called once, on the audio thread, when the take's first buffer arrives.
+  /// Called once, on the drain thread, when the take's first audio is converted.
   private var onFirstAudio: (() -> Void)?
   private(set) var isRecording = false
   private(set) var lastStopConversionFailed = false
@@ -97,39 +101,51 @@ final class AudioRecorder {
   private var choiceChangedDuringTake = false
   /// Attached to `engine.inputNode` so buffers arrive at the hardware render
   /// quantum (~10-12 ms) instead of `installTap`'s 100 ms minimum ring.
+  /// Main thread, like `connectedSinkFormat` and `sinkRing`.
   private var sinkNode: AVAudioSinkNode?
   private var connectedSinkFormat: CaptureFormat?
-  private var sinkPool: CaptureBufferPool?
-  /// Runs 16 kHz conversion and metering off CoreAudio's real-time I/O thread.
-  private let convertQueue = DispatchQueue(label: "khuluma.audio-convert", qos: .userInteractive)
+  /// The ring `sinkNode`'s callback writes into: one per sink, so a replaced
+  /// engine's late callbacks land in a ring that is disarmed and never read.
+  private var sinkRing: CaptureRing?
+  /// Signalled by the sink callback after each block; wakes the drain thread.
+  private let wake = CaptureSignal()
+  /// Frames converted per pass: the drain's input buffer size.
+  private static let drainChunk: AVAudioFrameCount = 4096
 
-  private struct SinkDispatchState {
-    var generation = 0
-    var tapID = 0
-    var backlog = CaptureBacklog()
-    var active = false
-    var pool: CaptureBufferPool?
-    var conversionBuffer: ConversionBuffer?
+  /// The drain's side of capture, guarded by `drainLock`, which the audio
+  /// thread never takes: the armed ring, the tap its audio belongs to, and
+  /// reusable buffers for one chunk in the ring's format and at 16 kHz.
+  private struct Drain {
+    var ring: CaptureRing?
+    var tap = 0
+    var faultReported = false
+    var input: AVAudioPCMBuffer?
+    var output: AVAudioPCMBuffer?
   }
+  private var drain = Drain()
+  /// Held while converting, so `stop()` and `retireTap()` wait out a pass
+  /// before the converter is reused or reset.
+  private let drainLock = NSLock()
 
-  /// Snapshot read on CoreAudio's real-time thread; never contends with `lock`.
-  private let sinkState = OSAllocatedUnfairLock(initialState: SinkDispatchState())
-
-  /// Reusable 16 kHz conversion buffer owned exclusively by one capture
-  /// generation (all buffers convert serially on `convertQueue`).
-  private final class ConversionBuffer: @unchecked Sendable {
-    private var buffer: AVAudioPCMBuffer?
-
-    func acquire(format: AVAudioFormat, capacity: AVAudioFrameCount) -> AVAudioPCMBuffer? {
-      if let buffer, buffer.frameCapacity >= capacity {
-        buffer.frameLength = 0
-        return buffer
+  init() {
+    // Converts and meters off CoreAudio's real-time thread. A thread blocked
+    // on a semaphore, not a dispatch queue, so the audio thread's only wake-up
+    // call is one non-blocking `semaphore_signal`.
+    let wake = self.wake
+    let thread = Thread { [weak self] in
+      while true {
+        wake.wait()
+        guard let self else { return }
+        autoreleasepool { self.drainCapture() }
       }
-      let fresh = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity)
-      buffer = fresh
-      return fresh
     }
+    thread.name = "khuluma.audio-drain"
+    thread.qualityOfService = .userInteractive
+    thread.start()
   }
+
+  /// Lets the drain thread see that the recorder is gone and exit.
+  deinit { wake.signal() }
 
   private func observeConfiguration() {
     if let configurationObserver {
@@ -230,12 +246,12 @@ final class AudioRecorder {
   }
 
   private func retire(_ old: AVAudioEngine) {
-    disarmSink()
+    sinkRing?.disarm()
     teardown(old, reset: true, context: "retiring engine")
     retireTap()
     sinkNode = nil
     connectedSinkFormat = nil
-    sinkPool = nil
+    sinkRing = nil
   }
 
   /// Stop the engine (releasing its HAL I/O). An exception must not skip reset
@@ -249,55 +265,79 @@ final class AudioRecorder {
     }
   }
 
-  private func disarmSink() {
-    sinkState.withLock { state in
-      state.active = false
-      state.pool = nil
-      state.conversionBuffer = nil
+  /// Attaches a fresh sink for `format`, with the ring its callback fills,
+  /// in place of any earlier sink on `engine`. Engine stopped. AVAudioEngine
+  /// may raise: call inside `ObjCException.catching`.
+  private func attachSink(to engine: AVAudioEngine, format: AVAudioFormat) {
+    if let old = sinkNode {
+      sinkRing?.disarm()
+      sinkNode = nil
+      connectedSinkFormat = nil
+      sinkRing = nil
+      engine.detach(old)
     }
-  }
-
-  private func makeSinkNode(generation: Int) -> AVAudioSinkNode {
-    AVAudioSinkNode { [weak self] _, frameCount, inputData -> OSStatus in
-      guard let self, frameCount > 0 else { return noErr }
-      self.receiveAudio(generation: generation, frameCount: frameCount, inputData: inputData)
+    guard let ring = CaptureRing(format: format, wake: wake) else { return }
+    // CoreAudio's real-time thread. The block holds only the ring, so the
+    // callback touches no other object, lock or allocator (`CaptureRing`).
+    // Swift's block thunk retains and releases the ring around each call:
+    // atomic, and never the last reference (the block keeps its own).
+    let sink = AVAudioSinkNode { _, frameCount, inputData -> OSStatus in
+      ring.receive(inputData, frameCount: frameCount)
       return noErr
     }
+    engine.attach(sink)
+    sinkNode = sink
+    engine.connect(engine.inputNode, to: sink, format: format)
+    connectedSinkFormat = CaptureFormat(format)
+    sinkRing = ring
   }
 
-  /// Real-time I/O callback: copies raw frames into a pooled buffer and hands
-  /// conversion to `convertQueue` without blocking on `lock` or `AVAudioConverter`.
-  private func receiveAudio(generation: Int, frameCount: AVAudioFrameCount,
-                            inputData: UnsafePointer<AudioBufferList>) {
-    let snapshot: (tapID: Int, pool: CaptureBufferPool, outputBuffer: ConversionBuffer, bytes: Int)? = sinkState.withLock { state in
-      guard state.active, state.generation == generation,
-            let pool = state.pool, let outputBuffer = state.conversionBuffer else { return nil }
-      let bytes = Int(frameCount) * Int(pool.format.channelCount) * MemoryLayout<Float>.stride
-      guard state.backlog.reserve(bytes: bytes) else {
-        state.active = false
-        return (state.tapID, pool, outputBuffer, 0)
+  /// Arms `ring` for tap `tap` and points the drain at it. Engine stopped.
+  private func armCapture(_ ring: CaptureRing, tap: Int) throws {
+    try drainLock.withLock {
+      if drain.input?.format !== ring.format {
+        guard let input = AVAudioPCMBuffer(pcmFormat: ring.format, frameCapacity: Self.drainChunk) else {
+          throw NSError(domain: "Khuluma", code: 2, userInfo: [NSLocalizedDescriptionKey: "no audio capture buffers"])
+        }
+        drain.input = input
       }
-      return (state.tapID, pool, outputBuffer, bytes)
+      ring.arm()
+      drain.ring = ring
+      drain.tap = tap
+      drain.faultReported = false
     }
-    guard let snapshot else { return }
-    guard snapshot.bytes > 0, let buffer = snapshot.pool.copy(from: inputData, frameCount: frameCount) else {
-      sinkState.withLock { if $0.tapID == snapshot.tapID { $0.active = false } }
-      // Queue the failure behind all accepted audio so stop retains the prefix.
-      convertQueue.async { [weak self] in
-        if snapshot.bytes == 0 { Log.write("audio: conversion backlog exceeded capture limit") }
-        self?.failConversion(CaptureFormat(snapshot.pool.format), tap: snapshot.tapID)
+  }
+
+  /// Converts everything the armed ring holds, a chunk at a time, on the
+  /// calling thread: the drain thread when signalled, or `stop()` once the
+  /// engine has stopped. A latched fault is reported after that audio, so a
+  /// stopped take keeps everything accepted before it. `detach` ends the
+  /// ring's turn: later passes find nothing to drain.
+  private func drainCapture(detach: Bool = false) {
+    drainLock.withLock {
+      defer { if detach { drain.ring = nil } }
+      guard let ring = drain.ring, let input = drain.input else { return }
+      // Read first: every block accepted before the fault was published before it.
+      let fault = ring.fault
+      while ring.read(into: input) > 0 {
+        append(input, tap: drain.tap)
       }
-      return
-    }
-    let pool = snapshot.pool
-    let outputBuffer = snapshot.outputBuffer
-    let tapID = snapshot.tapID
-    convertQueue.async { [weak self] in
-      self?.append(buffer, tap: tapID, outputBuffer: outputBuffer)
-      pool.recycle(buffer)
-      self?.sinkState.withLock { state in
-        if state.tapID == tapID { state.backlog.release(bytes: snapshot.bytes) }
+      guard let fault, !drain.faultReported else { return }
+      drain.faultReported = true
+      let format = CaptureFormat(ring.format)
+      let why: String
+      switch fault {
+      case .overflow(let frames, _) where frames > ring.capacity:
+        why = "a \(frames)-frame input block is larger than the \(ring.capacity)-frame capture buffer"
+        Log.write("audio: \(why) (\(format)); capture stops, keeping the audio before it")
+      case .overflow(let frames, let queued):
+        why = "the capture buffer is full"
+        Log.write("audio: capture buffer full: a \(frames)-frame block arrived with \(queued) of \(ring.capacity) frames still unconverted (\(format)); capture stops, keeping the audio before it")
+      case .malformed(let frames, let buffers):
+        why = "an input block didn't match \(format)"
+        Log.write("audio: a \(frames)-frame input block in \(buffers) buffer(s) didn't match the \(format) layout; capture stops, keeping the audio before it")
       }
+      failConversion(why, tap: drain.tap)
     }
   }
 
@@ -315,11 +355,12 @@ final class AudioRecorder {
   }
 
   /// Invalidate queued audio before reusing or resetting a converter on
-  /// a retry, idle shutdown, or device change. A worker may still be inside
-  /// convert() even after the hardware has stopped.
+  /// a retry, idle shutdown, or device change: the tap's unconverted frames
+  /// are dropped. The drain may still be inside convert() even after the
+  /// hardware has stopped, so this waits for its pass to end.
   private func retireTap() {
     lock.withLock { tapID += 1 }
-    convertQueue.sync {}
+    drainLock.withLock { drain.ring = nil }
   }
 
   /// Replaces the engine with a fresh one for the intended input.
@@ -377,22 +418,18 @@ final class AudioRecorder {
       }
     }
     var description = describe(unit: Self.unitDevice(of: engine), target: target)
+    // The previous sink belonged to the retired engine.
     sinkNode = nil
     connectedSinkFormat = nil
-    sinkPool = nil
+    sinkRing = nil
     do {
-      let sink = makeSinkNode(generation: generation)
       let format = try ObjCException.catching { () -> AVAudioFormat in
         let input = engine.inputNode
         let hardware = input.inputFormat(forBus: 0)
         let node = input.outputFormat(forBus: 0)
         if let source = CaptureStartPolicy.tapSource(hardware: CaptureFormat(hardware), node: CaptureFormat(node)),
            let connectFormat = CaptureAudioFormat.sinkConnectionFormat(for: source == .node ? node : hardware) {
-          engine.attach(sink)
-          engine.connect(input, to: sink, format: connectFormat)
-          self.sinkNode = sink
-          self.connectedSinkFormat = CaptureFormat(connectFormat)
-          self.sinkPool = CaptureBufferPool(format: connectFormat)
+          self.attachSink(to: engine, format: connectFormat)
         }
         engine.prepare()
         return input.inputFormat(forBus: 0)
@@ -403,7 +440,7 @@ final class AudioRecorder {
     } catch {
       sinkNode = nil
       connectedSinkFormat = nil
-      sinkPool = nil
+      sinkRing = nil
       built = InputEngineBuild(generation: generation, unitDevice: Self.unitDevice(of: engine), target: target,
                                sampleRate: 0, channels: 0)
       description += " (not prepared: \(error.localizedDescription))"
@@ -471,7 +508,7 @@ final class AudioRecorder {
 
   private func stopIdle(reason: String) {
     guard idleRunning else { return }
-    disarmSink()
+    sinkRing?.disarm()
     teardown(engine, context: "stopping idle engine (\(reason))")
     retireTap()
     idleRunning = false
@@ -489,7 +526,7 @@ final class AudioRecorder {
   /// take's first samples. Nil when that engine isn't fit for a take; the
   /// caller then stops it and starts the usual way.
   private func startOnIdleEngine(metering: Bool, onFirstAudio: (() -> Void)?) -> Bool {
-    guard idleRunning, !needsRebuild, engine.isRunning, sinkState.withLock({ $0.active }),
+    guard idleRunning, !needsRebuild, engine.isRunning, sinkRing?.isAccepting == true,
           !InputEnginePolicy.rebuildBeforeTake(flagged: false, built: built, wanted: intended().target),
           built.target.pinned || (built.defaultAtStart != nil
                                   && AudioInputDevices.defaultInputID() == built.defaultAtStart) else { return false }
@@ -528,8 +565,8 @@ final class AudioRecorder {
   /// engine (`CaptureStartPolicy.recovery`): a chosen device gets one more
   /// try with its formats read again, then the take uses the system
   /// default; the default gets one fresh retry. The last failure is thrown.
-  /// `onFirstAudio` runs on the audio thread when the first buffer arrives:
-  /// the moment speech is really captured.
+  /// `onFirstAudio` runs on the drain thread when the first audio is
+  /// converted: the moment speech is really captured.
   @discardableResult
   func start(metering: Bool, onFirstAudio: (() -> Void)? = nil) throws -> Double {
     guard !isRecording else { return 0 }
@@ -620,39 +657,17 @@ final class AudioRecorder {
 
     let started: Double
     do {
-      if sinkNode == nil || connectedSinkFormat != tap || sinkPool == nil {
-        let sink = sinkNode ?? makeSinkNode(generation: generation)
-        let hadSink = sinkNode != nil
-        try ObjCException.catching {
-          if !hadSink {
-            engine.attach(sink)
-            self.sinkNode = sink
-          } else {
-            engine.disconnectNodeInput(sink)
-            self.connectedSinkFormat = nil
-          }
-          engine.connect(engine.inputNode, to: sink, format: tapFormat)
-        }
-        connectedSinkFormat = tap
-        sinkPool = CaptureBufferPool(format: tapFormat)
+      if sinkNode == nil || connectedSinkFormat != tap || sinkRing == nil {
+        try ObjCException.catching { self.attachSink(to: engine, format: tapFormat) }
       }
-      guard let pool = sinkPool else {
+      guard let ring = sinkRing else {
         throw NSError(domain: "Khuluma", code: 2, userInfo: [NSLocalizedDescriptionKey: "no audio capture buffers"])
       }
-      let conversionBuffer = ConversionBuffer()
-      let currentGeneration = generation
-      sinkState.withLock { state in
-        state.generation = currentGeneration
-        state.tapID = tapID
-        state.backlog = CaptureBacklog()
-        state.active = true
-        state.pool = pool
-        state.conversionBuffer = conversionBuffer
-      }
+      try armCapture(ring, tap: tapID)
       started = monotonicMs()
       try ObjCException.catching { try engine.start() }
     } catch {
-      disarmSink()
+      sinkRing?.disarm()
       teardown(engine, context: "starting engine")
       retireTap()
       throw error
@@ -703,10 +718,11 @@ final class AudioRecorder {
     lock.withLock { onFirstAudio = nil }
     teardown(engine, context: "stopping take")
     isRecording = false
-    // engine.stop() waited for any in-flight CoreAudio RT callback to return;
-    // disarm and drain convertQueue so the final captured buffer is kept.
-    disarmSink()
-    convertQueue.sync {}
+    // Disarming also waits out a callback still copying, so the ring now
+    // holds the rest of the take: convert it here, before the converter is
+    // reused, along with a fault latched behind it.
+    sinkRing?.disarm()
+    drainCapture(detach: true)
     let take = lock.withLock {
       lastStopConversionFailed = converterFailed
       tapID += 1
@@ -737,9 +753,12 @@ final class AudioRecorder {
     return take
   }
 
-  /// A malformed input block or unavailable converter must not leave the
-  /// microphone running silently. Follow the device-loss recovery path once.
-  private func failConversion(_ format: CaptureFormat, tap: Int) {
+  /// A malformed input block, a full capture buffer or an unusable converter
+  /// must not leave the microphone running silently: stop accepting audio
+  /// and follow the device-loss recovery path once. The take is marked
+  /// incomplete (`lastStopConversionFailed`). Called by the drain, with
+  /// `drainLock` held.
+  private func failConversion(_ why: String, tap: Int) {
     let current = lock.withLock { () -> Bool in
       guard tapID == tap, !converterFailed else { return false }
       converterFailed = true
@@ -747,22 +766,22 @@ final class AudioRecorder {
       return true
     }
     guard current else { return }
-    sinkState.withLock { if $0.tapID == tap { $0.active = false } }
-    RunLoop.main.perform(inModes: [.common]) { [weak self] in self?.converterFailedMidTake(format, tap: tap) }
+    if drain.tap == tap { drain.ring?.disarm() }
+    RunLoop.main.perform(inModes: [.common]) { [weak self] in self?.converterFailedMidTake(why, tap: tap) }
     CFRunLoopWakeUp(CFRunLoopGetMain())
   }
 
-  /// Unusable input buffers mid-take: stop the take, keeping
-  /// what was captured, by the same route as a lost device.
-  private func converterFailedMidTake(_ format: CaptureFormat, tap: Int) {
+  /// Capture failed mid-take: stop the take, keeping what was captured, by
+  /// the same route as a lost device.
+  private func converterFailedMidTake(_ why: String, tap: Int) {
     let current = lock.withLock { tapID }
     guard tap == current else { return }
     guard isRecording else {
-      // Idle: the engine can't convert; drop it, and the next take starts as usual.
-      if idleRunning { stopIdle(reason: "no 16 kHz converter for \(format)") }
+      // Idle: drop the engine, and the next take starts as usual.
+      if idleRunning { stopIdle(reason: why) }
       return
     }
-    Log.write("audio: cannot convert input buffers in \(format) mid-take; stopping the take")
+    Log.write("audio: \(why) mid-take; stopping the take")
     needsRebuild = true
     onConfigurationChange?()
   }
@@ -781,7 +800,9 @@ final class AudioRecorder {
     }
   }
 
-  private func append(_ buffer: AVAudioPCMBuffer, tap: Int, outputBuffer: ConversionBuffer) {
+  /// Converts one chunk read from the ring and stores it in the take or the
+  /// pre-roll. Called by the drain, with `drainLock` held.
+  private func append(_ buffer: AVAudioPCMBuffer, tap: Int) {
     let format = CaptureFormat(buffer.format)
     // Explicit self and types: the local `converter` below otherwise makes
     // this closure a circular reference for some Swift compilers (CI).
@@ -794,7 +815,7 @@ final class AudioRecorder {
     if CaptureStartPolicy.needsNewConverter(builtFor: builtFor, buffer: format) {
       // Rare: the device's format moved after start. Allocated outside the lock.
       guard let fresh = AVAudioConverter(from: buffer.format, to: targetFormat) else {
-        failConversion(format, tap: tap)
+        failConversion("no 16 kHz converter for \(format)", tap: tap)
         return
       }
       let current = lock.withLock { () -> Bool in
@@ -815,9 +836,17 @@ final class AudioRecorder {
     guard let converter else { return }
     let ratio = targetFormat.sampleRate / buffer.format.sampleRate
     let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
-    guard let output = outputBuffer.acquire(format: targetFormat, capacity: capacity) else {
-      failConversion(format, tap: tap)
-      return
+    let output: AVAudioPCMBuffer
+    if let reused = drain.output, reused.frameCapacity >= capacity {
+      reused.frameLength = 0
+      output = reused
+    } else {
+      guard let fresh = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else {
+        failConversion("no 16 kHz buffer for \(format)", tap: tap)
+        return
+      }
+      drain.output = fresh
+      output = fresh
     }
 
     var supplied = false
@@ -832,7 +861,7 @@ final class AudioRecorder {
       return buffer
     }
     guard CaptureAudioFormat.accepts(status, error: error), let channel = output.floatChannelData?[0] else {
-      failConversion(format, tap: tap)
+      failConversion("cannot convert input buffers in \(format)", tap: tap)
       return
     }
     let count = Int(output.frameLength)
