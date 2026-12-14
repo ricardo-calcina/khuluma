@@ -101,6 +101,40 @@ struct PromptLabTests {
     #expect(lab.replay == nil && !lab.showTiming && !lab.hasTake)
   }
 
+  @Test func aSpeedComparisonKeepsTheEditorAndMeasuresAllModelsAgainstOneReading() async throws {
+    let (lab, speech, url) = try labelledTake()
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    let original = lab.text
+    lab.appendNote("I was excited.")
+    let edited = lab.text
+    lab.measure()
+    try await settle(lab)
+    let selected = lab.selected
+    lab.measure(.nano)
+    try await settle(lab)
+    #expect(lab.replay?.model == .nano && lab.replay?.matches == false)
+    #expect(lab.selected == selected && lab.draft?.text == original && lab.text == edited)
+    try #require(lab.timings.count == 2)
+    #expect(lab.timings.first?.model != lab.timings.last?.model)
+    #expect(lab.timings[0].afterStopMs <= lab.timings[1].afterStopMs)
+    await speech.change(.nano, to: original)
+    lab.measure(.nano)
+    try await settle(lab)
+    #expect(lab.timings.count == 2 && lab.timings.allSatisfy(\.matches))
+    lab.measure(.fastNano)
+    #expect(lab.idle && lab.timings.count == 2)
+    lab.pendingSpellings = "LabReplay"
+    lab.applySpellings()
+    #expect(lab.timings.isEmpty && lab.replay == nil)
+    lab.measure()
+    try await settle(lab)
+    #expect(lab.timings.count == 1)
+    lab.clear()
+    #expect(lab.timings.isEmpty && lab.timingModel == nil && lab.replay == nil)
+  }
+
   @Test func simulationUsesOneRecordingForPreviewsAndFinalAndSupportsCancellation() async throws {
     let (lab, speech, url) = try labelledTake()
     defer { lab.shutdown() }

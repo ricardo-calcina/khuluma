@@ -62,6 +62,8 @@ extension LabRecognizer: LabSpeechProvider {}
   @Published var selected: SpeechChoice
   @Published var showTiming = false
   @Published private(set) var replay: LabReplay?
+  @Published private(set) var timings: [LabReplay] = []
+  @Published private(set) var timingModel: SpeechChoice?
   @Published private(set) var replayProgress = 0.0
   @Published var showComparison = false
   @Published var showFull = false
@@ -410,7 +412,7 @@ extension LabRecognizer: LabSpeechProvider {}
           showComparison = true
         } else {
           voiceJob?.cancel()
-          replay = nil
+          resetTimings()
           samples = audio
           sourceEnvelope = waveform
           draft = prepared
@@ -436,7 +438,7 @@ extension LabRecognizer: LabSpeechProvider {}
         preparing = nil
         if !comparing {
           // Keep the recording available for another local recogniser.
-          replay = nil
+          resetTimings()
           samples = audio
           sourceEnvelope = waveform
           draft = nil
@@ -469,8 +471,17 @@ extension LabRecognizer: LabSpeechProvider {}
     }
   }
 
-  func measure() {
+  private func resetTimings() {
+    replay = nil
+    timings = []
+    timingModel = nil
+  }
+
+  func measure(_ requested: SpeechChoice? = nil) {
     guard idle, let draft, !draft.text.isEmpty, !samples.isEmpty else { return }
+    let model = requested ?? draft.model
+    guard choices.contains(model), model == draft.model || draft.canCompare else { return }
+    timingModel = model
     stopPlaying()
     replay = nil
     replayProgress = 0
@@ -488,14 +499,18 @@ extension LabRecognizer: LabSpeechProvider {}
       }
       do {
         try Task.checkCancellation()
-        if loaded != draft.model { preparing = draft.model }
-        _ = try await engine.prepare(draft.model)
-        loaded = draft.model
+        if loaded != model { preparing = model }
+        loaded = nil
+        _ = try await engine.prepare(model)
+        loaded = model
         preparing = nil
         try Task.checkCancellation()
-        replay = try await LabReplay.run(
-          recording: recording, baseline: draft, paths: paths, hints: context, engine: engine
+        let result = try await LabReplay.run(
+          recording: recording, baseline: draft, paths: paths, hints: context, testing: model, engine: engine
         ) { [weak self] value in self?.replayProgress = value }
+        try Task.checkCancellation()
+        timings = (timings.filter { $0.model != model } + [result]).sorted { $0.afterStopMs < $1.afterStopMs }
+        replay = result
       } catch {
         if !Task.isCancelled { self.error = "Couldn’t time this recording. Your prompt is unchanged." }
       }
@@ -550,7 +565,7 @@ extension LabRecognizer: LabSpeechProvider {}
   private func adopt(_ reading: PromptDraft, elapsed: Double?, file: Bool) {
     selected = reading.model
     draft = reading
-    replay = nil
+    resetTimings()
     isFile = file
     elapsedMs = elapsed
     setupMs = 0
@@ -669,6 +684,7 @@ extension LabRecognizer: LabSpeechProvider {}
     let updated = PromptIdentifiers.parse(pendingSpellings).names.joined(separator: "\n")
     if spellings != updated {
       spellings = updated
+      resetTimings()
       other = nil
       comparison = nil
       comparedText = ""
@@ -740,7 +756,7 @@ extension LabRecognizer: LabSpeechProvider {}
     voiceJob?.cancel()
     samples = []
     showTiming = false
-    replay = nil
+    resetTimings()
     sourceEnvelope = []
     waveform = []
     duration = 0

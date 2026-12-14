@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The original reading stays in the editor throughout this check.
+/// The original reading stays in the editor throughout these checks.
 struct TimeView: View {
   @ObservedObject var lab: LabSession
 
@@ -9,11 +9,15 @@ struct TimeView: View {
       HStack {
         Text("Time after Stop").font(.headline)
         Spacer()
-        Text(lab.draft?.model.name ?? "").font(.callout).foregroundStyle(.secondary)
+        Text(lab.timingModel?.name ?? "").font(.callout).foregroundStyle(.secondary)
       }
       if let result = lab.replay {
-        Text(LabSession.time(result.afterStopMs))
-          .font(.system(size: 32, weight: .semibold, design: .rounded)).monospacedDigit()
+        if lab.timings.count > 1 {
+          comparison
+        } else {
+          Text(LabSession.time(result.afterStopMs))
+            .font(.system(size: 32, weight: .semibold, design: .rounded)).monospacedDigit()
+        }
         VStack(alignment: .leading, spacing: 6) {
           row("Preview passes", String(result.previewPasses))
           row("Total preview work", LabSession.time(result.previewWorkMs))
@@ -21,10 +25,12 @@ struct TimeView: View {
           row("Final pass and cleanup", LabSession.time(result.afterStopMs - result.queuedMs))
         }
         Divider()
-        Label(result.matches ? "Matches the unedited prompt" : "Different wording on replay",
-              systemImage: result.matches ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-          .foregroundStyle(result.matches ? Color.primary : LabPalette.accent)
-        Text("This estimates the wait with the model ready. Edits, voice notes, paste and send are excluded.")
+        if lab.timings.count == 1 {
+          Label(result.matches ? "Matches the unedited prompt" : "Different wording on replay",
+                systemImage: result.matches ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+            .foregroundStyle(result.matches ? Color.primary : LabPalette.accent)
+        }
+        Text("Warm replay of the same recording. Setup, edits, delivery notes, paste and send are excluded.")
           .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if lab.phase == .measuring {
         if lab.preparing != nil {
@@ -38,18 +44,47 @@ struct TimeView: View {
       } else {
         Text("Timing was interrupted. Your prompt is unchanged.")
       }
-      HStack {
-        Spacer()
+      HStack(spacing: 10) {
         if lab.phase == .measuring {
+          Spacer()
           Button("Cancel", role: .cancel) { lab.showTiming = false }
         } else {
-          Button("Run again") { lab.measure() }
+          if lab.choices.count > 1 && lab.draft?.canCompare == true {
+            Menu("Time another") {
+              ForEach(lab.choices.filter { $0 != lab.timingModel }, id: \.self) { model in
+                Button(model.name) { lab.measure(model) }
+              }
+            }.fixedSize()
+          }
+          Spacer()
+          Button("Run again") { lab.measure(lab.timingModel) }
           Button("Done") { lab.showTiming = false }.buttonStyle(.borderedProminent)
         }
       }
     }
-    .padding(20).frame(width: 344, alignment: .leading)
+    .padding(20).frame(width: 364, alignment: .leading)
     .onDisappear { lab.cancelMeasurement() }
+  }
+
+  private var comparison: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      Text("Wording compared with the original \(lab.draft?.model.name ?? "") prompt")
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 9) {
+        ForEach(lab.timings, id: \.model) { row in
+          GridRow {
+            Text(row.model.name)
+            Text(row.matches ? "Same" : "Different")
+              .foregroundStyle(row.matches ? Color.secondary : LabPalette.accent)
+            Text(LabSession.time(row.afterStopMs)).monospacedDigit()
+              .gridColumnAlignment(.trailing)
+          }
+          .fontWeight(row.model == lab.timingModel ? .semibold : .regular)
+        }
+      }
+      Divider()
+      Text("\(lab.timingModel?.name ?? "") breakdown").font(.headline)
+    }
   }
 
   private func row(_ title: String, _ value: String) -> some View {

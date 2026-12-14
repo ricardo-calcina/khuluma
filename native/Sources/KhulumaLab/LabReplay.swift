@@ -21,9 +21,10 @@ struct LabReplay: Sendable {
 
   static func run(
     recording: [Float], baseline: PromptDraft, paths: LabPaths, hints: [String],
-    engine: any LabSpeechProvider, progress: @MainActor @Sendable (Double) -> Void
+    testing modelOverride: SpeechChoice? = nil, engine: any LabSpeechProvider,
+    progress: @MainActor @Sendable (Double) -> Void
   ) async throws -> LabReplay {
-    let id = UUID(), model = baseline.model
+    let id = UUID(), model = modelOverride ?? baseline.model
     // Captured history WAVs already include the digital pad. Keep at least
     // half a second of samples, even in a deliberately silent fixture.
     let audio = recording.count >= 16_000 && recording.suffix(8000).allSatisfy({ $0 == 0 })
