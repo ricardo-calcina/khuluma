@@ -43,11 +43,22 @@ struct FastNanoTests {
     #expect(block == prompt + [22, 23, 24, 25])
     // Every prompt position before its last has bogus predictions. The
     // decoder changes the second word to 46. Nothing after it can be used.
-    stream.accept([3, 3, 3, 3, 3, 22, 46, 99, 3, 88], for: block, available: 10)
+    var touched: [Int] = []
+    stream.accept(for: block, available: 10) { row, position in
+      touched.append(row)
+      #expect(position == touched.count - 1)
+      return [3, 3, 3, 3, 3, 22, 46, 99, 3, 88][row]
+    }
+    #expect(touched == [5, 6])
     #expect(!stream.finished && stream.tokens == [22, 46])
     #expect(stream.consumed == 7)
     #expect(stream.inputs(width: 4) == [46, 24, 25, 3])
-    stream.accept([24, 25, 3, 8], for: stream.inputs(width: 4), available: 4)
+    touched = []
+    stream.accept(for: stream.inputs(width: 4), available: 4) { row, _ in
+      touched.append(row)
+      return [24, 25, 3, 8][row]
+    }
+    #expect(touched == [0, 1, 2])
     #expect(stream.finished && stream.tokens == [22, 46, 24, 25])
   }
 
@@ -76,7 +87,7 @@ struct FastNanoTests {
               history.append(token)
               predictions.append(history.count >= length + prompt.count ? eos : step(history))
             }
-            search.accept(predictions, for: block, available: 256 - search.consumed)
+            search.accept(for: block, available: 256 - search.consumed) { i, _ in predictions[i] }
             blocks += 1
           }
           #expect(search.tokens == Array(reference.prefix(251)))

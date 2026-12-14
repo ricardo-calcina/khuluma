@@ -130,26 +130,19 @@ final class NanoBlock {
         guard let logits = output.featureValue(for: "logits")?.multiArrayValue,
               logits.dataType == .float32, logits.shape.map(\.intValue) == [width, 16_384],
               logits.strides[0] == 16_384, logits.strides[1] == 1 else { throw NanoBlockError.invalidModel }
-        var predicted: [Int] = []
         let ptr = logits.dataPointer.assumingMemoryBound(to: Float.self)
-        for j in 0..<count {
+        try search.accept(for: block, available: count) { row, tokenIndex in
+          let base = ptr.advanced(by: row * 16_384)
           var index: vDSP_Length = 0
           var maximum: Float = 0
-          vDSP_maxvi(ptr.advanced(by: j * 16_384), 1, &maximum, &index, 16_384)
+          vDSP_maxvi(base, 1, &maximum, &index, 16_384)
           guard maximum.isFinite, index < 16_384 else { throw NanoBlockError.invalidModel }
-          predicted.append(Int(index))
-        }
-        let first = max(0, prompt.count - search.consumed - 1)
-        let previous = search.tokens.count
-        search.accept(predicted, for: block, available: count)
-        if review {
-          // Never inspect the scores of prompt tokens or rejected guesses.
-          for i in previous..<search.tokens.count {
-            let row = first + i - previous
-            guard row < count, predicted[row] == search.tokens[i] else { continue }
-            let scores = UnsafeBufferPointer(start: ptr.advanced(by: row * 16_384), count: 16_384)
-            if let candidate = Alternative.close(to: predicted[row], in: scores) { nearby[i] = candidate }
+          let token = Int(index)
+          if review, token != CohereAsrConfig.SpecialTokens.eosToken,
+             let candidate = Alternative.close(to: token, in: UnsafeBufferPointer(start: base, count: 16_384)) {
+            nearby[tokenIndex] = candidate
           }
+          return token
         }
         if !search.finished, search.consumed < 256 {
           for name in initial.keys {

@@ -45,11 +45,15 @@ struct NanoDraft {
     return block
   }
 
-  mutating func accept(_ predictions: [Int], for block: [Int], available: Int) {
-    for i in 0..<min(available, predictions.count, block.count) {
+  /// A score row has 16,384 entries. Only the live portion of the
+  /// block can affect the answer or suggest a word for replay.
+  mutating func accept(
+    for block: [Int], available: Int, prediction: (_ row: Int, _ tokenIndex: Int) throws -> Int
+  ) rethrows {
+    for i in 0..<min(available, block.count) {
       consumed += 1
       if consumed < prompt.count { continue }
-      let token = predictions[i]
+      let token = try prediction(i, tokens.count)
       if token == eos {
         finished = true
         break
