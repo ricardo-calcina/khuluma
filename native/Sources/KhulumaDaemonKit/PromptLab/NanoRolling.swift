@@ -35,7 +35,7 @@ struct NanoRolling {
 
   init(width: Int = Int(CohereAsrConfig.maxAudioSeconds) * CohereAsrConfig.sampleRate,
        hop: Int = Int(CohereAsrConfig.chunkHopSeconds) * CohereAsrConfig.sampleRate,
-       interval: Int? = 48_000) {
+       interval: Int? = 72_000) {
     precondition(hop > 0 && hop <= width && (interval ?? 1) > 0)
     self.width = width
     self.hop = hop

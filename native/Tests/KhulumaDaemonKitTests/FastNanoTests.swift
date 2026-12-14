@@ -30,7 +30,7 @@ struct FastNanoTests {
     for length in [0, 1, 5, 10, 11, 39, 126, 247, 250, 251, 252, 310] {
       var reference: [Int] = []
       for _ in 0..<length { reference.append(step(prompt + reference)) }
-      for width in [8, 16, 24] {
+      for width in [8, 32, 64] {
         for draft in [
           reference, Array(reference.dropFirst(2)), [], Array(reference.reversed()),
           reference.enumerated().map { $0.offset % 7 == 0 ? 4 : $0.element },
@@ -63,6 +63,22 @@ struct FastNanoTests {
     #expect(NanoDraft.extend([1, 2, 3, 4, 900], using: draft) == draft)
     #expect(NanoDraft.extend([1, 2, 3], using: [3, 4, 5]) == [1, 2, 3])
     #expect(NanoDraft.extend([], using: draft) == draft)
+  }
+
+  @Test func shortAcousticTailsNeverTruncateACompleteDraft() {
+    let previous = [23, 25, 37, 18, 101]
+    let reading = NanoDraft.Source.prefix(previous)
+    #expect(reading.guesses { [23, 25, 37, 18] } == previous)
+    #expect(reading.guesses { [23, 25, 37, 18, 55] } == previous)
+    #expect(reading.guesses { [88, 23, 25, 37, 18, 55] } == previous)
+    #expect(reading.guesses { [23, 25, 37, 18, 55, 91] } == [23, 25, 37, 18, 55, 91])
+    var called = false
+    let exact = NanoDraft.Source.fixed(previous).guesses {
+      called = true
+      return [23, 25, 37, 18, 55, 91]
+    }
+    #expect(!called)
+    #expect(exact == previous)
   }
 
   @Test func noPartialWordOrChangedSampleCanBypassFinalRecognition() {

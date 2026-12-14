@@ -459,14 +459,18 @@ struct CohereUpstreamEndToEndTests {
       let audio = Array(speech.prefix(n))
       let expected = try control.transcribeChunk(
         audio: audio, language: .english, transcriptMode: .clean, maxNewTokens: nil)
-      let wrong = try verifier.infer(audio, earlier: Array(repeating: 42, count: 251))
+      let wrong = try verifier.infer(audio, proposal: .fixed(Array(repeating: 42, count: 251)))
       #expect(wrong.tokens == expected)
       #expect(!wrong.marks.isEmpty)
-      let replay = try verifier.infer(audio, earlier: expected)
+      let replay = try verifier.infer(audio, proposal: .fixed(expected))
       #expect(replay.tokens == expected)
-      #expect(replay.calls <= (expected.count + 6 + 15) / 16)
+      let width = n / 160 <= 1792 ? 32 : 64
+      #expect(replay.calls <= (expected.count + 6 + width - 1) / width)
       #expect(replay.calls < wrong.calls)
       #expect(replay.marks == wrong.marks)
+      let live = try verifier.infer(audio, proposal: .prefix(Array(expected.prefix(expected.count / 2))))
+      #expect(live.tokens == expected)
+      #expect(live.marks == replay.marks)
       #expect(replay.marks.allSatisfy { $0.startMs >= 0 && $0.endMs <= n / 16 })
     }
   }

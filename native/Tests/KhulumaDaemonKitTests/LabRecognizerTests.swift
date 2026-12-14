@@ -9,7 +9,7 @@ struct LabRecognizerTests {
     #expect(LabRecognizer.firstPreview(for: .ultra) == 246_400)
     #expect(LabRecognizer.firstPreview(for: .parakeet) == 246_400)
     #expect(LabRecognizer.firstPreview(for: .nano) == 560_000)
-    #expect(LabRecognizer.firstPreview(for: .fastNano) == 48_000)
+    #expect(LabRecognizer.firstPreview(for: .fastNano) == 72_000)
     let first = ParakeetPreview.Stable(count: 1, end: 14.96, text: "First")
     #expect(plan.advance(after: 246_400, stable: first) == 472_320)
     #expect(plan.advance(after: 472_320, stable: first) == 488_320)

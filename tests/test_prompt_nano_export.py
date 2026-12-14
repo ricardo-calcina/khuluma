@@ -27,12 +27,12 @@ class Verifier(unittest.TestCase):
             ([1, 8, 1, 128], [1, 8, 16, 128]), ([1, 1, 1, 128], [1, 1, 16, 128]),
             ([1, 1, 4, 128], [1, 16, 4, 128]), ([1, 16384], [16, 16384]),
         ):
-            self.assertEqual(lab.widen(str(original)), widened)
+            self.assertEqual(lab.widen(str(original), 16), widened)
         for dims in ([], [1, -1], [256, 128], [1, 1, 1, 224], [1, 4, 256, 128], [1, 438, 1024]):
-            self.assertEqual(lab.widen(str(dims)), dims)
+            self.assertEqual(lab.widen(str(dims), 64), dims)
         for dims in ("'text'", "(-1,)", "[False, 1]", "[0]", "[2, -1]", "[1, 9999999999]"):
             with self.assertRaises(ValueError):
-                lab.widen(dims)
+                lab.widen(dims, 32)
 
     def test_unknown_builds_fail_before_accessing_weights(self):
         for fn in [lab.decoder, lab.encoder]:
@@ -84,18 +84,18 @@ class Verifier(unittest.TestCase):
                 for entries in [spec.description.input, spec.description.output] for v in entries
             }
 
-        for n, frames in [(1792, 224), (3500, 438)]:
+        for n, frames, width in [(1792, 224, 32), (3500, 438, 64)]:
             encoder = signatures(lab.encoder(frames)[0])
             self.assertEqual(encoder["input_features"], [1, 128, n])
             self.assertEqual(encoder["hidden_states"], [1, frames, 1024])
             self.assertEqual(encoder["x_143_cast_fp16"], [1, frames, 768])
             decoder = signatures(lab.decoder(frames)[0])
             self.assertEqual(decoder["encoder_hidden_states"], encoder["hidden_states"])
-            self.assertEqual(decoder["attention_mask"], [1, 1, 16, 256])
+            self.assertEqual(decoder["attention_mask"], [1, 1, width, 256])
             self.assertEqual(decoder["cross_attention_mask"], [1, 1, 1, frames])
-            self.assertEqual(decoder["write_slots"], [1, 1, 256, 16])
+            self.assertEqual(decoder["write_slots"], [1, 1, 256, width])
             self.assertEqual(decoder["keep_slots"], [1, 1, 256, 1])
-            self.assertEqual(decoder["logits"], [16, 16384])
+            self.assertEqual(decoder["logits"], [width, 16384])
             for i in range(4):
                 for k in ("k", "v"):
                     name = f"{k}_cache_{i}"

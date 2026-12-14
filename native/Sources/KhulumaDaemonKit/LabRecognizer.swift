@@ -227,7 +227,7 @@ package actor LabRecognizer {
     case .fastNano(let runner):
       let pass = try nanoWindows.read(audio, final: final, vocabulary: runner.vocabulary) { chunk, earlier in
         try Task.checkCancellation()
-        return try runner.infer(chunk, earlier: earlier, timingNeeded: final || chunk.count == 560_000)
+        return try runner.infer(chunk, proposal: .prefix(earlier), timingNeeded: final || chunk.count == 560_000)
       }
       // Forced alignment estimates positions, never recognition confidence.
       let marks = final ? pass.marks.map {

@@ -36,7 +36,7 @@ CHECKPOINT = "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano/resol
 SIZE = 27_006_902
 PREFIX = "d27fe5e1c2d5a22d6e34156d2c86021811dc9ca8fcd0575ca659a7dd8d197728"
 TOKENIZER = "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587"
-BLOCK = 16
+WIDTH = {224: 32, 438: 64}
 GRAPHS = {
     "align-224": ("501e9bc7bb30fdbcc683d1fd622b08fcfd63ce87a6d3985136c93309faec26bc",
                   "3bb3b49be0b4cd5da0c18e714e0c4e3f10df2a3f945fe0f86c26f1d6692c06e1",
@@ -44,10 +44,10 @@ GRAPHS = {
     "align-438": ("84d39e2b941288a189afcbb753f3b9b9ab1614cefa2ab1c98402eda4333f1044",
                   "a37d1813e34ff5644e6debac9a2dc7b1567b18ab1f6a2c079572cb37956ccd74",
                   compact.ENCODER_WEIGHTS),
-    "verify-16-224": ("b96809eedb6e4c65e2085871e5ebb3fac2486d7b3efe9ad01c68fa3217fd02be",
-                      "5d77c08d933aad2c64b5b4f04e5ce74c583aaf57fce290c4fc101fd04757500d", compact.WEIGHTS),
-    "verify-16-438": ("51ee4f69aedb4b26e3c0ed814a76f054b34ecd51fa392c1f19deebcb4e004d33",
-                      "551dd94f0989d0851342bc887ad3e92ac6d6a0fa51d2ddbdd4d0828745539095", compact.WEIGHTS),
+    "verify-32-224": ("5c9203bcaa2c78282300b01607176572dea8b90ec3746d3b5c7b35b6218927b1",
+                      "157b451a839cf724f3c291c55304b90444c82e765de0e40ac1d55d269b1da5f0", compact.WEIGHTS),
+    "verify-64-438": ("593e59b2eaf319d2e379f3f39ee535375a2290d38bcac29f8e4f2a6430b99afe",
+                      "aa975911eefc7a496ea73ceea447d6277429f57623ed19a199d93472b1f1a786", compact.WEIGHTS),
 }
 FILES = {
     "vocab.json": "43439bf10b6818ed8df748a119abd0c8bd8d4d783baf5fa470d3a16903311076",
@@ -188,7 +188,7 @@ def prepare_clock(root):
         publish(staging / CLOCK, dest)
 
 
-def widen(shape):
+def widen(shape, width):
     """Expand the single query axis, leaving cache, audio and rotary tables intact."""
     d = ast.literal_eval(shape)
     if d == [1, -1] and all(type(n) is int for n in d):
@@ -196,32 +196,33 @@ def widen(shape):
     if not isinstance(d, list) or not all(type(n) is int and 0 < n <= 16_384 for n in d):
         raise ValueError("Unsupported Nano tensor shape")
     if d == [1, 1]:
-        return [1, BLOCK]
+        return [1, width]
     if d in ([1], [1, 128], [1, 16384]):
-        return [BLOCK] + d[1:]
+        return [width] + d[1:]
     if len(d) == 3 and d[:2] == [1, 1]:
-        return [1, BLOCK, d[-1]]
+        return [1, width, d[-1]]
     if len(d) == 4 and d[:2] == [1, 1] and d[2] in (4, 8):
-        return [1, BLOCK] + d[2:]
+        return [1, width] + d[2:]
     if d == [1, 1, 1, 128]:
-        return [1, 1, BLOCK, 128]
+        return [1, 1, width, 128]
     if len(d) == 4 and d[1] in (4, 8) and d[2] == 1:
-        return d[:2] + [BLOCK, d[3]]
+        return d[:2] + [width, d[3]]
     return d
 
 
 def decoder(frames):
     if frames not in (224, 438):
         raise ValueError("Unsupported Nano frame count")
+    width = WIDTH[frames]
     folder = compact.CACHE
     compact.verify_output(folder, False)
     compact.verify(compact.SOURCE / "model.mil", compact.ORIGINAL)
     compact.verify(compact.SOURCE / "weights/weight.bin", compact.WEIGHTS)
     data = (folder / "model.mil").read_text().splitlines()
-    header = data[3].replace("tensor<int32, [1, 1]>", f"tensor<int32, [1, {BLOCK}]>")
-    header = header.replace("[1, 1, 1, 256]> attention_mask", f"[1, 1, {BLOCK}, 256]> attention_mask")
+    header = data[3].replace("tensor<int32, [1, 1]>", f"tensor<int32, [1, {width}]>")
+    header = header.replace("[1, 1, 1, 256]> attention_mask", f"[1, 1, {width}, 256]> attention_mask")
     lines = data[:3] + [
-        header[:-3] + f", tensor<fp16, [1, 1, 256, {BLOCK}]> write_slots, tensor<fp16, [1, 1, 256, 1]> keep_slots) {{"
+        header[:-3] + f", tensor<fp16, [1, 1, 256, {width}]> write_slots, tensor<fp16, [1, 1, 256, 1]> keep_slots) {{"
     ]
     # The caller supplies one slot per verified input and a causal mask.
     # Replace the single-token one-hot broadcast by a batched matrix write.
@@ -237,11 +238,11 @@ def decoder(frames):
             if kind == "int32" and dims != "[]":
                 match = re.search(r"val = tensor<int32, \[\d+\]>\((\[[^\]]*\])\)", right)
                 if match and (match[1].startswith("[1,") or name == "var_266"):
-                    special = {"var_1829": [BLOCK, 16_384], "var_266": [BLOCK]}
-                    size = special[name] if name in special else widen(match[1])
+                    special = {"var_1829": [width, 16_384], "var_266": [width]}
+                    size = special[name] if name in special else widen(match[1], width)
                     right = right[:match.start(1)] + str(size) + right[match.end(1):]
         else:
-            left = left.replace(dims, str(widen(dims)))
+            left = left.replace(dims, str(widen(dims, width)))
             if "var_290_to_fp16" in right:
                 product = re.match(r"mul\(x = (\w+), y = var_290_to_fp16\)", right)
                 if not product:

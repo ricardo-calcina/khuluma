@@ -4,6 +4,20 @@ import Foundation
 /// the audio-conditioned decoder can be accepted. Every prediction after
 /// a mismatch depends on an unconfirmed guess and must be discarded.
 struct NanoDraft {
+  /// A prior reading can be extended from the current audio. A complete
+  /// proposal goes straight to the verifier, including in parity checks.
+  enum Source {
+    case prefix([Int])
+    case fixed([Int])
+
+    func guesses(acoustic: () -> [Int]) -> [Int] {
+      switch self {
+      case .fixed(let ids): ids
+      case .prefix(let earlier): NanoDraft.extend(earlier, using: acoustic())
+      }
+    }
+  }
+
   private let prompt: [Int]
   private let eos: Int
   private let guesses: [Int]
@@ -73,13 +87,15 @@ struct NanoDraft {
   /// new audio when the proposals agree on a recent phrase.
   static func extend(_ earlier: [Int], using acoustic: [Int]) -> [Int] {
     guard earlier.count >= 3 else { return acoustic }
-    guard acoustic.count >= 3 else { return earlier }
+    // On a trailing pause the acoustic model often omits the final
+    // punctuation. Keep the stronger reading when there is no new tail.
+    guard acoustic.count > earlier.count else { return earlier }
     for n in stride(from: min(6, earlier.count, acoustic.count), through: 3, by: -1) {
       for trim in 0...min(earlier.count - n, 6) {
         let end = earlier.count - trim
         let prior = earlier[(end - n)..<end]
         for cut in stride(from: acoustic.count, through: max(n, acoustic.count - 44), by: -1) {
-          if prior.elementsEqual(acoustic[(cut - n)..<cut]) {
+          if acoustic.count - cut > trim, prior.elementsEqual(acoustic[(cut - n)..<cut]) {
             return Array(earlier[..<end]) + acoustic[cut...]
           }
         }

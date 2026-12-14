@@ -6,8 +6,8 @@ import Foundation
 /// No shared caches, downloads or daemon calls. The standard Nano choice
 /// stays available even if any of these optional exports is unavailable.
 final class FastNano {
-  static let assets = ["align-224.mlmodelc", "align-438.mlmodelc", "verify-16-224.mlmodelc",
-                       "verify-16-438.mlmodelc", "timing.f16", "timing.json", "vocab.json"]
+  static let assets = ["align-224.mlmodelc", "align-438.mlmodelc", "verify-32-224.mlmodelc",
+                       "verify-64-438.mlmodelc", "timing.f16", "timing.json", "vocab.json"]
 
   private struct Graph {
     let file: String
@@ -35,10 +35,10 @@ final class FastNano {
     Graph(file: assets[1], program: "84d39e2b941288a189afcbb753f3b9b9ab1614cefa2ab1c98402eda4333f1044",
           descriptor: "a37d1813e34ff5644e6debac9a2dc7b1567b18ab1f6a2c079572cb37956ccd74",
           weights: "6c7432dab450c7ada136c3b7efaceaac68cbddfba32c0cf664b07e79c8229475"),
-    Graph(file: assets[2], program: "b96809eedb6e4c65e2085871e5ebb3fac2486d7b3efe9ad01c68fa3217fd02be",
-          descriptor: "5d77c08d933aad2c64b5b4f04e5ce74c583aaf57fce290c4fc101fd04757500d", weights: weights),
-    Graph(file: assets[3], program: "51ee4f69aedb4b26e3c0ed814a76f054b34ecd51fa392c1f19deebcb4e004d33",
-          descriptor: "551dd94f0989d0851342bc887ad3e92ac6d6a0fa51d2ddbdd4d0828745539095", weights: weights),
+    Graph(file: assets[2], program: "5c9203bcaa2c78282300b01607176572dea8b90ec3746d3b5c7b35b6218927b1",
+          descriptor: "157b451a839cf724f3c291c55304b90444c82e765de0e40ac1d55d269b1da5f0", weights: weights),
+    Graph(file: assets[3], program: "593e59b2eaf319d2e379f3f39ee535375a2290d38bcac29f8e4f2a6430b99afe",
+          descriptor: "aa975911eefc7a496ea73ceea447d6277429f57623ed19a199d93472b1f1a786", weights: weights),
   ]
 
   /// Owned exclusively by LabRecognizer, like CohereNanoRunner.
@@ -61,7 +61,7 @@ final class FastNano {
       input = try MLDictionaryFeatureProvider(dictionary: [
         "input_features": MLFeatureValue(multiArray: features), "feature_length": MLFeatureValue(multiArray: length)
       ])
-      self.decoder = try NanoBlock(decoder, width: 16, frames: frames)
+      self.decoder = try NanoBlock(decoder, width: frames == 224 ? 32 : 64, frames: frames)
     }
   }
 
@@ -96,12 +96,14 @@ final class FastNano {
     let engine = try FastNano(models: models, vocabulary: vocabulary, folder: folder)
     for seconds in [1, 18] {
       try Task.checkCancellation()
-      _ = try engine.infer([Float](repeating: 0, count: 16_000 * seconds), earlier: [])
+      _ = try engine.infer([Float](repeating: 0, count: 16_000 * seconds), proposal: .prefix([]))
     }
     return engine
   }
 
-  func infer(_ audio: [Float], earlier: [Int], timingNeeded: Bool = true) throws -> NanoRolling.Window {
+  func infer(
+    _ audio: [Float], proposal: NanoDraft.Source, timingNeeded: Bool = true
+  ) throws -> NanoRolling.Window {
     try autoreleasepool {
       guard (160...560_000).contains(audio.count) else { throw NanoBlockError.invalidModel }
       let ptr = long.features.dataPointer.assumingMemoryBound(to: Float.self)
@@ -122,8 +124,7 @@ final class FastNano {
       }
       let valid = CohereAsrConfig.Model.transcribe2Nano.encoderValidFrames(
         featureLength: count, encoderSeqLen: branch.frames)
-      let proposed = head?.predict(hiddenStates: hidden, frames: valid) ?? []
-      let draft = NanoDraft.extend(earlier, using: proposed)
+      let draft = proposal.guesses { head?.predict(hiddenStates: hidden, frames: valid) ?? [] }
       let pass = try branch.decoder.decode(hidden: hidden, valid: valid, draft: draft)
       guard timingNeeded else { return NanoRolling.Window(tokens: pass.tokens, calls: pass.calls) }
       let text = CohereNanoRunner.convertTokensToText(pass.tokens, vocabulary: vocabulary)

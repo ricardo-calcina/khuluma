@@ -29,7 +29,9 @@ final class NanoBlock {
     self.model = model
     self.width = width
     self.frames = frames
-    guard (6...32).contains(width), frames == 224 || frames == 438 else { throw NanoBlockError.invalidModel }
+    guard (frames == 224 && width == 32) || (frames == 438 && width == 64) else {
+      throw NanoBlockError.invalidModel
+    }
     func array(_ shape: [Int], _ type: MLMultiArrayDataType = .float16) throws -> MLMultiArray {
       let a = try MLMultiArray(shape: shape.map(NSNumber.init(value:)), dataType: type)
       guard a.strides.last == 1, a.strides.first?.intValue == a.count else { throw NanoBlockError.invalidModel }
