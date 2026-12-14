@@ -251,6 +251,9 @@ final class CohereMelFrontend {
 /// released whenever the daemon switches models.
 final class CohereNanoRunner: @unchecked Sendable {
   private let models: CoherePipeline.LoadedModels
+  private var compactModel: MLModel?
+  var hasCompactDecoder: Bool { compactModel != nil }
+  private(set) var didUseCompactDecoder = false
   private let mel = CohereMelFrontend()
   private let melArray: MLMultiArray
   private let featureLengthArray: MLMultiArray
@@ -264,7 +267,8 @@ final class CohereNanoRunner: @unchecked Sendable {
   private var crossMaskSeqLen = 0
   private let neg1e4HalfBits: UInt16 = Float16(-1.0e4).bitPattern
 
-  init(models: CoherePipeline.LoadedModels) throws {
+  init(models: CoherePipeline.LoadedModels, compactModel: MLModel? = nil) throws {
+    self.compactModel = compactModel
     self.models = models
     self.melArray = try MLMultiArray(
       shape: [1, NSNumber(value: CohereAsrConfig.numMelBins), NSNumber(value: CohereMelFrontend.fixedFrames)],
@@ -441,7 +445,8 @@ final class CohereNanoRunner: @unchecked Sendable {
     audio: [Float],
     language: CohereAsrConfig.Language?,
     transcriptMode: CohereAsrConfig.TranscriptMode,
-    maxNewTokens: Int?
+    maxNewTokens: Int?,
+    allowCompact: Bool = true
   ) throws -> [Int] {
     // Bound the lifetime of temporary Objective-C objects on long imports.
     try autoreleasepool {
@@ -469,7 +474,31 @@ final class CohereNanoRunner: @unchecked Sendable {
       let budget = maxNewTokens.map { max(0, min($0, capacity)) } ?? capacity
       let effectiveMax = max(0, min(budget + prompt.count - 1, models.cacheLength))
 
+      if allowCompact, let compactModel,
+         let prefix = CompactNanoDecoder.prefix(encoderHidden, valid: encoderValid) {
+        do {
+          let tokens = try decodeGreedy(
+            decoder: compactModel, encoderHidden: prefix,
+            encoderSeqLen: CompactNanoDecoder.frames, encoderValidFrames: encoderValid,
+            prompt: prompt, effectiveMax: effectiveMax)
+          if !didUseCompactDecoder {
+            didUseCompactDecoder = true
+            CompactNanoDecoder.log("active, first prediction succeeded")
+          }
+          return tokens
+        } catch {
+          // Reuse the untouched encoder result with fresh token caches below.
+          // Avoid retrying an incompatible specialization on subsequent takes.
+          CompactNanoDecoder.log("prediction failed (code \((error as NSError).code)), disabled until next load")
+          self.compactModel = nil
+        }
+      } else if allowCompact, compactModel != nil, encoderValid <= CompactNanoDecoder.frames {
+        CompactNanoDecoder.log("incompatible encoder output, disabled until next load")
+        self.compactModel = nil
+      }
+
       return try decodeGreedy(
+        decoder: models.decoder,
         encoderHidden: encoderHidden,
         encoderSeqLen: encoderSeqLen,
         encoderValidFrames: encoderValid,
@@ -479,6 +508,7 @@ final class CohereNanoRunner: @unchecked Sendable {
   }
 
   private func decodeGreedy(
+    decoder: MLModel,
     encoderHidden: MLMultiArray,
     encoderSeqLen: Int,
     encoderValidFrames: Int,
@@ -539,7 +569,7 @@ final class CohereNanoRunner: @unchecked Sendable {
       }
 
       let provider = try MLDictionaryFeatureProvider(dictionary: inputs)
-      let out = try models.decoder.prediction(from: provider)
+      let out = try decoder.prediction(from: provider)
 
       // Prompt-feeding steps before the last prompt token discard logits;
       // only advance the KV caches.

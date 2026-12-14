@@ -433,6 +433,52 @@ struct CohereUpstreamEndToEndTests {
     String(format: "%.1f s", Double(audio.count) / Double(CohereAsrConfig.sampleRate))
   }
 
+  static let compactURL = ProcessInfo.processInfo.environment["KHULUMA_TEST_COMPACT_DECODER"]
+    .map { URL(fileURLWithPath: $0) } ?? CompactNanoDecoder.cacheURL
+
+  @Test(.enabled(if: modelsPresent, missingModels), .enabled(if: fixturesPresent, missingFixtures),
+        .enabled(if: FileManager.default.fileExists(atPath: compactURL.path), "Optional Nano decoder absent"))
+  func compactMatchesFullAcrossWindowChanges() async throws {
+    let models = try await Self.models.value
+    let loaded = await CompactNanoDecoder.load(from: Self.modelDirectory, cache: Self.compactURL)
+    let runner = try CohereNanoRunner(models: models, compactModel: try #require(loaded))
+    func compare(_ clip: [Float], language: CohereAsrConfig.Language?) throws {
+      let full = try runner.transcribeChunk(
+        audio: clip, language: language, transcriptMode: .clean, maxNewTokens: nil, allowCompact: false)
+      let actual = try runner.transcribeChunk(
+        audio: clip, language: language, transcriptMode: .clean, maxNewTokens: nil)
+      #expect(actual == full, "samples = \(clip.count)")
+      #expect(runner.hasCompactDecoder)
+      #expect(runner.didUseCompactDecoder)
+    }
+    let speech = try Self.fixture(Self.fixtureNames[0])
+    for count in [8, 1792, 1793, 1500, 2100, 800] {
+      try compare(Array(speech.prefix(count * 160)), language: nil)
+    }
+    for name in Self.fixtureNames.dropFirst() {
+      try compare(Array(try Self.fixture(name).prefix(15 * 16000)), language: .english)
+    }
+    if Self.voiceInstalled("Kyoko") {
+      try compare(Array(try Self.speak(Self.japanese, voice: "Kyoko").prefix(12 * 16000)), language: .japanese)
+    }
+  }
+
+  @Test(.enabled(if: modelsPresent, missingModels), .enabled(if: fixturesPresent, missingFixtures))
+  func incompatibleCompactPredictionRetriesAndDisables() async throws {
+    let models = try await Self.models.value
+    // The original decoder requires 438 rows. Offering it 224 forces a
+    // real prediction error without corrupting the installed model.
+    let runner = try CohereNanoRunner(models: models, compactModel: models.decoder)
+    let speech = Array(try Self.fixture(Self.fixtureNames[1]).prefix(8 * 16000))
+    let reference = try runner.transcribeChunk(
+      audio: speech, language: .english, transcriptMode: .clean, maxNewTokens: nil, allowCompact: false)
+    #expect(runner.hasCompactDecoder)
+    let retry = try runner.transcribeChunk(
+      audio: speech, language: .english, transcriptMode: .clean, maxNewTokens: nil)
+    #expect(retry == reference)
+    #expect(!runner.hasCompactDecoder)
+  }
+
   /// One window, one prompt: the runner's decoder loop against upstream's on
   /// a dictation-length take, once with English and once with language
   /// detection under a binding token cap (the budget arithmetic). Upstream

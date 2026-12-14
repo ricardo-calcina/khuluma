@@ -106,7 +106,12 @@ public actor ASREngine {
   private let gate = SerialGate()
   private let snapshot = LoadedModelSnapshot()
 
-  public init() {}
+  // Only a persistent daemon amortizes loading another decoder across takes.
+  private let useCompactDecoder: Bool
+
+  public init(useCompactDecoder: Bool = false) {
+    self.useCompactDecoder = useCompactDecoder
+  }
 
   /// The loaded model as the last request that used it named it (path
   /// string and version label), or nil before any load succeeds. Set as
@@ -276,7 +281,9 @@ public actor ASREngine {
       let models = try await CoherePipeline.loadModels(
         encoderDir: modelURL, decoderDir: modelURL, vocabDir: modelURL,
         model: .transcribe2Nano, decoderVariant: .v3)
-      loaded = .cohere(try CohereNanoRunner(models: models))
+      let compact = useCompactDecoder ? await CompactNanoDecoder.load(from: modelURL) : nil
+      let runner = try CohereNanoRunner(models: models, compactModel: compact)
+      loaded = .cohere(runner)
     }
 
     currentKey = key
@@ -322,9 +329,12 @@ public actor ASREngine {
     case (.cohereNano, .cohere(let runner)):
       // Silence only warms the Core ML graphs; the token budget is capped so
       // the throwaway decode cannot run long.
-      _ = try? runner.transcribeLong(
-        audio: [Float](repeating: 0, count: CohereAsrConfig.sampleRate),
-        language: nil, transcriptMode: .clean, maxNewTokens: 8)
+      let silence = [Float](repeating: 0, count: CohereAsrConfig.sampleRate)
+      _ = try? runner.transcribeChunk(
+        audio: silence, language: nil, transcriptMode: .clean, maxNewTokens: 8, allowCompact: false)
+      if runner.hasCompactDecoder {
+        _ = try? runner.transcribeChunk(audio: silence, language: nil, transcriptMode: .clean, maxNewTokens: 8)
+      }
 
     default:
       return

@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- The local Cohere daemon can use a smaller decoder for short dictations and the final seconds of longer takes. It uses the full decoder for longer windows or if the optional model is unavailable.
 - Turn on Holiday themes in Recording to see ten seasonal scenes across nine holidays. Your usual indicator returns between holidays. On the second day of Lunar New Year, a dragon takes over from the lanterns. Its body ripples as you speak and its face stays visible during pauses. You can also choose either scene year-round.
 - In Settings → Recording, choose Hearth, Aurora or Holidays. Try warm flames, a blue core with orange edges, or an all-blue flame. Click the indicator preview to replay a sample without using your microphone.
 - In dark mode, chart bars run from orange to red instead of fading to tan at the bottom.

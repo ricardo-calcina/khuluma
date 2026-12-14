@@ -13,7 +13,7 @@ public actor TranscriptionService: DaemonRequestHandling {
   /// Identifies this daemon process in pings.
   public nonisolated let generation = UUID().uuidString.lowercased()
 
-  public init(engine: ASREngine = ASREngine()) {
+  public init(engine: ASREngine = ASREngine(useCompactDecoder: true)) {
     self.engine = engine
   }
 
