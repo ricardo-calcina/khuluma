@@ -25,7 +25,8 @@ private actor FakeSpeech: LabSpeechProvider {
                            confidence: w == "Friday." ? 0.25 : 0.95))
       }
     }
-    return .init(text: text, words: words, inferenceMs: 150, reused: 0, decoded: 1)
+    return .init(text: text, words: words, inferenceMs: 150, reused: 0, decoded: 1,
+                 draftModelLoaded: model == .fastNano ? false : nil)
   }
 }
 
@@ -62,6 +63,25 @@ struct PromptLabTests {
   private func settle(_ lab: LabSession) async throws {
     await lab.waitForReview()
     try #require(lab.idle)
+  }
+
+  @Test func aMissingDraftModelIsVisibleAndPreparationIsOutsideTheClock() async throws {
+    let (lab, speech, url) = try labelledTake()
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    let prompt = try #require(lab.draft)
+    await speech.change(.fastNano, to: prompt.text)
+    let result = try await LabReplay.run(
+      recording: [Float](repeating: 0.2, count: rate), baseline: prompt,
+      paths: LabPaths(support: TestFixtures.root), hints: [], testing: .fastNano,
+      preparationMs: 120_000, engine: speech
+    ) { _ in }
+    #expect(result.matches && result.draftModelLoaded == false)
+    #expect(result.preparationMs == 120_000 && result.afterStopMs < result.preparationMs)
+    lab.measure()
+    try await settle(lab)
+    #expect(lab.replay?.draftModelLoaded == nil)
   }
 
   @Test func simulationRoundsForwardToTheNextMicrophoneTick() {

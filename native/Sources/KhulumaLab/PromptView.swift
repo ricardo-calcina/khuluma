@@ -403,7 +403,7 @@ struct PromptView: View {
 
 /// Core ML specialises a new model before the first prediction. Capture
 /// stays available during setup. Show elapsed time without guessing an ETA.
-private struct SetupStatus: View {
+struct SetupStatus: View {
   let model: SpeechChoice
   let canRecord: Bool
   let started: Date

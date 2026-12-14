@@ -516,12 +516,13 @@ enum LabExample: String, CaseIterable {
         try Task.checkCancellation()
         if loaded != model { preparing = model }
         loaded = nil
-        _ = try await engine.prepare(model)
+        let setup = try await engine.prepare(model)
         loaded = model
         preparing = nil
         try Task.checkCancellation()
         let result = try await LabReplay.run(
-          recording: recording, baseline: draft, paths: paths, hints: context, testing: model, engine: engine
+          recording: recording, baseline: draft, paths: paths, hints: context,
+          testing: model, preparationMs: setup, engine: engine
         ) { [weak self] value in self?.replayProgress = value }
         try Task.checkCancellation()
         timings = (timings.filter { $0.model != model } + [result]).sorted { $0.afterStopMs < $1.afterStopMs }

@@ -19,6 +19,10 @@ struct TimeView: View {
             .font(.system(size: 32, weight: .semibold, design: .rounded)).monospacedDigit()
         }
         VStack(alignment: .leading, spacing: 6) {
+          if result.preparationMs >= 100 { row("Setup (excluded)", LabSession.time(result.preparationMs)) }
+          if let loaded = result.draftModelLoaded {
+            row("Private draft model", loaded ? "Loaded" : "Unavailable")
+          }
           row("Preview passes", String(result.previewPasses))
           row("Total preview work", LabSession.time(result.previewWorkMs))
           row("Wait for unfinished work", LabSession.time(result.queuedMs))
@@ -33,9 +37,11 @@ struct TimeView: View {
         Text("Warm replay of the same recording. Setup, edits, delivery notes, paste and send are excluded.")
           .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if lab.phase == .measuring {
-        if lab.preparing != nil {
+        if let model = lab.preparing {
           ProgressView().controlSize(.small)
-          Text("Preparing the model…")
+          SetupStatus(model: model, canRecord: false, started: lab.setupStarted).id(model)
+          Text("First setup can take a few minutes. It won’t count towards the result.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else {
           ProgressView(value: lab.replayProgress)
           Text("Simulating the recording locally. Your prompt stays as it is.")

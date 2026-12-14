@@ -69,6 +69,7 @@ final class FastNano {
   private let timing: NanoTiming
   private let head: NanoHead?
   private let vocal: VocalHead?
+  var hasDraftHead: Bool { head != nil }
   var hasVocalHead: Bool { vocal != nil }
   private let mel = CohereMelFrontend()
   private let length: MLMultiArray

@@ -12,6 +12,8 @@ struct LabReplay: Sendable {
   let previewWorkMs: Double
   let previewPasses: Int
   let matches: Bool
+  let draftModelLoaded: Bool?
+  let preparationMs: Double
 
   static func tick(after sample: Int, readyMs: Double, length: Int) -> Int {
     guard sample > 0, sample < length, readyMs.isFinite, readyMs < Double(length) / 16 else { return length }
@@ -21,7 +23,7 @@ struct LabReplay: Sendable {
 
   static func run(
     recording: [Float], baseline: PromptDraft, paths: LabPaths, hints: [String],
-    testing modelOverride: SpeechChoice? = nil, engine: any LabSpeechProvider,
+    testing modelOverride: SpeechChoice? = nil, preparationMs: Double = 0, engine: any LabSpeechProvider,
     progress: @MainActor @Sendable (Double) -> Void
   ) async throws -> LabReplay {
     let id = UUID(), model = modelOverride ?? baseline.model
@@ -63,7 +65,8 @@ struct LabReplay: Sendable {
       try Task.checkCancellation()
       return LabReplay(
         model: model, afterStopMs: queued + interval, queuedMs: queued,
-        previewWorkMs: workMs, previewPasses: passes, matches: clean.text.utf8.elementsEqual(baseline.text.utf8))
+        previewWorkMs: workMs, previewPasses: passes, matches: clean.text.utf8.elementsEqual(baseline.text.utf8),
+        draftModelLoaded: pass.draftModelLoaded, preparationMs: preparationMs)
     } catch {
       await engine.discard(id)
       throw error

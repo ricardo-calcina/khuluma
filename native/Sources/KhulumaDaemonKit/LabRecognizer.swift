@@ -59,9 +59,12 @@ package actor LabRecognizer {
     package let nextPreview: Int?
     /// nil when the optional acoustic event classifier was unavailable.
     package let vocalEvents: [VocalEvent]?
+    /// A missing optional predictor affects speed. The verifier can
+    /// still run. Other recognisers have no draft model to report.
+    package let draftModelLoaded: Bool?
 
     package init(text: String, words: [Word], inferenceMs: Double, reused: Int, decoded: Int,
-                 nextPreview: Int? = nil, vocalEvents: [VocalEvent]? = nil) {
+                 nextPreview: Int? = nil, vocalEvents: [VocalEvent]? = nil, draftModelLoaded: Bool? = nil) {
       self.text = text
       self.words = words
       self.inferenceMs = inferenceMs
@@ -69,6 +72,7 @@ package actor LabRecognizer {
       self.decoded = decoded
       self.nextPreview = nextPreview
       self.vocalEvents = vocalEvents
+      self.draftModelLoaded = draftModelLoaded
     }
   }
 
@@ -242,7 +246,7 @@ package actor LabRecognizer {
         text: CohereNanoRunner.convertTokensToText(pass.tokens, vocabulary: runner.vocabulary), words: marks,
         inferenceMs: Self.elapsed(since: start), reused: pass.hits, decoded: pass.misses,
         nextPreview: final ? nil : nanoWindows.nextPreview,
-        vocalEvents: final && runner.hasVocalHead ? pass.events : nil)
+        vocalEvents: final && runner.hasVocalHead ? pass.events : nil, draftModelLoaded: runner.hasDraftHead)
     }
   }
 
