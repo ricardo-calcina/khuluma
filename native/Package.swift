@@ -31,6 +31,8 @@ let package = Package(
       name: "khuluma-live-sim",
       targets: ["khuluma-live-sim"]
     ),
+    // A standalone, in-memory preview. The daily app never bundles it.
+    .executable(name: "KhulumaLab", targets: ["KhulumaLab"]),
     // Khuluma: the native menu-bar dictation app (assembled into
     // Khuluma.app by tools/build-khuluma-app.sh).
     .executable(
@@ -88,6 +90,17 @@ let package = Package(
       path: "Sources/khuluma-live-sim"
     ),
     .target(name: "KhulumaTestSupport", path: "Tests/KhulumaTestSupport"),
+    .executableTarget(
+      name: "KhulumaLab",
+      dependencies: ["KhulumaCore", "KhulumaDaemonKit"],
+      path: "Sources/KhulumaLab",
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
+    .testTarget(
+      name: "KhulumaLabTests",
+      dependencies: ["KhulumaLab", "KhulumaCore", "KhulumaDaemonKit", "KhulumaTestSupport"],
+      path: "Tests/KhulumaLabTests"
+    ),
     .testTarget(
       name: "KhulumaDaemonKitTests",
       dependencies: ["KhulumaDaemonKit", "KhulumaTestSupport"],

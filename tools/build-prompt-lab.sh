@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Local, signed, standalone preview. It has no installer, helper, daemon,
+# global shortcut or access to the running Khuluma instance.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+cd "$ROOT"
+LAB="Khuluma Lab"
+PARENT="$ROOT/handoff/prompt-lab"
+ID=com.ricardo-nth.khuluma.lab
+KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+IDENTITY="Khuluma Local Code Signing"
+if [[ $# != 0 ]]; then echo "usage: $0" >&2; exit 2; fi
+[[ ! -L "$ROOT/handoff" && ! -L "$PARENT" ]] || { echo "Choose a checkout without symlinked handoff folders." >&2; exit 2; }
+mkdir -p "$PARENT"
+OUT="$PARENT/$LAB.app"
+[[ ! -e "$OUT" && ! -L "$OUT" ]] || { echo "Keep the previous preview elsewhere before rebuilding $OUT." >&2; exit 2; }
+
+swift build --package-path native --jobs 2 -c release --product KhulumaLab
+BUILD="$(git rev-list --count HEAD)"
+REVISION="$(git rev-parse --short HEAD)"
+if [[ -n "$(git status --porcelain -- native tools/build-prompt-lab.sh)" ]]; then REVISION="$REVISION-dirty"; fi
+STAGING="$(mktemp -d "$ROOT/native/.build/prompt-lab.XXXXXXXX")"
+APP="$STAGING/$LAB.app"
+RES="$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$RES"
+cp native/.build/release/KhulumaLab "$APP/Contents/MacOS/"
+cp assets/FluidAudio-LICENSE.txt assets/icons/app/Khuluma.icns "$RES/"
+say -v Samantha --file-format=WAVE --data-format=LEI16@16000 -o "$RES/Sample.wav" \
+  "That's really, really good. [[slnc 1800]] Keep my current version. Please do not release it until I've tested the new build."
+
+python3 - "$APP/Contents/Info.plist" "$LAB" "$ID" "$BUILD" "$REVISION" <<'PY'
+import plistlib, sys
+_, path, name, identifier, build, revision = sys.argv
+info = dict(
+    CFBundleIdentifier=identifier, CFBundleName=name, CFBundleDisplayName=name,
+    CFBundleExecutable="KhulumaLab", CFBundlePackageType="APPL",
+    CFBundleIconFile="Khuluma.icns", CFBundleInfoDictionaryVersion="6.0",
+    CFBundleShortVersionString="0.1", CFBundleVersion=build, KhulumaGitCommit=revision,
+    LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
+    NSMicrophoneUsageDescription="Record a prompt for local comparison. Khuluma Lab keeps this recording in memory until you clear it, replace it or quit.",
+)
+with open(path, "xb") as dest:
+    plistlib.dump(info, dest)
+PY
+plutil -lint "$APP/Contents/Info.plist"
+codesign --force --options runtime --timestamp=none --keychain "$KEYCHAIN" \
+  --entitlements native/App/Khuluma.entitlements --sign "$IDENTITY" "$APP"
+codesign --verify --deep --strict "$APP"
+# RENAME_EXCL closes the gap if a second build finishes at the same time.
+python3 - "$APP" "$OUT" <<'PY'
+import ctypes, os, sys
+rename = ctypes.CDLL(None, use_errno=True).renamex_np
+rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+if rename(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), 0x00000004):
+    raise SystemExit(os.strerror(ctypes.get_errno()))
+PY
+codesign --verify --deep --strict "$OUT"
+echo "$OUT"

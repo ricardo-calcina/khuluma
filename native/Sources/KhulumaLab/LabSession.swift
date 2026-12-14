@@ -1,0 +1,661 @@
+import AppKit
+@preconcurrency import AVFoundation
+import KhulumaCore
+import KhulumaDaemonKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+protocol LabSpeechProvider: Actor {
+  func prepare(_ model: SpeechChoice) async throws -> Double
+  func read(_ audio: [Float], model: SpeechChoice, take: UUID, final: Bool) async throws -> LabRecognizer.Reading
+  func discard(_ take: UUID)
+}
+
+extension LabRecognizer: LabSpeechProvider {}
+
+/// One take, one in-memory audio buffer, one loaded recogniser at a time.
+/// There is deliberately no paste, send, global shortcut or recording history.
+@MainActor final class LabSession: ObservableObject {
+  enum Phase: Equatable {
+    case ready, asking, listening, opening, finishing, comparing
+  }
+
+  @Published private(set) var phase: Phase = .ready
+  @Published private(set) var draft: PromptDraft?
+  @Published private(set) var other: PromptDraft?
+  @Published private(set) var comparison: PromptComparison?
+  @Published private(set) var preview = ""
+  @Published private var review: LabReview?
+  @Published private(set) var focus: (id: UUID, range: NSRange)?
+  @Published private var selectedRange: NSRange?
+  @Published private(set) var duration = 0.0
+  @Published private(set) var position = 0.0
+  @Published private(set) var waveform = [Float]()
+  @Published private(set) var playing = false
+  @Published private(set) var preparing: SpeechChoice?
+  @Published private(set) var elapsedMs: Double?
+  @Published private(set) var setupMs = 0.0
+  @Published private(set) var selection: String?
+  @Published private(set) var undoText: String?
+  @Published private(set) var copied = false
+  @Published private(set) var isFile = false
+  @Published var error: String?
+  @Published var text = "" {
+    didSet {
+      if !text.utf8.elementsEqual(oldValue.utf8) {
+        selection = nil
+        selectedRange = nil
+        invalidSelection = false
+        focus = nil
+        copied = false
+        if !assigning {
+          undoText = nil
+          swapped = nil
+          if !text.hasSuffix(noteSuffix) { noteSuffix = "" }
+        }
+      }
+    }
+  }
+  @Published var selected: SpeechChoice
+  @Published var showComparison = false
+  @Published var showFull = false
+  @Published var showCues = true
+  @Published var pendingSpellings = ""
+  @Published var showSpellings = false
+  @Published var spellings = ""
+  @Published var showDiscard = false
+  @Published var showReplacement = false
+  @Published private(set) var invalidSelection = false
+
+  private let paths: LabPaths
+  private let engine: any LabSpeechProvider
+  let choices: [SpeechChoice]
+  let profile: DeliveryProfile?
+  private var mic: LabMic?
+  private var samples = [Float]()
+  private var player: AVAudioPlayer?
+  private var playbackTimer: Timer?
+  private var playbackStart = 0.0
+  private var operation: Task<Void, Never>?
+  private var prefixJob: Task<Void, Never>?
+  private var discarded: Task<Void, Never>?
+  private var voiceJob: Task<Void, Never>?
+  private var warming: Task<Void, Never>?
+  private var copiedTask: Task<Void, Never>?
+  private var nextPrefix = 0
+  private var take = UUID()
+  private var assigning = false
+  private var comparedText = ""
+  private var noteSuffix = ""
+  private var previousSuffix = ""
+  private var swapped: (elapsed: Double?, setup: Double, file: Bool)?
+  private var lastCopy: String?
+  private var replacement: (() -> Void)?
+  private var sourceEnvelope = [Float]()
+  private var previousDuration = 0.0
+  private var loaded: SpeechChoice?
+
+  init(paths: LabPaths = LabPaths(), recognizer: (any LabSpeechProvider)? = nil) {
+    self.paths = paths
+    choices = paths.available
+    selected = choices.first ?? .parakeet
+    engine = recognizer ?? LabRecognizer(locations: paths.models, nanoGraphs: paths.graphs)
+    profile = paths.voice
+  }
+
+  private var hints: [String] {
+    Array(spellings.prefix(4_000).split { $0 == "\n" || $0 == "," }
+      .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0.count <= 80 }.prefix(40))
+  }
+
+  var recording: Bool { phase == .listening }
+  private var currentReview: LabReview? {
+    guard let draft, !draft.voiceEdited,
+          text.utf16.elementsEqual((draft.text + noteSuffix).utf16) else { return nil }
+    return review
+  }
+  var passages: [LabReview.Passage] { currentReview?.passages ?? [] }
+  var moments: [AudibleMoment] { currentReview?.moments ?? [] }
+  var playbackSelection: ClosedRange<Int>? {
+    guard let selectedRange else { return nil }
+    return currentReview?.timing.playback(for: selectedRange)
+  }
+  var undoTitle: String? {
+    guard let undoText else { return nil }
+    if let draft, undoText == draft.original, text == draft.text, swapped == nil {
+      return "Undo cleanup"
+    }
+    return noteSuffix != previousSuffix ? "Undo note" : "Undo change"
+  }
+  var idle: Bool { phase == .ready }
+  var canSelectModel: Bool { idle && !choices.isEmpty && draft?.voiceEdited != true }
+  var canListen: Bool { idle && !samples.isEmpty }
+  var copyable: Bool { idle && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  var canCompare: Bool { idle && draft?.canCompare == true && choices.count > 1 && copyable }
+  var edited: Bool { text != draft?.text && !text.isEmpty && lastCopy != text }
+  var hasTake: Bool { !samples.isEmpty || draft != nil }
+  var status: String {
+    if let preparing { return "Preparing \(preparing.name)…" }
+    switch phase {
+    case .asking: return "Waiting for microphone access…"
+    case .listening: return "Listening"
+    case .opening: return "Opening audio…"
+    case .finishing: return "Finishing your prompt…"
+    case .comparing: return "Checking the same recording…"
+    case .ready:
+      guard let draft else { return choices.isEmpty ? "No local speech models found" : "On this Mac · English" }
+      if draft.voiceEdited { return "Voice edit applied · comparison paused" }
+      if draft.text.isEmpty { return "No speech recognised" }
+      let total = elapsedMs ?? draft.inferenceMs
+      let timing = Self.time(isFile ? max(0, total - setupMs) : total)
+      let setup = setupMs >= 100 && isFile ? " · \(Self.time(setupMs)) setup" : ""
+      return "\(draft.model.name) · \(timing) \(isFile ? "for audio" : "after Stop")\(setup)"
+    }
+  }
+
+  private static func time(_ milliseconds: Double) -> String {
+    if milliseconds >= 1000 { return String(format: "%.1f s", milliseconds / 1000) }
+    return "\(Int(milliseconds.rounded())) ms"
+  }
+
+  func prepare() {
+    guard !choices.isEmpty, idle, warming == nil, loaded != selected else { return }
+    let model = selected
+    preparing = model
+    warming = Task { [weak self, engine, discarded] in
+      await discarded?.value
+      guard !Task.isCancelled else { return }
+      let ready = (try? await engine.prepare(model)) != nil
+      guard let self, !Task.isCancelled else { return }
+      self.loaded = ready ? model : nil
+      self.warming = nil
+      self.preparing = nil
+      if !ready && self.idle { self.error = "Couldn’t prepare \(model.name). Choose another local model or retry." }
+      if self.selected != model { self.prepare() }
+    }
+  }
+
+  func select(_ model: SpeechChoice) {
+    guard canSelectModel, choices.contains(model) else { return }
+    error = nil
+    selected = model
+    if hasTake, draft?.model != model {
+      replacing { [weak self] in self?.rerun(model) }
+    } else {
+      prepare()
+    }
+  }
+
+  private func replacing(_ action: @escaping () -> Void) {
+    if edited {
+      replacement = action
+      showReplacement = true
+    } else {
+      action()
+    }
+  }
+
+  func confirmReplacement(_ yes: Bool) {
+    let action = replacement
+    replacement = nil
+    if yes { action?() }
+    else if let model = draft?.model { selected = model }
+  }
+
+  func toggleMic() {
+    if recording { finishMic(); return }
+    guard idle, !choices.isEmpty else { return }
+    replacing { [weak self] in self?.beginMic() }
+  }
+
+  private func beginMic() {
+    stopPlaying()
+    prepare()
+    phase = .asking
+    error = nil
+    operation = Task { [self] in
+      let granted = await AVCaptureDevice.requestAccess(for: .audio)
+      guard !Task.isCancelled else { return }
+      guard granted else { fail(LabAudioError.permission); return }
+      let input = LabMic()
+      do {
+        try input.start { [weak self] error in self?.tick(error: error) }
+        mic = input
+        take = UUID()
+        previousDuration = duration
+        duration = 0
+        preview = ""
+        waveform = []
+        nextPrefix = LabRecognizer.firstPreview(for: selected)
+        phase = .listening
+      } catch { fail(LabAudioError.format) }
+    }
+  }
+
+  private func tick(error: Error?) {
+    guard let mic, recording else { return }
+    if let error {
+      cancelRecording()
+      fail(error)
+      return
+    }
+    let count = mic.pcm.count
+    duration = Double(count) / Double(LabAudio.rate)
+    if count >= LabAudio.maximum - LabAudio.rate / 4 { finishMic(); return }
+    let recent = mic.pcm.suffix(800)
+    let level = recent.reduce(Float.zero) { $0 + $1 * $1 } / Float(max(1, recent.count))
+    waveform = Array(waveform.suffix(179)) + [min(1, max(0, (10 * log10(max(level, 1e-8)) + 60) / 42))]
+    guard count >= nextPrefix, prefixJob == nil, warming == nil, loaded == selected else { return }
+    let buffer = mic.pcm, model = selected, id = take
+    nextPrefix = count + 12 * LabAudio.rate
+    prefixJob = Task { [weak self, engine] in
+      // Failed previews are optional. Finish always uses the complete audio.
+      let pass = try? await engine.read(buffer, model: model, take: id, final: false)
+      guard let self, self.take == id else { return }
+      if self.recording, let pass {
+        self.nextPrefix = pass.nextPreview ?? Int.max
+        if !pass.text.isEmpty { self.preview = String(pass.text.suffix(1200)) }
+      }
+      self.prefixJob = nil
+    }
+  }
+
+  func cancelRecording() {
+    guard recording else { return }
+    _ = try? mic?.stop()
+    mic = nil
+    let id = take, pending = prefixJob
+    take = UUID()
+    prefixJob = nil
+    pending?.cancel()
+    discarded = Task { [engine] in
+      await pending?.value
+      await engine.discard(id)
+    }
+    duration = previousDuration
+    waveform = sourceEnvelope
+    phase = .ready
+    preview = ""
+    if review == nil, let draft { analyze(samples, draft: draft, id: take) }
+  }
+
+  private func finishMic() {
+    let time = DispatchTime.now().uptimeNanoseconds
+    guard let mic else { return }
+    do {
+      let audio = try mic.stop()
+      guard audio.count >= 8000 else { throw LabAudioError.tooShort }
+      self.mic = nil
+      run(audio: audio, model: selected, id: take, file: false, start: time)
+    } catch {
+      cancelRecording()
+      fail(error)
+    }
+  }
+
+  func openAudio() {
+    guard idle else { return }
+    stopPlaying()
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.audio]
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    panel.prompt = "Open audio"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    open(url)
+  }
+
+  func example() {
+    guard let url = Bundle.main.url(forResource: "Sample", withExtension: "wav") else {
+      error = "Example audio is missing from this build."
+      return
+    }
+    open(url)
+  }
+
+  func open(_ url: URL) {
+    guard idle, !choices.isEmpty else { return }
+    replacing { [weak self] in
+      guard let self else { return }
+      self.stopPlaying()
+      self.phase = .opening
+      self.error = nil
+      self.operation = Task {
+        do {
+          let audio = try await Task.detached { try LabAudio.load(url) }.value
+          guard !Task.isCancelled else { return }
+          self.run(audio: audio, model: self.selected, id: UUID(), file: true,
+                   start: DispatchTime.now().uptimeNanoseconds)
+        } catch { self.fail(error) }
+      }
+    }
+  }
+
+  private func rerun(_ model: SpeechChoice) {
+    guard canSelectModel, !samples.isEmpty else { return }
+    run(audio: samples, model: model, id: UUID(), file: true, start: DispatchTime.now().uptimeNanoseconds)
+  }
+
+  func compare(_ model: SpeechChoice) {
+    guard canCompare, model != draft?.model else { return }
+    showFull = false
+    if other?.model == model {
+      refreshComparison()
+      showComparison = true
+      return
+    }
+    run(audio: samples, model: model, id: UUID(), file: true,
+        start: DispatchTime.now().uptimeNanoseconds, comparing: true)
+  }
+
+  private func run(
+    audio: [Float], model: SpeechChoice, id: UUID, file: Bool, start: UInt64, comparing: Bool = false
+  ) {
+    stopPlaying()
+    error = nil
+    phase = comparing ? .comparing : .finishing
+    let warm = warming
+    let prefix = prefixJob
+    let context = hints
+    let paths = paths
+    if !comparing {
+      take = id
+      waveform = LabAudio.envelope(audio)
+      duration = Double(audio.count) / Double(LabAudio.rate)
+    }
+    let preparingModel = loaded != model || warm != nil
+    operation = Task { [engine, discarded] in
+      await discarded?.value
+      await warm?.value
+      await prefix?.value
+      guard !Task.isCancelled else { return }
+      do {
+        if loaded != model { preparing = model }
+        _ = try await engine.prepare(model)
+        let setup = preparingModel ? Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6 : 0
+        loaded = model
+        preparing = nil
+        let prepared = try await Task.detached { () -> PromptDraft in
+          // Saved test WAVs already contain an exact half second of digital silence.
+          let padded = audio.count >= 8000 && audio.suffix(8000).allSatisfy({ $0 == 0 })
+            ? audio : audio + LabAudio.pad
+          let pass = try await engine.read(padded, model: model, take: id, final: true)
+          return PromptDraft.make(pass, model: model, paths: paths, hints: context)
+        }.value
+        guard !Task.isCancelled else { return }
+        if comparing {
+          guard prepared.canCompare else {
+            error = "This reading was empty or included a voice edit. Your prompt is unchanged."
+            phase = .ready
+            return
+          }
+          other = prepared
+          refreshComparison()
+          showComparison = true
+        } else {
+          voiceJob?.cancel()
+          samples = audio
+          sourceEnvelope = waveform
+          draft = prepared
+          selected = model
+          other = nil
+          comparison = nil
+          comparedText = ""
+          preview = ""
+          review = nil
+          lastCopy = nil
+          isFile = file
+          setupMs = setup
+          replaceText(prepared.text, suffix: "")
+          undoText = nil
+          previousSuffix = ""
+          elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+          if prepared.original != prepared.text { undoText = prepared.original }
+          analyze(audio, draft: prepared, id: id)
+        }
+        phase = .ready
+      } catch {
+        loaded = nil
+        preparing = nil
+        if !comparing {
+          // Keep the recording available for another local recogniser.
+          samples = audio
+          sourceEnvelope = waveform
+          draft = nil
+          other = nil
+          review = nil
+          comparison = nil
+          comparedText = ""
+          lastCopy = nil
+          replaceText("", suffix: "")
+          undoText = nil
+          previousSuffix = ""
+        }
+        fail(error)
+      }
+    }
+  }
+
+  private func analyze(_ audio: [Float], draft: PromptDraft, id: UUID) {
+    voiceJob = Task { [weak self, profile] in
+      let found = await Task.detached(priority: .utility) {
+        LabReview(samples: audio, draft: draft, profile: profile)
+      }.value
+      guard let self, !Task.isCancelled, self.take == id else { return }
+      self.review = found
+    }
+  }
+
+  func retry() { rerun(selected) }
+
+  private func refreshComparison() {
+    guard let other else { return }
+    // A delivery note is never part of a recogniser disagreement.
+    comparedText = String(text.dropLast(noteSuffix.count))
+    let timing = draft?.words ?? []
+    comparison = PromptComparison(primary: comparedText, alternative: other.text, timedWords: timing)
+  }
+
+  func use(_ change: PromptComparison.Difference) {
+    guard text == comparedText + noteSuffix, let changed = comparison?.applying(change, to: comparedText) else {
+      refreshComparison()
+      return
+    }
+    replaceText(changed + noteSuffix)
+    refreshComparison()
+  }
+
+  var alternative: String { (other?.text ?? "") + noteSuffix }
+
+  func useOther() {
+    guard let second = other, let first = draft, second.canCompare, alternative != text else { return }
+    showComparison = false
+    stopPlaying()
+    replaceText(alternative)
+    swapped = (elapsedMs, setupMs, isFile)
+    other = first
+    adopt(second, elapsed: second.inferenceMs + second.cleanupMs, file: true)
+  }
+
+  private func adopt(_ reading: PromptDraft, elapsed: Double?, file: Bool) {
+    selected = reading.model
+    draft = reading
+    isFile = file
+    elapsedMs = elapsed
+    setupMs = 0
+    voiceJob?.cancel()
+    review = nil
+    analyze(samples, draft: reading, id: take)
+  }
+
+  func replaceText(_ value: String, suffix: String? = nil) {
+    assigning = true
+    undoText = text
+    swapped = nil
+    previousSuffix = noteSuffix
+    if let suffix { noteSuffix = suffix }
+    text = value
+    assigning = false
+  }
+
+  func undoEdit() {
+    guard let previous = undoText else { return }
+    let undo = swapped
+    replaceText(previous, suffix: previousSuffix)
+    if let undo, let first = other {
+      other = draft
+      adopt(first, elapsed: undo.elapsed, file: undo.file)
+      setupMs = undo.setup
+    }
+    undoText = nil
+    if showComparison { refreshComparison() }
+  }
+
+  func selectWords(_ range: NSRange) {
+    let spoken = String(text.dropLast(noteSuffix.count))
+    let words = PromptFeeling.excerpt(range, in: spoken)
+    let rejected = words == nil && range.location != NSNotFound && range.length > 0
+    if invalidSelection != rejected { invalidSelection = rejected }
+    if selection != words { selection = words }
+    let newRange = words == nil ? nil : range
+    if selectedRange != newRange { selectedRange = newRange }
+  }
+
+  func hear(_ passage: LabReview.Passage) {
+    guard canListen, passages.contains(passage) else { return }
+    selectWords(passage.range)
+    focus = (UUID(), passage.range)
+    replay(passage.time.lowerBound, passage.time.upperBound)
+  }
+
+  func addFeeling(_ feeling: PromptFeeling) {
+    guard !invalidSelection else { return }
+    appendNote(feeling.note(for: selection))
+  }
+
+  func stressSelection() {
+    guard let selection else { return }
+    appendNote("I stressed “\(selection)”.")
+  }
+
+  func appendNote(_ note: String) {
+    guard copyable else { return }
+    let written = "[Delivery — \(note)]"
+    guard !text.contains(written) else { return }
+    let addition = "\n\n" + written
+    replaceText(text + addition, suffix: noteSuffix + addition)
+  }
+
+  func applySpellings() {
+    showSpellings = false
+    guard !text.isEmpty else { return }
+    let result = ContextHints.apply(hints, to: String(text.dropLast(noteSuffix.count)))
+    if result.applied > 0 { replaceText(result.text + noteSuffix) }
+  }
+
+  func copyPrompt(to board: NSPasteboard = .general) {
+    guard copyable else { return }
+    board.clearContents()
+    guard board.setString(text, forType: .string) else {
+      error = "Couldn’t copy the prompt. Select the text and try again."
+      return
+    }
+    lastCopy = text
+    copied = true
+    copiedTask?.cancel()
+    copiedTask = Task {
+      try? await Task.sleep(for: .seconds(4))
+      if !Task.isCancelled { copied = false }
+    }
+  }
+
+  func play(from start: Int = 0, to end: Int? = nil) {
+    guard canListen else { return }
+    stopPlaying()
+    let a = min(samples.count / 16, max(0, start)) * 16
+    let b = end.map { min(samples.count / 16, max(0, $0)) * 16 } ?? samples.count
+    guard b > a else { return }
+    do {
+      let data = WAVEncoder.encode(samples: Array(samples[a..<b]))
+      let sound = try AVAudioPlayer(data: data)
+      guard sound.play() else { throw LabAudioError.playback }
+      player = sound
+      playing = true
+      playbackStart = Double(a) / 16000
+      position = playbackStart
+      let timer = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self, let sound = self.player, sound.isPlaying else { self?.stopPlaying(); return }
+          self.position = self.playbackStart + sound.currentTime
+        }
+      }
+      playbackTimer = timer
+      RunLoop.main.add(timer, forMode: .common)
+    } catch { fail(LabAudioError.playback) }
+  }
+
+  func replay(_ start: Int, _ end: Int) {
+    guard start >= 0, end > start, start < samples.count / 16 else { return }
+    play(from: max(0, start - 700), to: min(end, samples.count / 16) + 850)
+  }
+
+  func stopPlaying() {
+    playbackTimer?.invalidate()
+    playbackTimer = nil
+    player?.stop()
+    player = nil
+    playing = false
+    position = 0
+  }
+
+  func clear() {
+    guard idle else { return }
+    stopPlaying()
+    voiceJob?.cancel()
+    samples = []
+    sourceEnvelope = []
+    waveform = []
+    duration = 0
+    draft = nil
+    other = nil
+    showComparison = false
+    showDiscard = false
+    showReplacement = false
+    replacement = nil
+    comparison = nil
+    comparedText = ""
+    noteSuffix = ""
+    previousSuffix = ""
+    swapped = nil
+    review = nil
+    preview = ""
+    text = ""
+    undoText = nil
+    error = nil
+    lastCopy = nil
+    elapsedMs = nil
+    setupMs = 0
+    selection = nil
+    take = UUID()
+    prepare()
+  }
+
+  func shutdown() {
+    warming?.cancel()
+    prefixJob?.cancel()
+    discarded?.cancel()
+    voiceJob?.cancel()
+    operation?.cancel()
+    copiedTask?.cancel()
+    _ = try? mic?.stop()
+    mic = nil
+    stopPlaying()
+    replacement = nil
+  }
+
+  private func fail(_ issue: Error) {
+    phase = .ready
+    error = (issue as? LabAudioError)?.errorDescription
+      ?? "Couldn’t process this audio. Retry or choose another local model."
+  }
+}

@@ -1,0 +1,265 @@
+import AppKit
+@preconcurrency import AVFoundation
+import Foundation
+import KhulumaCore
+import KhulumaDaemonKit
+import KhulumaTestSupport
+import Testing
+@testable import KhulumaLab
+
+private actor FakeSpeech: LabSpeechProvider {
+  var responses: [SpeechChoice: String]
+  var reads = [Int]()
+  init(_ responses: [SpeechChoice: String]) { self.responses = responses }
+  func prepare(_ model: SpeechChoice) async throws -> Double { 0 }
+  func discard(_ take: UUID) {}
+  func read(_ audio: [Float], model: SpeechChoice, take: UUID, final: Bool) throws -> LabRecognizer.Reading {
+    reads.append(audio.count)
+    guard let text = responses[model] else { throw LabRecognizer.Failure.notLoaded }
+    var words = [LabRecognizer.Word]()
+    if model != .nano {
+      for (i, w) in text.split(separator: " ").enumerated() {
+        words.append(.init(text: String(w), startMs: i * 100, endMs: i * 100 + 90,
+                           confidence: w == "Friday." ? 0.25 : 0.95))
+      }
+    }
+    return .init(text: text, words: words, inferenceMs: 150, reused: 0, decoded: 1)
+  }
+}
+
+@Suite(TestFixtures())
+@MainActor
+struct PromptLabTests {
+  private let rate = 16_000
+
+  private func labelledTake(
+    primary: String = "Do not send the draft before Friday.",
+    alternative: String? = "Do send the draft before Tuesday.",
+    padded: Bool = false
+  ) throws -> (LabSession, FakeSpeech, URL) {
+    let root = TestFixtures.root
+    let paths = LabPaths(support: root)
+    for model in [SpeechChoice.ultra, .parakeet, .nano] {
+      let base = try #require(paths.models[model])
+      try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+      let files = model == .nano
+        ? ["cohere_decoder_cache_external_v3.mlmodelc", "cohere_encoder.mlmodelc", "vocab.json"]
+        : ["Decoder.mlmodelc", "Preprocessor.mlmodelc", "Encoder.mlmodelc", "JointDecisionv3.mlmodelc", "parakeet_vocab.json"]
+      for child in files { try Data().write(to: base.appendingPathComponent(child)) }
+    }
+    var results: [SpeechChoice: String] = [.ultra: primary, .parakeet: primary]
+    results[.nano] = alternative
+    let speech = FakeSpeech(results)
+    let lab = LabSession(paths: paths, recognizer: speech)
+    let url = root.appendingPathComponent("test.wav")
+    let pcm = [Float](repeating: 0.25, count: rate) + (padded ? LabAudio.pad : [])
+    try WAVEncoder.encode(samples: pcm).write(to: url)
+    return (lab, speech, url)
+  }
+
+  private func settle(_ lab: LabSession) async throws {
+    let timeout = ContinuousClock.now.advanced(by: .seconds(10))
+    while !lab.idle && ContinuousClock.now < timeout {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(lab.idle)
+  }
+
+  @Test func fileAndMicrophoneRoundTripsHaveTheExpectedRate() throws {
+    let (_, _, audio) = try labelledTake()
+    let mono = try LabAudio.load(audio)
+    #expect(mono.count == rate)
+    #expect(abs(mono[7999] - 0.25) < 0.001)
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2))
+    let ring = try #require(CaptureRing(format: format, capacity: 8192))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
+    buffer.frameLength = 4800
+    for c in 0..<2 {
+      for i in 0..<4800 { buffer.floatChannelData![c][i] = 0.1 }
+    }
+    let pipeline = try LabAudio(format: format)
+    ring.arm()
+    for _ in 0..<10 {
+      ring.receive(buffer.audioBufferList, frameCount: buffer.frameLength)
+      try pipeline.drain(ring)
+    }
+    ring.disarm()
+    try pipeline.drain(ring, final: true)
+    #expect(abs(pipeline.samples.count - rate) <= 1)
+    #expect(abs(pipeline.samples[7999] - 0.1) < 0.001)
+    let bars = LabAudio.envelope(pipeline.samples)
+    #expect(!bars.isEmpty && bars.count <= 180 && bars.allSatisfy { (0...1).contains($0) })
+    #expect(LabAudio.envelope([]).isEmpty)
+  }
+
+  @Test(arguments: [false, true]) func sameAudioGetsOneTailAndNeverWritesHistory(padded: Bool) async throws {
+    let (lab, speech, url) = try labelledTake(padded: padded)
+    defer { lab.shutdown() }
+    #expect(lab.choices == [.ultra, .parakeet, .nano])
+    let path = TestFixtures.root.appendingPathComponent("Khuluma")
+    #expect(!FileManager.default.fileExists(atPath: path.path))
+    lab.open(url)
+    try await settle(lab)
+    try #require(lab.error == nil && lab.canCompare)
+    let original = lab.text
+    lab.compare(.nano)
+    try await settle(lab)
+    #expect(lab.text == original && lab.showComparison)
+    #expect(await speech.reads == [24_000, 24_000])
+    #expect(!FileManager.default.fileExists(atPath: path.path))
+    lab.clear()
+    #expect(!lab.hasTake && !lab.canListen && !lab.copyable && !lab.showComparison)
+    #expect(lab.other == nil && lab.comparison == nil && lab.text.isEmpty && lab.moments.isEmpty)
+  }
+
+  @Test func declineAlternativeAndUseOnlyOneChangeKeepingDelivery() async throws {
+    let (lab, _, url) = try labelledTake()
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    let line = "I meant that as praise."
+    lab.appendNote(line)
+    lab.appendNote(line)
+    let prior = lab.text
+    lab.compare(.nano)
+    try await settle(lab)
+    let changes = try #require(lab.comparison?.differences)
+    #expect(changes.contains { $0.isCritical })
+    #expect(!changes.contains { $0.original.contains("Delivery") })
+    let day = try #require(changes.first { $0.replacement.contains("Tuesday") })
+    lab.use(day)
+    #expect(lab.text.contains("not") && lab.text.contains("Tuesday"))
+    #expect(lab.text.components(separatedBy: "Delivery").count == 2)
+    lab.undoEdit()
+    #expect(lab.text == prior)
+    lab.useOther()
+    #expect(lab.selected == .nano && lab.draft?.model == .nano && lab.text.contains("Tuesday"))
+    #expect(lab.text.hasSuffix("[Delivery — \(line)]"))
+    lab.undoEdit()
+    #expect(lab.text == prior && lab.selected == .ultra && lab.draft?.model == .ultra)
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    lab.copyPrompt(to: board)
+    #expect(board.string(forType: .string) == prior && lab.copied)
+    lab.text += " No exceptions."
+    #expect(!lab.copied && lab.undoText == nil)
+    lab.select(.parakeet)
+    try #require(lab.showReplacement)
+    lab.confirmReplacement(false)
+    #expect(lab.selected == .ultra && lab.text.hasSuffix("No exceptions."))
+  }
+
+  @Test func failedReadingCanBeRetriedWithoutLosingAudio() async throws {
+    let (lab, _, url) = try labelledTake(alternative: nil)
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    let first = lab.text
+    lab.compare(.nano)
+    try await settle(lab)
+    #expect(lab.error != nil && lab.text == first && lab.hasTake && !lab.showComparison)
+    lab.select(.nano)
+    try await settle(lab)
+    #expect(lab.error != nil && lab.canListen && !lab.canCompare && !lab.copyable)
+    lab.select(.parakeet)
+    try await settle(lab)
+    #expect(lab.error == nil && lab.text == first)
+    lab.open(TestFixtures.root.appendingPathComponent("missing.wav"))
+    try await settle(lab)
+    #expect(lab.error != nil && lab.text == first)
+  }
+
+  @Test func spokenUndoPausesComparisonAndSuppressesMoments() async throws {
+    let (lab, _, url) = try labelledTake(primary: "Keep this. Remove this. Dictation undo.")
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    #expect(lab.text == "Keep this." && lab.draft?.voiceEdited == true)
+    #expect(!lab.canCompare && lab.moments.isEmpty)
+    lab.compare(.nano)
+    #expect(lab.idle && !lab.showComparison)
+    lab.select(.nano)
+    lab.retry()
+    #expect(lab.selected == .ultra && lab.idle && !lab.canSelectModel)
+    #expect(lab.draft?.original == "Keep this.")
+    lab.clear()
+    #expect(lab.canSelectModel)
+  }
+
+  @Test func cleanupCanRestoreAnIntentionalRepeat() async throws {
+    let before = "Could you, could you wait?"
+    let (lab, _, url) = try labelledTake(primary: before)
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    #expect(lab.text == "Could you wait?" && lab.undoTitle == "Undo cleanup")
+    lab.undoEdit()
+    #expect(lab.text == before && lab.undoTitle == nil)
+  }
+
+  @Test func uncertaintyOnlyOffersPlaybackOfTheAlignedWords() async throws {
+    let (lab, _, url) = try labelledTake()
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while lab.passages.isEmpty && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    let passage = try #require(lab.passages.first)
+    #expect(lab.text == "Do not send the draft before Friday.")
+    #expect(lab.passages.count == 1 && passage.label == "Friday")
+    #expect(passage.time == 600...690)
+    lab.selectWords(passage.range)
+    #expect(lab.selection == "Friday" && lab.playbackSelection == passage.time)
+    lab.addFeeling(.surprise)
+    #expect(lab.undoTitle == "Undo note" && lab.passages == [passage])
+    lab.undoEdit()
+    lab.text = "Wait until Friday."
+    lab.selectWords((lab.text as NSString).range(of: "Friday"))
+    #expect(lab.passages.isEmpty && lab.playbackSelection == nil)
+  }
+
+  @Test func voiceClearedAudioCannotSendOrResurface() async throws {
+    let (lab, _, url) = try labelledTake(primary: "Remove this. Dictation undo.")
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    #expect(lab.text.isEmpty && !lab.copyable && !lab.canCompare && lab.moments.isEmpty)
+    lab.appendNote("No prompt exists.")
+    #expect(lab.text.isEmpty)
+  }
+
+  @Test func feelingsAttachToTheSpeakersChosenWordsOnly() async throws {
+    let (lab, _, url) = try labelledTake(primary: "That's fucking brilliant. Keep both versions.")
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    let before = lab.text
+    let range = (before as NSString).range(of: "fucking brilliant")
+    lab.selectWords(range)
+    try #require(lab.selection == "fucking brilliant")
+    lab.addFeeling(.praise)
+    #expect(lab.text == before + "\n\n[Delivery — I meant “fucking brilliant” as praise.]")
+    #expect(lab.selection == nil)
+    lab.selectWords((lab.text as NSString).range(of: "praise"))
+    #expect(lab.selection == nil && lab.invalidSelection)
+    lab.addFeeling(.joking)
+    #expect(!lab.text.contains("joking"))
+    lab.undoEdit()
+    #expect(lab.text == before && !lab.invalidSelection)
+    lab.selectWords(range)
+    lab.stressSelection()
+    #expect(lab.text == before + "\n\n[Delivery — I stressed “fucking brilliant”.]")
+    lab.clear()
+    #expect(lab.selection == nil)
+  }
+
+  @Test func noModelIsDownloadedWhenARequiredFileIsMissing() {
+    let paths = LabPaths(support: TestFixtures.root)
+    let lab = LabSession(paths: paths)
+    lab.prepare()
+    #expect(lab.choices.isEmpty && lab.idle && lab.preparing == nil)
+    #expect(!FileManager.default.fileExists(atPath: paths.local.path))
+  }
+}
