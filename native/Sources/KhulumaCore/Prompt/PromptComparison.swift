@@ -136,7 +136,16 @@ public struct PromptComparison: Sendable {
 
     init?(_ whole: Substring) {
       var lo = whole.startIndex, hi = whole.endIndex
-      while lo < hi, Token.edge.contains(whole[lo]) { lo = whole.index(after: lo) }
+      while lo < hi, Token.edge.contains(whole[lo]) {
+        let next = whole.index(after: lo)
+        // Preserve .5, .env, ../src and != even inside quotes.
+        if next < hi {
+          if whole[lo] == ".", whole[next].isLetter || whole[next].isNumber ||
+            whole[next...].hasPrefix("./") || whole[next] == "/" { break }
+          if whole[lo] == "!", whole[next] == "=" { break }
+        }
+        lo = next
+      }
       while lo < hi {
         let last = whole.index(before: hi), c = whole[last]
         guard Token.edge.contains(c) else { break }
@@ -154,7 +163,7 @@ public struct PromptComparison: Sendable {
 
     var isCritical: Bool {
       isCode || core.contains(where: \.isNumber) || Token.criticalWords.contains(fold)
-        || Token.numberValues[fold] != nil || fold.hasSuffix("n't")
+        || Token.numberWords.contains(fold) || fold.hasSuffix("n't")
     }
 
     static func same(_ x: Token, _ y: Token) -> Bool {
@@ -187,22 +196,16 @@ public struct PromptComparison: Sendable {
       "cannot", "dont", "cant", "wont", "isnt", "doesnt", "didnt", "shouldnt", "wouldnt",
       "couldnt", "arent", "wasnt", "werent", "hasnt", "havent", "aint", "wait", "stop", "cancel",
       "undo", "delete", "remove", "revert", "reset", "drop", "kill", "abort", "hold", "pause",
-      "skip", "only", "always", "force", "rm",
+      "skip", "only", "always", "force", "rm", "avoid", "except", "unless", "until", "keep",
+      "send", "save", "push", "commit", "merge", "publish", "ship", "release", "install", "deploy",
+      "enable", "disable", "approve", "reject", "replace", "overwrite", "allow", "deny",
     ]
-    static let numberValues: [String: Int] = {
-      let units = [
-        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
-        "nineteen",
-      ]
-      let tens = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
-      var values = Dictionary(uniqueKeysWithValues: units.enumerated().map { ($1, $0) })
-      for (i, word) in tens.enumerated() { values[word] = 20 + i * 10 }
-      values["hundred"] = 100
-      values["thousand"] = 1_000
-      values["million"] = 1_000_000
-      return values
-    }()
+    static let numberWords: Set<String> = [
+      "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+      "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+      "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+      "hundred", "thousand", "million",
+    ]
   }
 
   private static func tokens(_ text: String) -> [Token]? {
@@ -325,13 +328,20 @@ public struct PromptComparison: Sendable {
       let (side, range) = ours.isEmpty ? (a, ar) : (p, pr)
       return side[range].allSatisfy { fillers.contains($0.fold) } || repeatsNeighbour(side, range)
     }
-    if ours.count == theirs.count, zip(ours, theirs).allSatisfy({ masks($1, $0) || sameLetters($0, $1) }) {
+    if ours.count == theirs.count, zip(ours, theirs).allSatisfy({ masks($1, $0) || sameFormatting($0, $1) }) {
       return true
     }
-    if let number = number(ours) ?? number(theirs), number == spoken(ours) ?? spoken(theirs) {
-      return true
+    if let n = number(ours), n == number(theirs) || speaks(n, theirs) { return true }
+    if let n = number(theirs), speaks(n, ours) { return true }
+    guard ours.count != theirs.count else { return false }
+    // Combining digits, signs or flags can change a command. Only
+    // ignore a spoken separator when it matches the literal one.
+    let both = ours + theirs
+    if both.contains(where: { $0.core.first == "-" || $0.core.contains(where: \.isNumber) }) {
+      return both.contains { spokenSymbols[$0.fold] != nil } &&
+        joined(ours, keepDashes: true) == joined(theirs, keepDashes: true)
     }
-    return ours.count != theirs.count && joined(ours) == joined(theirs)
+    return joined(ours) == joined(theirs)
   }
 
   /// A stutter cleanup removed, or a deliberate repeat the speaker kept:
@@ -353,36 +363,51 @@ public struct PromptComparison: Sendable {
     return x.contains("*") && x.count == y.count && zip(x, y).allSatisfy { $0 == $1 || $0 == "*" }
   }
 
-  /// Words that differ only in symbols or apostrophes, such as `foo()` and
-  /// `foo` or `-rf` and `rf`: formatting the other recognizer does not do.
-  private static func sameLetters(_ x: Token, _ y: Token) -> Bool {
-    let lx = x.core.filter { $0.isLetter || $0.isNumber }, ly = y.core.filter { $0.isLetter || $0.isNumber }
-    return !lx.isEmpty && lx.lowercased() == ly.lowercased() && (!(x.isCode && y.isCode) || lx == ly)
+  /// Stripping every symbol would hide 1.5 vs 15, or C# vs C++.
+  /// Suppress recognisable formatting while preserving ambiguous
+  /// contractions like "we'll" and "well" for review.
+  private static func sameFormatting(_ x: Token, _ y: Token) -> Bool {
+    if x.fold == y.fold { return Token.same(x, y) }
+    if x.fold == y.fold + "()" || y.fold == x.fold + "()" { return true }
+    let contracted = x.fold.contains("'") ? x.fold : y.fold
+    let plain = x.fold.contains("'") ? y.fold : x.fold
+    return contracted.hasSuffix("n't") && !["cant", "wont"].contains(plain)
+      && contracted.replacingOccurrences(of: "'", with: "") == plain
   }
 
-  private static func joined(_ words: ArraySlice<Token>) -> String {
-    words.map { spokenSymbols[$0.fold] ?? $0.fold }.joined().replacingOccurrences(of: "-", with: "")
+  private static func joined(_ words: ArraySlice<Token>, keepDashes: Bool = false) -> String {
+    let literal = words.map { spokenSymbols[$0.fold] ?? $0.fold }.joined()
+    return keepDashes ? literal : literal.replacingOccurrences(of: "-", with: "")
   }
 
   private static func number(_ words: ArraySlice<Token>) -> Int? {
-    guard words.count == 1 else { return nil }
-    let digits = words.first!.core.filter { $0 != "," }
-    return digits.count <= 9 && digits.allSatisfy(\.isASCII) ? Int(digits) : nil
+    guard words.count == 1, let word = words.first?.core, word.utf8.count <= 11 else { return nil }
+    let groups = word.split(separator: ",", omittingEmptySubsequences: false)
+    guard groups.count == 1 || ((1...3).contains(groups[0].count) &&
+      groups.dropFirst().allSatisfy({ $0.count == 3 })) else { return nil }
+    let digits = groups.joined()
+    guard digits.count <= 9, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+          digits.count == 1 || digits.first != "0" else { return nil }
+    return Int(digits)
   }
 
-  private static func spoken(_ words: ArraySlice<Token>) -> Int? {
-    let parts = words.flatMap { $0.fold.split(separator: "-").map(String.init) }
-    guard !parts.isEmpty, parts.count <= 8 else { return nil }
-    var total = 0, current = 0, any = false
-    for part in parts {
-      if part == "and" || part == "a" { continue }
-      guard let value = Token.numberValues[part] else { return nil }
-      any = true
-      if value >= 1_000 { total += max(current, 1) * value; current = 0 }
-      else if value == 100 { current = max(current, 1) * 100 }
-      else { current += value }
+  /// Compare the canonical cardinal to what was spoken. Summing
+  /// individual digits would equate "one two" with 3.
+  private static func speaks(_ n: Int, _ words: ArraySlice<Token>) -> Bool {
+    guard words.count <= 12, let first = words.first?.fold,
+          Token.numberWords.contains(String(first.prefix { $0 != "-" })) else { return false }
+    let spoken = words.map(\.fold).joined(separator: " ").replacingOccurrences(of: "-", with: " ")
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .spellOut
+    formatter.locale = Locale(identifier: "en_GB")
+    guard let text = formatter.string(from: NSNumber(value: n)) else { return false }
+    let cardinal = text.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: ",", with: "")
+    func normalized(_ s: String) -> String {
+      ["hundred", "thousand", "million"].reduce(s) {
+        $0.replacingOccurrences(of: $1 + " and ", with: $1 + " ")
+      }
     }
-    return any ? total + current : nil
+    return normalized(spoken) == normalized(cardinal)
   }
 
   // MARK: - Accepting

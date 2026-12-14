@@ -136,12 +136,39 @@ struct PromptComparisonTests {
       ("Email support@example.com today.", "email support at example dot com today"),
       ("Open src/main.swift now.", "open src slash main dot swift now"),
       ("Set the user_id field.", "set the user underscore id field"),
-      ("Call foo() then run `rm -rf build`.", "call foo then run rm rf build"),
+      ("Call foo() then run the build.", "call foo then run the build"),
+      ("Allow 1,200 requests.", "allow 1200 requests"),
+      ("Wait 121 minutes.", "wait one hundred and twenty-one minutes"),
       ("Don't touch it.", "dont touch it"),
     ]
     for (primary, alternative) in pairs {
       #expect(PromptComparison(primary: primary, alternative: alternative).differences.isEmpty, "\(primary)")
     }
+  }
+
+  @Test func punctuationAndGroupingCanChangeAnInstruction() throws {
+    for (before, after) in [
+      ("1.5", "15"), (".5", "5"), ("-10", "10"), ("+5", "-5"), ("1,5", "15"),
+      ("20%", "20"), ("1:30", "130"), ("12", "1 2"), ("3", "one two"), ("007", "seven"),
+      ("--force", "force"), ("-rf", "rf"), ("!=0", "=0"), ("src/app", "srcapp"),
+      (".env", "env"), ("C++", "C#"), ("a_b", "ab"), ("1-2", "12"),
+    ] {
+      let source = "Use \(before) for this step."
+      let other = "Use \(after) for this step."
+      let diff = PromptComparison(primary: source, alternative: other)
+      let change = try only(diff)
+      #expect(change.isCritical)
+      #expect(diff.applying(change, to: source) == other)
+    }
+  }
+
+  @Test func preserveAgentActionsAndAmbiguousContractions() throws {
+    for command in ["ship", "push", "approve", "deploy", "enable", "keep", "deny", "until", "unless"] {
+      let diff = PromptComparison(primary: "Please \(command) this.", alternative: "Please inspect this.")
+      #expect(try only(diff).isCritical)
+    }
+    let diff = PromptComparison(primary: "Then we’ll check it.", alternative: "Then well check it.")
+    #expect(try only(diff).replacement == "well")
   }
 
   @Test func profanityIsComparedButCensoringIsNotOffered() throws {
