@@ -280,6 +280,26 @@ struct PromptLabTests {
     #expect(lab.selection == nil)
   }
 
+  @Test func deliveryNotesUseAUniqueQuoteInTheVisiblePrompt() throws {
+    let text = "Check this. Please keep the old one."
+    let words = text.split(separator: " ").enumerated().map { i, word in
+      let t = 500 * i + (i >= 2 ? 2_000 : 0)
+      return PromptComparison.TimedWord(text: String(word), startMs: t, endMs: t + 400)
+    }
+    let timing = PromptComparison(primary: text, alternative: "", timedWords: words)
+    let pause = AudibleMoment(startMs: 950, endMs: 2_950, name: "Long pause", note: "I paused here.")
+    let located = pause.located(in: timing, duration: 5_500, pause: true)
+    #expect(located.note == "I paused before “Please keep the”.")
+    let selection = try #require(located.range)
+    #expect(PromptFeeling.excerpt(selection, in: text) == "Please keep the")
+    #expect(PromptFeeling.disappointment.note(for: PromptFeeling.excerpt(selection, in: text))
+            == "When I said “Please keep the”, I was disappointed.")
+    let untimed = PromptComparison(primary: text, alternative: "")
+    #expect(pause.located(in: untimed, duration: 5_500, pause: true).note == "I paused.")
+    let unplaced = pause.located(in: untimed, duration: 15_000, pause: true)
+    #expect(unplaced.note == "I paused early in the prompt." && unplaced.range == nil)
+  }
+
   @Test func noModelIsDownloadedWhenARequiredFileIsMissing() {
     let paths = LabPaths(support: TestFixtures.root)
     let lab = LabSession(paths: paths)

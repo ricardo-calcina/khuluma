@@ -256,12 +256,12 @@ struct PromptView: View {
       if lab.showCues && !lab.moments.isEmpty {
         ForEach(lab.moments) { moment in
           HStack(spacing: 10) {
-            Button { lab.replay(moment.startMs, moment.endMs) } label: {
+            Button { lab.hear(moment) } label: {
               Label(stamp(Double(moment.startMs) / 1000), systemImage: "play.fill").monospacedDigit()
-            }.help("Replay this moment")
+            }.help(moment.range == nil ? "Replay this moment" : "Replay and select the words here")
             Text(moment.name).lineLimit(1)
             Spacer()
-            Button("Add to prompt") { lab.appendNote(moment.note) }
+            Button("Add to prompt") { lab.appendNote(moment.note) }.help(moment.note)
               .disabled(lab.text.contains("[Delivery — \(moment.note)]"))
           }
         }

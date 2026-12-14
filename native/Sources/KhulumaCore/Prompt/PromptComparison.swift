@@ -109,6 +109,12 @@ public struct PromptComparison: Sendable {
     return wordRanges[i]
   }
 
+  /// Return a quote in this prompt aligned to an audible event. Keep the
+  /// text and the audio alignment together so a stale editor can't be used.
+  public func anchor(for event: ClosedRange<Int>, pause: Bool = false) -> PromptAnchor? {
+    PromptAnchor.find(event, pause: pause, text: primary, words: timing.words, timing: self)
+  }
+
   // MARK: - Limits
 
   private static let maxBytes = 200_000
@@ -474,7 +480,7 @@ public struct PromptComparison: Sendable {
   private struct Timing: Sendable {
     var labels: [Int: String] = [:]
     private var timedOf: [Int?] = []
-    private var words: [TimedWord] = []
+    private(set) var words: [TimedWord] = []
     private var folds: [String?] = []
     private var kept = Set<Int>()
     private var validTiming: [Bool] = []

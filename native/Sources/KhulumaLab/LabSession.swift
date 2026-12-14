@@ -525,6 +525,15 @@ extension LabRecognizer: LabSpeechProvider {}
     replay(passage.time.lowerBound, passage.time.upperBound)
   }
 
+  func hear(_ moment: AudibleMoment) {
+    guard canListen, moments.contains(moment) else { return }
+    // A cue without word timing must not leave another phrase selected.
+    let range = moment.range ?? NSRange(location: 0, length: 0)
+    selectWords(range)
+    focus = (UUID(), range)
+    replay(moment.startMs, moment.endMs)
+  }
+
   func addFeeling(_ feeling: PromptFeeling) {
     guard !invalidSelection else { return }
     appendNote(feeling.note(for: selection))

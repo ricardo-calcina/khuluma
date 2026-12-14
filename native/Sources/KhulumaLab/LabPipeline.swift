@@ -164,7 +164,32 @@ struct AudibleMoment: Identifiable, Equatable, Sendable {
   let endMs: Int
   let name: String
   let note: String
+  var range: NSRange?
   var id: String { "\(startMs)-\(endMs)-\(name)" }
+
+  /// Only quote words still in the editor. Give a rough location on a
+  /// long take when the recogniser provided no usable timing.
+  func located(in timing: PromptComparison, duration: Int, pause: Bool) -> Self {
+    guard note.hasSuffix(" here."), startMs >= 0, endMs >= startMs else { return self }
+    let base = String(note.dropLast(" here.".count))
+    let suffix: String
+    let anchor = timing.anchor(for: startMs...endMs, pause: pause)
+    if let anchor {
+      let whereHeard: String = switch anchor.position {
+      case .during: "around"
+      case .before: "before"
+      case .after: "after"
+      }
+      suffix = " \(whereHeard) “\(anchor.text)”"
+    } else if duration > 10_000 {
+      let at = Double(startMs + (endMs - startMs) / 2) / Double(duration)
+      suffix = at < 0.33 ? " early in the prompt" : at < 0.67 ? " near the middle of the prompt" : " near the end of the prompt"
+    } else {
+      suffix = ""
+    }
+    return Self(
+      startMs: startMs, endMs: endMs, name: name, note: base + suffix + ".", range: anchor?.range)
+  }
 
   static func select(
     samples: [Float], draft: PromptDraft, profile: DeliveryProfile?, timing: PromptComparison
@@ -173,16 +198,17 @@ struct AudibleMoment: Identifiable, Equatable, Sendable {
     guard !draft.voiceEdited, !draft.text.isEmpty else { return [] }
     let analysis = DeliveryCues.analyzeWithDiagnostics(
       samples: samples, wordSpansMs: draft.words.map { [$0.startMs, $0.endMs] }, collectWindows: profile != nil)
-    var candidates = [(Int, Double, Self)]()
+    var candidates = [(Int, Double, Self, Bool)]()
     if let highlight = profile?.highlight(analysis) {
       candidates.append((1, 1, Self(
         startMs: highlight.startMs, endMs: highlight.endMs, name: "More animated than usual",
-        note: "My voice got louder and higher here.")))
+        note: "My voice got louder and higher here."), false))
     }
     for cue in analysis.cues {
       let label = cue.wordIndex.flatMap { timing.wordLabel(at: $0) }
-      var description: String
-      var phrase: String
+      var range: NSRange?
+      let description: String
+      let phrase: String
       let priority: Int
       switch cue.kind {
       case .sigh:
@@ -200,6 +226,9 @@ struct AudibleMoment: Identifiable, Equatable, Sendable {
       case .emphasis where cue.strength >= 0.75 && !cue.tentative:
         guard let word = label, word.count <= 38, word.count > 1,
               !["the", "and", "to", "of", "in", "an", "is"].contains(word.lowercased()) else { continue }
+        guard let index = cue.wordIndex, let focus = timing.selection(forTimedWord: index),
+              PromptFeeling.excerpt(focus, in: draft.text) == word else { continue }
+        range = focus
         description = "Emphasis on “\(word)”"
         phrase = "I stressed “\(word)”."
         priority = 3
@@ -213,14 +242,9 @@ struct AudibleMoment: Identifiable, Equatable, Sendable {
         priority = 5
       default: continue
       }
-      if phrase.hasSuffix("here.") {
-        let index = draft.words.firstIndex(where: { $0.startMs >= cue.endMs })
-        if let index, let word = timing.wordLabel(at: index), word.count <= 38 {
-          phrase = String(phrase.dropLast(5)) + "before “\(word)”."
-        }
-      }
       candidates.append((priority, cue.strength, Self(
-        startMs: cue.startMs, endMs: cue.endMs, name: description, note: phrase)))
+        startMs: cue.startMs, endMs: cue.endMs, name: description, note: phrase, range: range),
+        cue.kind == .pause || cue.kind == .sigh))
     }
     let ranked = candidates.sorted { a, b in
       if a.0 != b.0 { return a.0 < b.0 }
@@ -228,9 +252,9 @@ struct AudibleMoment: Identifiable, Equatable, Sendable {
       return a.2.startMs < b.2.startMs
     }
     var selection = [Self]()
-    for (_, _, item) in ranked {
+    for (_, _, item, pause) in ranked {
       if !selection.contains(where: { $0.name == item.name || abs($0.startMs - item.startMs) < 900 }) {
-        selection.append(item)
+        selection.append(item.located(in: timing, duration: samples.count / 16, pause: pause))
         if selection.count == 3 { break }
       }
     }
