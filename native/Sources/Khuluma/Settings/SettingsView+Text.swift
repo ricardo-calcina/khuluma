@@ -71,6 +71,14 @@ extension SettingsView {
     }
   }
 
+  private var restartNote: String {
+    if model.smartCleanup { return "Paused while Smart cleanup is on." }
+    if model.developerMode { return "Paused in Developer mode." }
+    if model.config?.transcription.provider != "parakeet" { return "Applies only to English dictation with Parakeet." }
+    if model.config?.transcription.language != "en" { return "Paused because the saved language is not English." }
+    return "Turns “Can you, can you check?” into “Can you check?” and capitalises common English sentence openings."
+  }
+
   private var smartCleanupNote: String {
     if case .ready = model.cleanupState { return "Model ready." }
     return "Requires a 29 MB download."
@@ -99,6 +107,12 @@ extension SettingsView {
           .disabled(!model.editable)
       }
       if clean {
+        let restarts = model.config?.cleanup.parakeetRestarts == "1"
+        SettingsRow("Parakeet restarts", note: restartNote) {
+          Toggle("Parakeet restarts", isOn: setting("clean.parakeet_restarts", restarts))
+            .labelsHidden()
+            .disabled(!model.editable)
+        }
         let repeats = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
         details("Repetition settings", summary: repetitionSummary(repeats)) {
           SettingsRow("Repeated sentences",

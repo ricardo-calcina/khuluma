@@ -137,6 +137,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var spokenFormatting = false
     /// Smart cleanup: every take through the on-device tagger (app-only).
     public var smartCleanup = false
+    public var parakeetRestarts = false
     public init() {}
 
     enum CodingKeys: String, CodingKey {
@@ -146,6 +147,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
       case britishSpelling = "british_spelling"
       case spokenFormatting = "spoken_formatting"
       case smartCleanup = "smart_cleanup"
+      case parakeetRestarts = "parakeet_restarts"
     }
 
     public init(from d: Decoder) throws {
@@ -159,6 +161,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
       britishSpelling = try c.decodeIfPresent(Bool.self, forKey: .britishSpelling) ?? true
       spokenFormatting = try c.decodeIfPresent(Bool.self, forKey: .spokenFormatting) ?? false
       smartCleanup = try c.decodeIfPresent(Bool.self, forKey: .smartCleanup) ?? false
+      parakeetRestarts = try c.decodeIfPresent(Bool.self, forKey: .parakeetRestarts) ?? false
     }
   }
 
@@ -558,5 +561,6 @@ extension CleanupSettings {
     )
     if app.cleanup.spokenFormatting { spokenFormatting = "1" }
     if app.cleanup.smartCleanup { smartCleanup = "1" }
+    if app.cleanup.parakeetRestarts { parakeetRestarts = "1" }
   }
 }

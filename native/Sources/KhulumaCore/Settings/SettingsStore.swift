@@ -366,6 +366,8 @@ public struct SettingsStore: Sendable {
       let b = try bool(); return { $0.cleanup.enabled = b }
     case "clean.spoken_formatting":
       let b = try bool(); return { $0.cleanup.spokenFormatting = b }
+    case "clean.parakeet_restarts":
+      let b = try bool(); return { $0.cleanup.parakeetRestarts = b }
     case "clean.smart_cleanup":
       let b = try bool(); return { $0.cleanup.smartCleanup = b }
     case "cleanup.british_spelling":

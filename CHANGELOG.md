@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- In Settings → Text, turn on Parakeet restarts to tidy repeated starts such as “Can you, can you check?” and capitalise common English sentence openings. It runs locally without another model. Other repetition settings still apply.
 - Short Cohere Nano dictations can also use a smaller local encoder. It warms in the background while the original encoder handles dictation.
 - The local Cohere daemon can use a smaller decoder for short dictations and the final seconds of longer takes. It uses the full decoder for longer windows or if the optional model is unavailable.
 - Turn on Holiday themes in Recording to see ten seasonal scenes across nine holidays. Your usual indicator returns between holidays. On the second day of Lunar New Year, a dragon takes over from the lanterns. Its body ripples as you speak and its face stays visible during pauses. You can also choose either scene year-round.

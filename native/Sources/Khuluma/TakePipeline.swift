@@ -266,7 +266,8 @@ final class TakePipeline {
     let destination = take.destination(config)
     let cleanup = destination.cleanup
     let taggedCleanup = TextPipeline(settings: cleanup, tagger: tagger(transcription.provider))
-      .processDictation(transcript: transcribed.transcript, voiceEditing: take.voiceEditing, record: &record)
+      .processDictation(transcript: transcribed.transcript, voiceEditing: take.voiceEditing, record: &record,
+                        transcription: transcription, developerMode: take.developerMode)
     let outcome = taggedCleanup.outcome
     let cleanedAt = monotonicMs()
     record.cleanMs = Int(cleanedAt - transcribedAt)

@@ -74,6 +74,7 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Text", "Voice editing", "Learn from corrections", in: "Dictation tools"),
     .init("Text", "Cleanup", "Cleanup level", "cleanup.level", ["off", "light", "balanced", "strong"], hint: "Remove fillers and repeats, or choose Off to keep both"),
     .init("Text", "Cleanup", "Remove fillers and repeats", "cleanup.enabled", helperOnly: true, hint: "Toggle cleanup without changing the repetition settings"),
+    .init("Text", "Cleanup", "Parakeet restarts", hint: "English dictation, stutters and sentence capitals"),
     .init("Text", "Cleanup", "Repeated sentences", in: "Repetition settings", hint: "Requires cleanup"),
     .init("Text", "Cleanup", "Repeated words", "cleanup.repeats_level", (0...5).map(String.init), in: "Repetition settings", hint: "Requires cleanup. Levels 3–5 also remove repeated sentences."),
     .init("Text", "Cleanup", "British spelling", "cleanup.british_spelling", in: "Spelling and vocabulary"),

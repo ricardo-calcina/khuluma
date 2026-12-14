@@ -128,6 +128,12 @@ enum StatsSnapshot {
       textSettings.page = .text
       textSettings.setVoiceEditing(true)
       save("settings-text-wide", view: AnyView(SettingsView(model: textSettings)), width: 600, height: 634)
+      var restartFixture = UISettingsFixture()
+      try restartFixture.save("clean.level", value: "light")
+      try restartFixture.save("clean.parakeet_restarts", value: "true")
+      let restarts = try restartFixture.model()
+      restarts.page = .text
+      save("settings-text-restarts", view: AnyView(SettingsView(model: restarts)), width: 560, height: 920)
       let tools = try UISettingsFixture().model()
       tools.page = .text
       tools.setDeveloperMode(true)
@@ -563,6 +569,7 @@ private struct UISettingsFixture {
       if let repeats = level.repeatsLevel {
         set("cleanup", key: "repeats_level", value: String(repeats))
       }
+    case "clean.parakeet_restarts": set("cleanup", key: "parakeet_restarts", value: value == "true" ? "1" : "0")
     case "clean.repeats_level": set("cleanup", key: "repeats_level", value: value)
     case "clean.spoken_formatting": set("cleanup", key: "spoken_formatting", value: value == "true" ? "1" : "0")
     case "audio.sounds.enabled":

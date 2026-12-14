@@ -21,6 +21,8 @@ public struct CleanupSettings: Codable, Equatable, Sendable {
   /// App-only (no CLI equivalent): "1" runs every take through the local
   /// Smart cleanup tagger, between the first pass and `finish`. nil = off.
   public var smartCleanup: String?
+  /// App-only, opt-in for English Parakeet prose.
+  public var parakeetRestarts: String?
 
   public init(
     configDir: String, clean: String = "0", repeatsLevel: String = "1", vocabClean: String = "1",
@@ -41,6 +43,7 @@ public struct CleanupSettings: Codable, Equatable, Sendable {
     case britishSpelling = "british_spelling"
     case spokenFormatting = "spoken_formatting"
     case smartCleanup = "smart_cleanup"
+    case parakeetRestarts = "parakeet_restarts"
   }
 
   var fillersEnabled: Bool { clean == "1" }
@@ -290,16 +293,23 @@ public struct TextPipeline: Sendable {
   /// Voice commands operate only on the current live take, before the tagger
   /// or vocabulary can remove a command or manufacture one from another phrase.
   /// For an edit, preserve exactly what was recognised, even on a full undo.
-  public func processDictation(transcript: String, voiceEditing: Bool, record: inout TakeRecord) -> TaggedCleanup {
+  public func processDictation(transcript: String, voiceEditing: Bool, record: inout TakeRecord,
+                               transcription: TranscriptionSettings? = nil, developerMode: Bool = false) -> TaggedCleanup {
     let input = voiceEditing ? VoiceEditing.apply(transcript) : transcript
-    let tagged = processTagging(transcript: input)
+    let vocabulary = cache.vocabulary(configDir: settings.configDir, onInvalidVocabulary: onInvalidVocabulary)
+    let tagged = processTagging(transcript: input, vocabulary: vocabulary)
     let outcome = tagged.formatted(settings)
     let edited = input != transcript
     if edited { record.rawText = transcript }
     if case .text(let raw, let text) = outcome, !PerlText.isBlank(text) {
       if !edited { record.rawText = raw }
-      record.text = text
-      return TaggedCleanup(outcome: .text(raw: record.rawText, text: text), tagger: tagged.tagger)
+      if settings.parakeetRestarts == "1", settings.fillersEnabled, !settings.smartCleanupEnabled,
+         !developerMode, transcription?.provider == "parakeet", transcription?.language == "en" {
+        record.text = ParakeetRestarts.apply(text, protectedTerms: vocabulary.protectedTerms)
+      } else {
+        record.text = text
+      }
+      return TaggedCleanup(outcome: .text(raw: record.rawText, text: record.text), tagger: tagged.tagger)
     }
     record.status = edited ? "voice_cleared" : "no_speech"
     return TaggedCleanup(outcome: .noSpeech, tagger: tagged.tagger)
