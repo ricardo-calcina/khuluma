@@ -1,5 +1,6 @@
 @preconcurrency import FluidAudio
 import Foundation
+import os
 
 /// For the separate, local-only prompt lab. Never instantiate in khulumad.
 /// The lab loads existing directories only. FluidAudio's repair/download
@@ -22,6 +23,13 @@ package actor LabRecognizer {
     package let startMs: Int
     package let endMs: Int
     package let confidence: Float
+
+    package init(text: String, startMs: Int, endMs: Int, confidence: Float) {
+      self.text = text
+      self.startMs = startMs
+      self.endMs = endMs
+      self.confidence = confidence
+    }
   }
 
   package struct Reading: Sendable {
@@ -30,6 +38,19 @@ package actor LabRecognizer {
     package let inferenceMs: Double
     package let reused: Int
     package let decoded: Int
+    /// Sample count at which another preview could be useful. A nil value
+    /// also lets the lab stop previewing before the window cache thrashes.
+    package let nextPreview: Int?
+
+    package init(text: String, words: [Word], inferenceMs: Double, reused: Int, decoded: Int,
+                 nextPreview: Int? = nil) {
+      self.text = text
+      self.words = words
+      self.inferenceMs = inferenceMs
+      self.reused = reused
+      self.decoded = decoded
+      self.nextPreview = nextPreview
+    }
   }
 
   package enum Failure: Error {
@@ -37,7 +58,7 @@ package actor LabRecognizer {
   }
 
   private enum Engine {
-    case parakeet(AsrManager, layers: Int)
+    case parakeet(AsrManager, preview: AsrManager, layers: Int)
     case nano(CohereNanoRunner, vocabulary: [Int: String])
   }
 
@@ -49,6 +70,11 @@ package actor LabRecognizer {
   private var recording: UUID?
   private var context: BatchWindowReuseContext?
   private var nanoWindows = NanoWindows()
+  private var previewPlan = ParakeetPreview()
+
+  package static func firstPreview(for model: Model) -> Int {
+    model == .nano ? NanoWindows().nextPreview : ParakeetPreview.firstSample
+  }
 
   package init(locations: [Model: URL], nanoGraphs: URL) {
     self.locations = locations
@@ -69,7 +95,10 @@ package actor LabRecognizer {
     ModelHub.offlineMode = true
     let start = DispatchTime.now().uptimeNanoseconds
     reset()
-    if case .parakeet(let manager, _) = engine { await manager.cleanup() }
+    if case .parakeet(let manager, let preview, _) = engine {
+      await preview.cleanup()
+      await manager.cleanup()
+    }
     engine = nil
     loaded = nil
     try Task.checkCancellation()
@@ -84,7 +113,10 @@ package actor LabRecognizer {
         var state = TdtDecoderState.make(decoderLayers: family.decoderLayers)
         _ = try await manager.transcribe(silence, decoderState: &state)
         try Task.checkCancellation()
-        engine = .parakeet(manager, layers: family.decoderLayers)
+        // The two managers share the exact same MLModel references. The
+        // preview must run windows in order. Keep parallelism for Stop.
+        let preview = AsrManager(config: ASRConfig(parallelChunkConcurrency: 1), models: models)
+        engine = .parakeet(manager, preview: preview, layers: family.decoderLayers)
       } catch {
         await manager.cleanup()
         throw error
@@ -111,6 +143,7 @@ package actor LabRecognizer {
     recording = nil
     context = nil
     nanoWindows = NanoWindows()
+    previewPlan = ParakeetPreview()
   }
 
   package func discard(_ take: UUID) {
@@ -136,18 +169,27 @@ package actor LabRecognizer {
     }
     let start = DispatchTime.now().uptimeNanoseconds
     switch engine {
-    case .parakeet(let manager, let layers):
+    case .parakeet(let manager, let preview, let layers):
       // A file replay without a preview needs no cache or PCM copy.
       if !final, context == nil { context = BatchWindowReuseContext(maximumEntries: 32) }
       let cache = context
       let before = await cache?.statistics()
+      if !final, let cache {
+        let stable = try await ParakeetPreview.fill(audio, manager: preview, layers: layers, cache: cache)
+        let after = await cache.statistics()
+        let next = previewPlan.advance(after: audio.count, stable: stable)
+        return Reading(
+          text: stable?.text ?? "", words: [], inferenceMs: Self.elapsed(since: start),
+          reused: after.hits - (before?.hits ?? 0), decoded: after.misses - (before?.misses ?? 0),
+          nextPreview: next)
+      }
       var state = TdtDecoderState.make(decoderLayers: layers)
       let result = try await manager.transcribe(audio, decoderState: &state, reuse: cache)
       let after = await cache?.statistics()
       let misses = (after?.misses ?? 0) - (before?.misses ?? 0)
       let hits = (after?.hits ?? 0) - (before?.hits ?? 0)
       return Reading(
-        text: result.text, words: final ? Self.words(result.tokenTimings ?? []) : [],
+        text: result.text, words: Self.words(result.tokenTimings ?? []),
         inferenceMs: Self.elapsed(since: start), reused: hits, decoded: hits + misses == 0 ? 1 : misses)
     case .nano(let runner, let vocabulary):
       let pass = try nanoWindows.read(audio, final: final, vocabulary: vocabulary) { chunk in
@@ -159,7 +201,8 @@ package actor LabRecognizer {
       }
       return Reading(
         text: CohereNanoRunner.convertTokensToText(pass.tokens, vocabulary: vocabulary), words: [],
-        inferenceMs: Self.elapsed(since: start), reused: pass.hits, decoded: pass.misses)
+        inferenceMs: Self.elapsed(since: start), reused: pass.hits, decoded: pass.misses,
+        nextPreview: final ? nil : nanoWindows.nextPreview)
     }
   }
 
@@ -204,6 +247,63 @@ package actor LabRecognizer {
   }
 }
 
+/// The end-aligned window changes whenever more audio arrives. Stop the
+/// serial preview immediately after caching its last *interior* window.
+/// The final pass still chooses all boundaries, checks every cache key and
+/// runs the normal seam merge and repair, including the unfinished tail.
+struct ParakeetPreview {
+  static let firstSample = 15_400 * 16
+  private var lastCount = 0
+
+  struct Stable: Sendable {
+    let count: Int
+    let end: Double
+    let text: String
+  }
+
+  mutating func advance(after samples: Int, stable: Stable?) -> Int? {
+    guard let stable else { return samples + 3 * 16_000 }
+    // The pinned dependency has a 32-window LRU. Leave one spare. Once
+    // full, re-reading from the start evicts the next key on every miss.
+    guard stable.count < 31 else { return nil }
+    guard stable.count > lastCount else { return samples + 16_000 }
+    lastCount = stable.count
+    // V3 moves its ~13 s stride to a nearby pause. Use the actual end
+    // and leave room for that adjustment. This affects scheduling only.
+    return max(samples + 24_000, Int((stable.end + 14.56) * 16_000))
+  }
+
+  static func fill(
+    _ samples: [Float], manager: AsrManager, layers: Int, cache: BatchWindowReuseContext
+  ) async throws -> Stable? {
+    let result = OSAllocatedUnfairLock<Stable?>(initialState: nil)
+    // The scope of cancellation is one speculative read. Never cancel
+    // the caller or use a partial transcript as the final answer.
+    let pass = Task {
+      var state = TdtDecoderState.make(decoderLayers: layers)
+      await manager.setWindowHandler { window in
+        guard window.index == window.windowCount - 2 || window.index == 30 else { return }
+        result.withLock { $0 = Stable(count: window.index + 1, end: window.endSeconds, text: window.text) }
+        withUnsafeCurrentTask { $0?.cancel() }
+      }
+      do {
+        _ = try await manager.transcribe(samples, decoderState: &state, reuse: cache)
+      } catch {
+        await manager.setWindowHandler(nil)
+        guard error is CancellationError, let saved = result.withLock({ $0 }) else { throw error }
+        return Optional(saved)
+      }
+      await manager.setWindowHandler(nil)
+      return result.withLock { $0 }
+    }
+    let saved = try await withTaskCancellationHandler {
+      try await pass.value
+    } onCancel: { pass.cancel() }
+    try Task.checkCancellation()
+    return saved
+  }
+}
+
 /// The English window layout of CohereNanoRunner.transcribeLong. This
 /// stores one merged prefix and the exact audio that produced it. A new
 /// recording, a changed prefix or a failed window can never hit that cache.
@@ -213,6 +313,7 @@ struct NanoWindows {
   private var prefix = [Float]()
   private var merged = [Int]()
   private var completed = 0
+  var nextPreview: Int { completed * hop + width }
 
   init(width: Int = Int(CohereAsrConfig.maxAudioSeconds) * CohereAsrConfig.sampleRate,
        hop: Int = Int(CohereAsrConfig.chunkHopSeconds) * CohereAsrConfig.sampleRate) {

@@ -4,6 +4,23 @@ import Testing
 @testable import KhulumaDaemonKit
 
 struct LabRecognizerTests {
+  @Test func aPreviewStopsBeforeEvictingTheStartOfLongSpeech() {
+    var plan = ParakeetPreview()
+    #expect(LabRecognizer.firstPreview(for: .ultra) == 246_400)
+    #expect(LabRecognizer.firstPreview(for: .parakeet) == 246_400)
+    #expect(LabRecognizer.firstPreview(for: .nano) == 560_000)
+    let first = ParakeetPreview.Stable(count: 1, end: 14.96, text: "First")
+    #expect(plan.advance(after: 246_400, stable: first) == 472_320)
+    #expect(plan.advance(after: 472_320, stable: first) == 488_320)
+    #expect(plan.advance(after: 488_320, stable: nil) == 536_320)
+    #expect(plan.advance(after: 6_400_000, stable: .init(count: 31, end: 399, text: "")) == nil)
+  }
+
+  @Test func aSlowPreviewNeverSchedulesWorkInThePast() {
+    var plan = ParakeetPreview()
+    #expect(plan.advance(after: 560_000, stable: .init(count: 1, end: 15, text: "")) == 584_000)
+  }
+
   @Test func unchangedNanoWindowsDecodeOnceIncludingExactBoundaries() throws {
     var cache = NanoWindows(width: 7, hop: 6)
     var seen: [[Float]] = []
@@ -14,12 +31,14 @@ struct LabRecognizerTests {
     let samples = (1...23).map(Float.init)
     let partial = try cache.read(Array(samples.prefix(6)), final: false, vocabulary: [:], decode: decode)
     #expect(partial.tokens == [])
+    #expect(cache.nextPreview == 7)
     #expect(seen.isEmpty)
     for n in [7, 8, 12, 13, 15, 19] {
       let p = try cache.read(Array(samples.prefix(n)), final: false, vocabulary: [:], decode: decode)
       #expect(p.tokens.count == (n - 1) / 6)
     }
     #expect(seen == [Array(samples[0..<7]), Array(samples[6..<13]), Array(samples[12..<19])])
+    #expect(cache.nextPreview == 25)
     let equal = try cache.read(Array(samples.prefix(19)), final: true, vocabulary: [:], decode: decode)
     #expect(equal.hits == 3 && equal.misses == 0)
     let last = try cache.read(Array(samples.prefix(20)), final: true, vocabulary: [:], decode: decode)
