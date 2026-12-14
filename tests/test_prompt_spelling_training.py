@@ -2,8 +2,10 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import unittest
 
+sys.dont_write_bytecode = True
 PATH = Path(__file__).resolve().parents[1] / "tools/prompt-lab/train-spellings.py"
 SPEC = importlib.util.spec_from_file_location("spelling_fit", PATH)
 TRAINER = importlib.util.module_from_spec(SPEC)
