@@ -286,18 +286,19 @@ public final class DaemonProcess: @unchecked Sendable {
   }
 
   private func restart() {
-    lock.lock()
-    defer { lock.unlock() }
-    restartPending = false
-    guard !stopping, child == nil, lockFD != nil else { return }
-    if environment.answers(socketPath) {
-      watchExternalLocked()
-      return
+    let notify = lock.withLock { () -> (@Sendable () -> Void)? in
+      restartPending = false
+      guard !stopping, child == nil, lockFD != nil else { return nil }
+      if environment.answers(socketPath) {
+        watchExternalLocked()
+        return nil
+      }
+      guard case .running = spawnLocked() else { return nil }
+      return storedOnRestart
     }
-    if case .running = spawnLocked(), let notify = storedOnRestart {
-      // Off the lock: the warm-up it starts calls back into ensureRunning.
-      DispatchQueue.global(qos: .utility).async { notify() }
-    }
+    // Already on the restart scheduler. Like checkExternal(), request
+    // re-warm before returning, outside the lock so it can call ensureRunning.
+    notify?()
   }
 
   /// Quit: SIGTERM our child (it drains its own in-flight work) and wait at

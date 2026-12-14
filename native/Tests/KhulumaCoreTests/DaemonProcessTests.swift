@@ -213,7 +213,7 @@ struct DaemonProcessTests {
     #expect(world.signals.map(\.0) == [world.spawned[0].pid], "only our own child is signalled")
   }
 
-  @Test func aRestartAfterACrashAsksForARewarm() async throws {
+  @Test func aRestartAfterACrashAsksForARewarm() {
     let world = ProcessWorld()
     world.heldLocks = []
     let process = world.process(support: URL(fileURLWithPath: "/support"))
@@ -222,9 +222,11 @@ struct DaemonProcessTests {
     #expect(process.ensureRunning() == .running)
     #expect(restarts.value == 0, "the first start is warmed by the supervisor's own call")
     world.crash(world.spawned[0].pid)
+    #expect(restarts.value == 0, "a pending restart has no child to warm yet")
     _ = world.runScheduled()
     #expect(world.spawnCount == 2)
-    for _ in 0..<50 where restarts.value == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+    #expect(restarts.value == 1, "notify before the scheduled restart returns, even under load")
+    _ = world.runScheduled()
     #expect(restarts.value == 1)
   }
 
@@ -279,10 +281,14 @@ struct DaemonProcessTests {
     world.heldLocks = []
     world.spawnError = Nope()
     let process = world.process(support: URL(fileURLWithPath: "/support"))
+    let ready = Flag()
+    process.onRestart = { [weak process] in ready.value = process?.ensureRunning() == .running }
     guard case .unavailable = process.ensureRunning() else { Issue.record("expected unavailable"); return }
-    world.spawnError = nil
     #expect(world.runScheduled() == [1])
-    #expect(process.childPid != nil)
+    #expect(!ready.value, "no warm-up after a failed replacement")
+    world.spawnError = nil
+    #expect(world.runScheduled() == [5])
+    #expect(process.childPid != nil && ready.value && world.spawnCount == 1)
   }
 
   @Test func quitSendsSIGTERMOnlyToOurChildAndDoesNotRestart() {
