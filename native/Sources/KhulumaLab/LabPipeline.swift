@@ -58,7 +58,7 @@ struct PromptDraft: Sendable {
   /// Original wording for undo, excluding voice commands and discarded words.
   let original: String
   let text: String
-  let words: [PromptComparison.TimedWord]
+  private(set) var words: [PromptComparison.TimedWord]
   let lessCertain: [Int]
   let inferenceMs: Double
   let cleanupMs: Double
@@ -68,6 +68,21 @@ struct PromptDraft: Sendable {
   let voiceEdited: Bool
 
   var canCompare: Bool { !text.isEmpty && !voiceEdited }
+
+  /// Replay and delivery use this copy after the editor is already ready.
+  /// Neither the words in the prompt nor their confidence can change.
+  func aligned(using clock: LabWordClock, audio: [Float]) async -> Self {
+    guard canCompare, !model.isNano, !words.isEmpty else { return self }
+    let input = words.map {
+      LabRecognizer.Word(text: $0.text, startMs: $0.startMs, endMs: $0.endMs, confidence: -1)
+    }
+    let result = await clock.refine(input, audio: audio)
+    var copy = self
+    copy.words = result.map {
+      PromptComparison.TimedWord(text: $0.text, startMs: $0.startMs, endMs: $0.endMs)
+    }
+    return copy
+  }
 
   static func make(
     _ reading: LabRecognizer.Reading, model: SpeechChoice, paths: LabPaths, hints: [String]
@@ -134,10 +149,12 @@ struct LabReview: Sendable {
   }
 
   let timing: PromptComparison
+  let words: [PromptComparison.TimedWord]
   let passages: [Passage]
   let moments: [AudibleMoment]
 
   init(samples: [Float], draft: PromptDraft, profile: DeliveryProfile?) {
+    words = draft.words
     let map = PromptComparison(primary: draft.text, alternative: "", timedWords: draft.words)
     timing = map
     var picks: [Passage] = []

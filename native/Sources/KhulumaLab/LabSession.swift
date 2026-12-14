@@ -69,6 +69,7 @@ extension LabRecognizer: LabSpeechProvider {}
 
   private let paths: LabPaths
   private let engine: any LabSpeechProvider
+  private let clock: LabWordClock
   let choices: [SpeechChoice]
   let profile: DeliveryProfile?
   private var mic: LabMic?
@@ -100,6 +101,7 @@ extension LabRecognizer: LabSpeechProvider {}
     choices = paths.available
     selected = choices.first ?? .parakeet
     engine = recognizer ?? LabRecognizer(locations: paths.models, nanoGraphs: paths.graphs)
+    clock = LabWordClock(directory: paths.models[.fastNano])
     profile = paths.voice
   }
 
@@ -113,6 +115,7 @@ extension LabRecognizer: LabSpeechProvider {}
   }
   var passages: [LabReview.Passage] { currentReview?.passages ?? [] }
   var moments: [AudibleMoment] { currentReview?.moments ?? [] }
+  var checkingDelivery: Bool { review == nil && draft?.canCompare == true && idle && text == draft?.text }
   var playbackSelection: ClosedRange<Int>? {
     guard let selectedRange else { return nil }
     return currentReview?.timing.playback(for: selectedRange)
@@ -434,12 +437,17 @@ extension LabRecognizer: LabSpeechProvider {}
   }
 
   private func analyze(_ audio: [Float], draft: PromptDraft, id: UUID) {
-    voiceJob = Task { [weak self, profile] in
-      let found = await Task.detached(priority: .utility) {
-        LabReview(samples: audio, draft: draft, profile: profile)
-      }.value
+    voiceJob = Task { [weak self, profile, clock] in
+      let worker = Task.detached(priority: .utility) { () -> LabReview? in
+        if draft.model.isNano { await clock.release() }
+        let timed = await draft.aligned(using: clock, audio: audio)
+        guard !Task.isCancelled else { return nil }
+        return LabReview(samples: audio, draft: timed, profile: profile)
+      }
+      let found = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
       guard let self, !Task.isCancelled, self.take == id else { return }
       self.review = found
+      if self.showComparison { self.refreshComparison() }
     }
   }
 
@@ -458,7 +466,7 @@ extension LabRecognizer: LabSpeechProvider {}
     guard let other else { return }
     // A delivery note is never part of a recogniser disagreement.
     comparedText = String(text.dropLast(noteSuffix.count))
-    let timing = draft?.words ?? []
+    let timing = review?.words ?? draft?.words ?? []
     comparison = PromptComparison(primary: comparedText, alternative: other.text, timedWords: timing)
   }
 

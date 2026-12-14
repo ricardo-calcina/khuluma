@@ -54,6 +54,12 @@ FILES = {
     "timing.json": "4dde992cadd0f8f63500592e62a45d309dfb35fb3d2f068f925d444b98311958",
     "timing.f16": "ed6de648674063ae779b03aae1c694cfd90987073e0581ebe991a6ca8b837f5b",
 }
+CLOCK = "clock-438.mlmodelc"
+CLOCK_HASHES = {
+    "model.mil": "50f48ffa041e82349445ec5950fc63e33123d2254da011938539836a20c5edca",
+    "coremldata.bin": "b4ff96e821e7d1c019f4b539a30a8d889cf14483e4c48f2072466f494dfa5b6c",
+    "weights/weight.bin": "86010447b8208dc3543294c49b335bf970e99891f1000d75443616312dd52fea",
+}
 
 
 def verify(root):
@@ -115,6 +121,71 @@ def encoder(frames):
         raise ValueError("Missing encoder activation")
     lines[-2] = lines[-2].replace("hidden_states);", "hidden_states, x_143_cast_fp16);")
     return lines, folder
+
+
+def clock_weights(original, output, offsets):
+    """All 407 blobs through encoder layer 8 form a contiguous prefix."""
+    position = 64
+    retained = set()
+    with original.open("rb") as file:
+        while position <= max(offsets):
+            file.seek(position)
+            magic, _, size, address = struct.unpack("<IIQQ", file.read(24))
+            if magic != 0xDEADBEEF or address != position + 64 or size == 0:
+                raise ValueError("Unexpected encoder weight layout")
+            retained.add(position)
+            position = ((address + size + 63) // 64) * 64
+        if retained != offsets or len(offsets) != 407 or position != 136_813_760:
+            raise ValueError("Incomplete word timing graph")
+        with output.open("xb") as data:
+            data.write(struct.pack("<I", len(retained)))
+            file.seek(4)
+            remaining = position - 4
+            while remaining:
+                part = file.read(min(remaining, 1 << 20))
+                if not part:
+                    raise ValueError("Short encoder weight file")
+                data.write(part)
+                remaining -= len(part)
+
+
+def publish(staged, dest):
+    # RENAME_EXCL refuses a folder created by another process during export.
+    rename = ctypes.CDLL(None, use_errno=True).renamex_np
+    rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+    if rename(os.fsencode(staged), os.fsencode(dest), 0x00000004):
+        raise OSError(os.strerror(ctypes.get_errno()))
+
+
+def prepare_clock(root):
+    """Optional post-transcription alignment for Parakeet. No decoder needed."""
+    dest = root / CLOCK
+    if dest.is_symlink():
+        raise ValueError("Refusing an indirect word timing graph")
+    if dest.exists():
+        for name, digest in CLOCK_HASHES.items():
+            compact.verify(dest / name, digest)
+        return
+    import coremltools as ct
+
+    lines, folder = encoder(438)
+    cut = next(i for i, line in enumerate(lines) if " x_143_cast_fp16 = mul(" in line)
+    rows = lines[:cut + 1] + [lines[-2].replace("hidden_states, ", ""), lines[-1]]
+    offsets = {int(o) for o in re.findall(r"offset = tensor<uint64, \[\]>\((\d+)\)", "\n".join(rows))}
+    spec, tables = compact.compact_spec(rows, False, preserve_shapes=True)
+    if tables:
+        raise ValueError("Unexpected timing table rewrite")
+    with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
+        staging = Path(tmp)
+        weights = staging / "weights"
+        weights.mkdir()
+        clock_weights(folder / "weights/weight.bin", weights / "weight.bin", offsets)
+        package = staging / "WordClock.mlpackage"
+        ct.models.utils.save_spec(spec, str(package), weights_dir=str(weights))
+        ct.models.utils.compile_model(str(package), str(staging / CLOCK))
+        for name, digest in CLOCK_HASHES.items():
+            compact.verify(staging / CLOCK / name, digest)
+        publish(staging / CLOCK, dest)
 
 
 def widen(shape):
@@ -198,6 +269,7 @@ def prepare(args):
         raise ValueError("Refusing an indirect lab directory")
     if dest.exists():
         verify(dest)
+        prepare_clock(dest)
         print("Verified the lab's existing Nano files.")
         return
     if args.download:
@@ -229,11 +301,8 @@ def prepare(args):
                 ct.models.utils.compile_model(str(package), str(root / (name + ".mlmodelc")))
             print("Compiled", name, flush=True)
         verify(root)
-        # RENAME_EXCL refuses a folder created by another process during export.
-        rename = ctypes.CDLL(None, use_errno=True).renamex_np
-        rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
-        if rename(os.fsencode(root), os.fsencode(dest), 0x00000004):
-            raise OSError(os.strerror(ctypes.get_errno()))
+        prepare_clock(root)
+        publish(root, dest)
     print("Prepared the separate lab's Nano models.")
 
 

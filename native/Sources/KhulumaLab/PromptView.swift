@@ -250,7 +250,8 @@ struct PromptView: View {
         Text("Select a short phrase on one line, outside any delivery note.")
           .foregroundStyle(.secondary).font(.callout)
       } else if lab.moments.isEmpty {
-        Text("Select a phrase to say how you meant it.")
+        Text(lab.checkingDelivery ? "Checking your voice for emphasis and pauses…"
+             : "Select a phrase to say how you meant it.")
           .foregroundStyle(.secondary).font(.callout)
       }
       if lab.showCues && !lab.moments.isEmpty {

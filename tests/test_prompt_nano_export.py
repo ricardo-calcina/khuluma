@@ -60,6 +60,20 @@ class Verifier(unittest.TestCase):
                 self.assertEqual(sentinel.read_bytes(), b"existing local file")
                 self.assertEqual(list(path.iterdir()), [sentinel])
 
+    def test_a_truncated_clock_never_replaces_an_existing_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            output = path / lab.CLOCK
+            output.mkdir()
+            broken = output / "model.mil"
+            broken.write_bytes(b"incomplete")
+            with self.assertRaises(SystemExit):
+                lab.prepare_clock(path)
+            self.assertEqual(broken.read_bytes(), b"incomplete")
+            with self.assertRaises(ValueError):
+                lab.clock_weights(broken, output / "weights.bin", {8})
+            self.assertFalse((output / "weights.bin").exists())
+
     @unittest.skipUnless(os.environ.get("KHULUMA_NANO_GRAPH_TESTS") == "1", "requires local pinned Nano")
     def test_local_signatures_keep_all_256_slots_and_the_original_audio_lengths(self):
         def signatures(lines):
