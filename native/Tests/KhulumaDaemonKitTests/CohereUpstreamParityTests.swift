@@ -439,6 +439,38 @@ struct CohereUpstreamEndToEndTests {
   static let shortURL = ProcessInfo.processInfo.environment["KHULUMA_TEST_SHORT_ENCODER"]
     .map { URL(fileURLWithPath: $0) } ?? ShortNanoEncoder.cacheURL
 
+  static let labURL = ProcessInfo.processInfo.environment["KHULUMA_TEST_NANO_FAST"]
+    .map { URL(fileURLWithPath: $0) }
+
+  @Test(.enabled(if: modelsPresent, missingModels), .enabled(if: fixturesPresent, missingFixtures),
+        .enabled(if: labURL != nil, "Set KHULUMA_TEST_NANO_FAST for the separate lab graphs"))
+  func labVerifierUsesBothLengthsAndRejectsWrongDrafts() async throws {
+    let url = try #require(Self.labURL)
+    let models = try await Self.models.value
+    let loaded = await CompactNanoDecoder.load(from: Self.modelDirectory, cache: Self.compactURL)
+    let decoder = try #require(loaded)
+    let control = try CohereNanoRunner(models: models, compactModel: decoder)
+    let loadedShort = await ShortNanoEncoder.load(from: Self.modelDirectory, cache: Self.shortURL)
+    let short = try #require(loadedShort)
+    control.shortEncoder = short
+    let verifier = try await FastNano.load(url)
+    let speech = try Self.fixture(Self.fixtureNames[0])
+    for n in [64_000, 1792 * 160, 1793 * 160, speech.count, 136_000] {
+      let audio = Array(speech.prefix(n))
+      let expected = try control.transcribeChunk(
+        audio: audio, language: .english, transcriptMode: .clean, maxNewTokens: nil)
+      let wrong = try verifier.infer(audio, earlier: Array(repeating: 42, count: 251))
+      #expect(wrong.tokens == expected)
+      #expect(!wrong.marks.isEmpty)
+      let replay = try verifier.infer(audio, earlier: expected)
+      #expect(replay.tokens == expected)
+      #expect(replay.calls <= (expected.count + 6 + 15) / 16)
+      #expect(replay.calls < wrong.calls)
+      #expect(replay.marks == wrong.marks)
+      #expect(replay.marks.allSatisfy { $0.startMs >= 0 && $0.endMs <= n / 16 })
+    }
+  }
+
   @Test(.enabled(if: modelsPresent, missingModels), .enabled(if: fixturesPresent, missingFixtures),
         .enabled(if: FileManager.default.fileExists(atPath: compactURL.path), "Optional Nano decoder absent"),
         .enabled(if: FileManager.default.fileExists(atPath: shortURL.path), "Optional Nano encoder absent"))

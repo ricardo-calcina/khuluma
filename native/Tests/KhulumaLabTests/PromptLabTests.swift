@@ -300,4 +300,24 @@ struct PromptLabTests {
     #expect(lab.choices.isEmpty && lab.idle && lab.preparing == nil)
     #expect(!FileManager.default.fileExists(atPath: paths.local.path))
   }
+
+  @Test func verifierIsSeparateAndNeverUsesParakeetEditsOrConfidence() throws {
+    let paths = LabPaths(support: TestFixtures.root)
+    let base = try #require(paths.models[.fastNano])
+    #expect(base.path.hasPrefix(paths.local.path + "/"))
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    for file in SpeechChoice.fastNano.files {
+      #expect(!paths.available.contains(.fastNano))
+      try Data().write(to: base.appendingPathComponent(file))
+    }
+    #expect(paths.available == [.fastNano])
+    #expect(paths.restarts(.fastNano) == nil && paths.spellings(.fastNano) == nil)
+    let reading = LabRecognizer.Reading(
+      text: "I, I think this matters.", words: [.init(text: "think", startMs: 400, endMs: 600, confidence: -1)],
+      inferenceMs: 102, reused: 1, decoded: 1)
+    let baseline = PromptDraft.make(reading, model: .nano, paths: paths, hints: [])
+    let checked = PromptDraft.make(reading, model: .fastNano, paths: paths, hints: [])
+    #expect(checked.text == baseline.text && checked.words.count == 1)
+    #expect(checked.lessCertain.isEmpty)
+  }
 }

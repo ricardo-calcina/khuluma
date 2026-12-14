@@ -9,6 +9,7 @@ struct LabRecognizerTests {
     #expect(LabRecognizer.firstPreview(for: .ultra) == 246_400)
     #expect(LabRecognizer.firstPreview(for: .parakeet) == 246_400)
     #expect(LabRecognizer.firstPreview(for: .nano) == 560_000)
+    #expect(LabRecognizer.firstPreview(for: .fastNano) == 48_000)
     let first = ParakeetPreview.Stable(count: 1, end: 14.96, text: "First")
     #expect(plan.advance(after: 246_400, stable: first) == 472_320)
     #expect(plan.advance(after: 472_320, stable: first) == 488_320)
@@ -22,7 +23,7 @@ struct LabRecognizerTests {
   }
 
   @Test func unchangedNanoWindowsDecodeOnceIncludingExactBoundaries() throws {
-    var cache = NanoWindows(width: 7, hop: 6)
+    var cache = NanoRolling(width: 7, hop: 6, interval: nil)
     var seen: [[Float]] = []
     func decode(_ a: [Float]) -> [Int] {
       seen.append(a)
@@ -48,7 +49,7 @@ struct LabRecognizerTests {
   }
 
   @Test func changedOrShortenedAudioInvalidatesTheEntireNanoPrefix() throws {
-    var cache = NanoWindows(width: 7, hop: 6)
+    var cache = NanoRolling(width: 7, hop: 6, interval: nil)
     var samples = (1...13).map(Float.init)
     _ = try cache.read(samples, final: false, vocabulary: [:]) { [Int($0[0])] }
     samples[0] = 42
@@ -60,7 +61,7 @@ struct LabRecognizerTests {
 
   @Test func failedPreviewDoesNotPoisonTheFinalNanoPass() throws {
     struct SimulatedError: Error {}
-    var cache = NanoWindows(width: 7, hop: 6)
+    var cache = NanoRolling(width: 7, hop: 6, interval: nil)
     let samples = (1...19).map(Float.init)
     _ = try cache.read(Array(samples.prefix(7)), final: false, vocabulary: [:]) { _ in [1] }
     #expect(throws: SimulatedError.self) {
@@ -93,6 +94,9 @@ struct LabRecognizerTests {
     let recognizer = LabRecognizer(locations: [:], nanoGraphs: .temporaryDirectory)
     await #expect(throws: LabRecognizer.Failure.missingModel) {
       try await recognizer.prepare(.parakeet)
+    }
+    await #expect(throws: LabRecognizer.Failure.missingModel) {
+      try await recognizer.prepare(.fastNano)
     }
     await #expect(throws: LabRecognizer.Failure.notLoaded) {
       try await recognizer.read([0], model: .nano, take: UUID(), final: true)

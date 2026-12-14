@@ -1,0 +1,112 @@
+import FluidAudio
+import Foundation
+
+/// A full 35-second window is immutable once recorded. A partial window
+/// is only a suggestion for the next pass over the same starting position.
+struct NanoRolling {
+  struct Mark: Equatable, Sendable {
+    let text: String
+    let startMs: Int
+    let endMs: Int
+  }
+
+  struct Window: Sendable {
+    var tokens: [Int]
+    var marks: [Mark] = []
+    var calls: Int = 0
+  }
+
+  struct Reading {
+    let tokens: [Int]
+    let marks: [Mark]
+    let hits: Int
+    let misses: Int
+    let calls: Int
+  }
+
+  private let width: Int
+  private let hop: Int
+  // With no preview interval, regular Nano only runs complete windows.
+  private let interval: Int?
+  private var seen = [Float]()
+  private var stable = Window(tokens: [])
+  private var completed = 0
+  private var partial = [Int]()
+
+  init(width: Int = Int(CohereAsrConfig.maxAudioSeconds) * CohereAsrConfig.sampleRate,
+       hop: Int = Int(CohereAsrConfig.chunkHopSeconds) * CohereAsrConfig.sampleRate,
+       interval: Int? = 48_000) {
+    precondition(hop > 0 && hop <= width && (interval ?? 1) > 0)
+    self.width = width
+    self.hop = hop
+    self.interval = interval
+  }
+
+  var nextPreview: Int {
+    let end = completed * hop + width
+    return interval.map { min(end, seen.count + $0) } ?? end
+  }
+
+  /// Standard Nano has no proposed tokens or word timings.
+  mutating func read(
+    _ audio: [Float], final: Bool, vocabulary: [Int: String], decode: ([Float]) throws -> [Int]
+  ) throws -> Reading {
+    try read(audio, final: final, vocabulary: vocabulary) { clip, _ in
+      try Window(tokens: decode(clip))
+    }
+  }
+
+  mutating func read(
+    _ samples: [Float], final: Bool, vocabulary: [Int: String],
+    decode: ([Float], [Int]) throws -> Window
+  ) rethrows -> Reading {
+    if !seen.isEmpty && !samples.starts(with: seen) {
+      self = Self(width: width, hop: hop, interval: interval)
+    }
+    var stitched = stable
+    var count = completed
+    var draft = partial
+    var passes = 0, predictions = 0
+    var covered = count > 0 ? (count - 1) * hop + width : 0
+    // Commit only after the complete pass succeeds. In particular, a
+    // failure on the second chunk cannot leave a phantom first chunk.
+    var lastFull = stable
+    while covered < samples.count {
+      let start = count * hop
+      let end = min(start + width, samples.count)
+      if !final && interval == nil && end - start < width { break }
+      let window = try decode(Array(samples[start..<end]), draft)
+      passes += 1
+      predictions += window.calls
+      stitched.tokens = CohereNanoRunner.mergeTokenStreams(
+        prefix: stitched.tokens, suffix: window.tokens, vocabulary: vocabulary)
+      if !window.marks.isEmpty {
+        // Timing is independent of the final text. Keep either side of
+        // the midpoint in the 5 s overlap, never two copies of a word.
+        let cut = count == 0 ? 0 : (start + (width - hop) / 2) / 16
+        while let last = stitched.marks.last, last.startMs >= cut { stitched.marks.removeLast() }
+        for mark in window.marks where start / 16 + mark.startMs >= cut {
+          let at = start / 16 + mark.startMs
+          guard at >= (stitched.marks.last?.endMs ?? 0) else { continue }
+          stitched.marks.append(Mark(text: mark.text, startMs: at, endMs: start / 16 + mark.endMs))
+        }
+      }
+      covered = end
+      if end - start == width {
+        count += 1
+        if !final { lastFull = stitched }
+        draft = []
+      } else {
+        draft = window.tokens
+      }
+    }
+    let hits = completed
+    if !final {
+      seen = interval == nil ? Array(samples.prefix(covered)) : samples
+      completed = count
+      stable = lastFull
+      partial = draft
+    }
+    return Reading(tokens: stitched.tokens, marks: stitched.marks, hits: hits, misses: passes, calls: predictions)
+  }
+}

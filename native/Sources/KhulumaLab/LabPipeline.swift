@@ -21,17 +21,14 @@ struct LabPaths: Sendable {
       .parakeet: shared.appendingPathComponent("parakeet-tdt-0.6b-v3"),
       .ultra: local.appendingPathComponent("Models/Parakeet-Ultra"),
       .nano: shared.appendingPathComponent("cohere-transcribe-2.0-nano/q8"),
+      .fastNano: local.appendingPathComponent("Models/Nano-Fast"),
     ]
   }
 
   var available: [SpeechChoice] {
-    [.ultra, .parakeet, .nano].filter { model in
+    [.ultra, .fastNano, .parakeet, .nano].filter { model in
       guard let directory = models[model] else { return false }
-      let needed = model == .nano
-        ? ["cohere_encoder.mlmodelc", "cohere_decoder_cache_external_v3.mlmodelc", "vocab.json"]
-        : ["Encoder.mlmodelc", "Decoder.mlmodelc", "Preprocessor.mlmodelc", "JointDecisionv3.mlmodelc",
-           "parakeet_vocab.json"]
-      return needed.allSatisfy { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }
+      return model.files.allSatisfy { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }
     }
   }
 
@@ -46,12 +43,12 @@ struct LabPaths: Sendable {
   var voice: DeliveryProfile? { profile("Voice.json").flatMap(DeliveryProfile.init(data:)) }
 
   func restarts(_ model: SpeechChoice) -> PromptRestarts? {
-    guard model != .nano else { return nil }
+    guard !model.isNano else { return nil }
     return profile("Restarts-\(model.rawValue).json").flatMap(PromptRestarts.init(data:))
   }
 
   func spellings(_ model: SpeechChoice) -> PromptSpellings? {
-    guard model != .nano else { return nil }
+    guard !model.isNano else { return nil }
     return profile("Spellings-\(model.rawValue).json").flatMap(PromptSpellings.init(data:))
   }
 }
@@ -79,7 +76,7 @@ struct PromptDraft: Sendable {
     var cleanup = CleanupSettings(configDir: paths.vocabulary.path, clean: "1", repeatsLevel: "3")
     cleanup.parakeetRestarts = "1"
     let settings = TranscriptionSettings(
-      socketPath: "", modelPath: nil, provider: model == .nano ? "cohere" : "parakeet")
+      socketPath: "", modelPath: nil, provider: model.isNano ? "cohere" : "parakeet")
     var record = TakeRecord(takeId: "preview", status: "ok", delivered: false)
     _ = TextPipeline(settings: cleanup).processDictation(
       transcript: reading.text, voiceEditing: true, record: &record, transcription: settings)

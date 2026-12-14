@@ -7,13 +7,27 @@ import os
 /// path must never touch the user's model cache from this process.
 package actor LabRecognizer {
   package enum Model: String, CaseIterable, Sendable {
-    case parakeet, ultra, nano
+    case parakeet, ultra, nano, fastNano
+
+    package var isNano: Bool { self == .nano || self == .fastNano }
+
+    package var files: [String] {
+      switch self {
+      case .parakeet, .ultra:
+        ["Encoder.mlmodelc", "Decoder.mlmodelc", "Preprocessor.mlmodelc", "JointDecisionv3.mlmodelc",
+         "parakeet_vocab.json"]
+      case .nano:
+        ["cohere_encoder.mlmodelc", "cohere_decoder_cache_external_v3.mlmodelc", "vocab.json"]
+      case .fastNano: FastNano.assets
+      }
+    }
 
     package var name: String {
       switch self {
       case .parakeet: "Parakeet v3"
       case .ultra: "Parakeet Ultra"
       case .nano: "Cohere Nano"
+      case .fastNano: "Nano Fast"
       }
     }
   }
@@ -60,6 +74,7 @@ package actor LabRecognizer {
   private enum Engine {
     case parakeet(AsrManager, preview: AsrManager, layers: Int)
     case nano(CohereNanoRunner, vocabulary: [Int: String])
+    case fastNano(FastNano)
   }
 
   private let locations: [Model: URL]
@@ -69,11 +84,15 @@ package actor LabRecognizer {
   private var busy = false
   private var recording: UUID?
   private var context: BatchWindowReuseContext?
-  private var nanoWindows = NanoWindows()
+  private var nanoWindows = NanoRolling(interval: nil)
   private var previewPlan = ParakeetPreview()
 
   package static func firstPreview(for model: Model) -> Int {
-    model == .nano ? NanoWindows().nextPreview : ParakeetPreview.firstSample
+    switch model {
+    case .nano: NanoRolling(interval: nil).nextPreview
+    case .fastNano: NanoRolling().nextPreview
+    case .parakeet, .ultra: ParakeetPreview.firstSample
+    }
   }
 
   package init(locations: [Model: URL], nanoGraphs: URL) {
@@ -134,6 +153,8 @@ package actor LabRecognizer {
       try Task.checkCancellation()
       _ = try runner.transcribeLong(audio: silence, language: ASREngine.cohereLanguage("en"))
       engine = .nano(runner, vocabulary: models.vocabulary)
+    case .fastNano:
+      engine = .fastNano(try await FastNano.load(url))
     }
     loaded = model
     return Self.elapsed(since: start)
@@ -142,7 +163,7 @@ package actor LabRecognizer {
   private func reset() {
     recording = nil
     context = nil
-    nanoWindows = NanoWindows()
+    nanoWindows = loaded == .fastNano ? NanoRolling() : NanoRolling(interval: nil)
     previewPlan = ParakeetPreview()
   }
 
@@ -151,8 +172,8 @@ package actor LabRecognizer {
   }
 
   /// In previews, Parakeet's exact-window cache discards changing windows.
-  /// For Nano, prepare only complete 35s windows. The final pass always
-  /// covers the remaining audio, even if just one sample was added.
+  /// Both Nano variants only commit complete 35 s windows. Nano Fast
+  /// may use the last partial reading to propose the next decoder inputs.
   package func read(_ audio: [Float], model: Model, take: UUID, final: Bool) async throws -> Reading {
     guard !busy else { throw Failure.busy }
     guard let engine, model == loaded else { throw Failure.notLoaded }
@@ -201,6 +222,19 @@ package actor LabRecognizer {
       }
       return Reading(
         text: CohereNanoRunner.convertTokensToText(pass.tokens, vocabulary: vocabulary), words: [],
+        inferenceMs: Self.elapsed(since: start), reused: pass.hits, decoded: pass.misses,
+        nextPreview: final ? nil : nanoWindows.nextPreview)
+    case .fastNano(let runner):
+      let pass = try nanoWindows.read(audio, final: final, vocabulary: runner.vocabulary) { chunk, earlier in
+        try Task.checkCancellation()
+        return try runner.infer(chunk, earlier: earlier, timingNeeded: final || chunk.count == 560_000)
+      }
+      // Forced alignment estimates positions, never recognition confidence.
+      let marks = final ? pass.marks.map {
+        Word(text: $0.text, startMs: $0.startMs, endMs: $0.endMs, confidence: -1)
+      } : []
+      return Reading(
+        text: CohereNanoRunner.convertTokensToText(pass.tokens, vocabulary: runner.vocabulary), words: marks,
         inferenceMs: Self.elapsed(since: start), reused: pass.hits, decoded: pass.misses,
         nextPreview: final ? nil : nanoWindows.nextPreview)
     }
@@ -301,50 +335,5 @@ struct ParakeetPreview {
     } onCancel: { pass.cancel() }
     try Task.checkCancellation()
     return saved
-  }
-}
-
-/// The English window layout of CohereNanoRunner.transcribeLong. This
-/// stores one merged prefix and the exact audio that produced it. A new
-/// recording, a changed prefix or a failed window can never hit that cache.
-struct NanoWindows {
-  private let width: Int
-  private let hop: Int
-  private var prefix = [Float]()
-  private var merged = [Int]()
-  private var completed = 0
-  var nextPreview: Int { completed * hop + width }
-
-  init(width: Int = Int(CohereAsrConfig.maxAudioSeconds) * CohereAsrConfig.sampleRate,
-       hop: Int = Int(CohereAsrConfig.chunkHopSeconds) * CohereAsrConfig.sampleRate) {
-    self.width = width
-    self.hop = hop
-  }
-
-  mutating func read(
-    _ audio: [Float], final: Bool, vocabulary: [Int: String], decode: ([Float]) throws -> [Int]
-  ) throws -> (tokens: [Int], hits: Int, misses: Int) {
-    if !prefix.isEmpty && !audio.starts(with: prefix) {
-      self = Self(width: width, hop: hop)
-    }
-    let hits = completed
-    var tokens = merged
-    var count = completed
-    var covered = prefix.count
-    while covered < audio.count {
-      let start = count * hop
-      let end = min(start + width, audio.count)
-      if !final && end - start < width { break }
-      let next = try decode(Array(audio[start..<end]))
-      tokens = CohereNanoRunner.mergeTokenStreams(prefix: tokens, suffix: next, vocabulary: vocabulary)
-      count += 1
-      covered = end
-    }
-    if !final, covered > prefix.count {
-      prefix = Array(audio.prefix(covered))
-      merged = tokens
-      completed = count
-    }
-    return (tokens, hits, count - hits)
   }
 }
