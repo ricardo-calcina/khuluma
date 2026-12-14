@@ -445,6 +445,15 @@ extension LabRecognizer: LabSpeechProvider {}
 
   func retry() { rerun(selected) }
 
+  /// File loading hands off to a new transcription task, then review
+  /// finishes independently. A replay can await all three without polling
+  /// the main actor or assuming how fast the machine is.
+  func waitForReview() async {
+    if phase == .opening { await operation?.value }
+    await operation?.value
+    await voiceJob?.value
+  }
+
   private func refreshComparison() {
     guard let other else { return }
     // A delivery note is never part of a recogniser disagreement.

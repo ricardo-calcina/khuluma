@@ -58,10 +58,7 @@ struct PromptLabTests {
   }
 
   private func settle(_ lab: LabSession) async throws {
-    let timeout = ContinuousClock.now.advanced(by: .seconds(10))
-    while !lab.idle && ContinuousClock.now < timeout {
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    await lab.waitForReview()
     try #require(lab.idle)
   }
 
@@ -227,10 +224,6 @@ struct PromptLabTests {
     defer { lab.shutdown() }
     lab.open(url)
     try await settle(lab)
-    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-    while lab.passages.isEmpty && ContinuousClock.now < deadline {
-      try await Task.sleep(for: .milliseconds(5))
-    }
     let passage = try #require(lab.passages.first)
     #expect(lab.text == "Do not send the draft before Friday.")
     #expect(lab.passages.count == 1 && passage.label == "Friday")
