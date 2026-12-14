@@ -158,7 +158,7 @@ struct PromptView: View {
       Text(lab.recording ? "Listening" : "Finishing your prompt")
         .font(.system(size: 19, weight: .semibold, design: .rounded))
       if lab.preparing != nil && !lab.recording {
-        Text("Your Mac is preparing the speech model. The first run can take a minute.")
+        Text("Your recording is ready. Model setup can take a minute or two on first use.")
           .foregroundStyle(.secondary)
       } else if lab.preview.isEmpty {
         Text(lab.recording ? "Press ⌘R when you’re done." : "Checking the end of your recording…")
@@ -291,8 +291,16 @@ struct PromptView: View {
       } else {
         Image(systemName: "lock").foregroundStyle(.secondary).accessibilityHidden(true)
       }
-      Text(lab.status).foregroundStyle(.secondary).lineLimit(2).monospacedDigit()
-        .help("English speech stays on this Mac. No pasting or sending.")
+      Group {
+        if let model = lab.preparing {
+          SetupStatus(model: model, canRecord: lab.idle, started: lab.setupStarted)
+            .id(model)
+        } else {
+          Text(lab.status)
+        }
+      }
+      .foregroundStyle(.secondary).lineLimit(2).monospacedDigit()
+      .help("English speech stays on this Mac. No pasting or sending.")
       Spacer()
       if lab.hasTake && !lab.recording {
         Button("Clear…") { lab.showDiscard = true }.disabled(!lab.idle)
@@ -341,5 +349,20 @@ struct PromptView: View {
         }.keyboardShortcut(.defaultAction).disabled(lab.pendingSpellings.utf8.count > 65_536)
       }
     }.padding(24).frame(width: 430)
+  }
+}
+
+/// Core ML specialises a new model before the first prediction. Capture
+/// stays available during setup. Show elapsed time without guessing an ETA.
+private struct SetupStatus: View {
+  let model: SpeechChoice
+  let canRecord: Bool
+  let started: Date
+
+  var body: some View {
+    TimelineView(.periodic(from: started, by: 1)) { time in
+      let elapsed = stamp(time.date.timeIntervalSince(started))
+      Text("Preparing \(model.name) · \(elapsed)" + (canRecord ? " · You can record now" : ""))
+    }
   }
 }

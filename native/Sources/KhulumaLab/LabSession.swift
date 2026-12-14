@@ -32,7 +32,10 @@ extension LabRecognizer: LabSpeechProvider {}
   @Published private(set) var position = 0.0
   @Published private(set) var waveform = [Float]()
   @Published private(set) var playing = false
-  @Published private(set) var preparing: SpeechChoice?
+  private(set) var setupStarted = Date()
+  @Published private(set) var preparing: SpeechChoice? {
+    willSet { if newValue != preparing { setupStarted = Date() } }
+  }
   @Published private(set) var elapsedMs: Double?
   @Published private(set) var setupMs = 0.0
   @Published private(set) var selection: String?

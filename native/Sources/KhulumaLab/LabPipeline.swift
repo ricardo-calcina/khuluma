@@ -26,7 +26,7 @@ struct LabPaths: Sendable {
   }
 
   var available: [SpeechChoice] {
-    [.ultra, .fastNano, .parakeet, .nano].filter { model in
+    [.fastNano, .ultra, .parakeet, .nano].filter { model in
       guard let directory = models[model] else { return false }
       return model.files.allSatisfy { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }
     }

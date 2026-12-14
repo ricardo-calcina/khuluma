@@ -62,6 +62,23 @@ struct PromptLabTests {
     try #require(lab.idle)
   }
 
+  @Test func prioritiseNanoFastOnlyWhenItsCompleteExportIsPresent() throws {
+    let paths = LabPaths(support: TestFixtures.root)
+    let folder = try #require(paths.models[.fastNano])
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let files = SpeechChoice.fastNano.files
+    for file in files.dropLast() { try Data().write(to: folder.appendingPathComponent(file)) }
+    #expect(!paths.available.contains(.fastNano))
+    try Data().write(to: folder.appendingPathComponent(try #require(files.last)))
+    let other = try #require(paths.models[.ultra])
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+    for file in SpeechChoice.ultra.files { try Data().write(to: other.appendingPathComponent(file)) }
+    let lab = LabSession(paths: paths, recognizer: FakeSpeech([:]))
+    #expect(lab.choices == [.fastNano, .ultra])
+    #expect(lab.selected == .fastNano)
+    lab.shutdown()
+  }
+
   @Test func fileAndMicrophoneRoundTripsHaveTheExpectedRate() throws {
     let (_, _, audio) = try labelledTake()
     let mono = try LabAudio.load(audio)
