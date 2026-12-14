@@ -10,9 +10,11 @@ import Testing
 private actor FakeSpeech: LabSpeechProvider {
   var responses: [SpeechChoice: String]
   var reads = [Int]()
+  var discards = 0
   init(_ responses: [SpeechChoice: String]) { self.responses = responses }
   func prepare(_ model: SpeechChoice) async throws -> Double { 0 }
-  func discard(_ take: UUID) {}
+  func discard(_ take: UUID) { discards += 1 }
+  func change(_ model: SpeechChoice, to text: String?) { responses[model] = text }
   func read(_ audio: [Float], model: SpeechChoice, take: UUID, final: Bool) throws -> LabRecognizer.Reading {
     reads.append(audio.count)
     guard let text = responses[model] else { throw LabRecognizer.Failure.notLoaded }
@@ -60,6 +62,61 @@ struct PromptLabTests {
   private func settle(_ lab: LabSession) async throws {
     await lab.waitForReview()
     try #require(lab.idle)
+  }
+
+  @Test func simulationRoundsForwardToTheNextMicrophoneTick() {
+    #expect(LabReplay.tick(after: 72_000, readyMs: 0, length: 150_000) == 72_000)
+    #expect(LabReplay.tick(after: 72_000, readyMs: 4_501, length: 150_000) == 72_800)
+    #expect(LabReplay.tick(after: 72_000, readyMs: 4_501, length: 72_100) == 72_100)
+    #expect(LabReplay.tick(after: .max, readyMs: 0, length: 100_000) == 100_000)
+    #expect(LabReplay.tick(after: 72_000, readyMs: .infinity, length: 100_000) == 100_000)
+  }
+
+  @Test(arguments: [false, true]) func timingNeverReplacesAnEditOrAddsAnotherPad(padded: Bool) async throws {
+    let (lab, speech, url) = try labelledTake(padded: padded)
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    let elapsed = lab.elapsedMs
+    let original = lab.text
+    lab.text = "Keep my edits."
+    lab.measure()
+    #expect(lab.phase == .measuring && lab.showTiming)
+    try await settle(lab)
+    let check = try #require(lab.replay)
+    #expect(check.matches && check.afterStopMs > 0 && check.previewPasses == 0)
+    #expect(check.queuedMs == 0 && check.previewWorkMs == 0)
+    #expect(await speech.reads == [24_000, 24_000])
+    await speech.change(.ultra, to: "A different model reading.")
+    lab.measure()
+    try await settle(lab)
+    #expect(lab.replay?.matches == false)
+    #expect(lab.text == "Keep my edits." && lab.draft?.text == original && lab.elapsedMs == elapsed)
+    await speech.change(.ultra, to: nil)
+    lab.measure()
+    try await settle(lab)
+    #expect(lab.replay == nil && lab.error != nil && lab.text == "Keep my edits.")
+    #expect(await speech.discards == 1)
+    lab.clear()
+    #expect(lab.replay == nil && !lab.showTiming && !lab.hasTake)
+  }
+
+  @Test func simulationUsesOneRecordingForPreviewsAndFinalAndSupportsCancellation() async throws {
+    let (lab, speech, url) = try labelledTake()
+    defer { lab.shutdown() }
+    let samples = [Float](repeating: 0.2, count: 18 * rate)
+    try WAVEncoder.encode(samples: samples + LabAudio.pad).write(to: url)
+    lab.open(url)
+    try await settle(lab)
+    lab.measure()
+    try await settle(lab)
+    #expect(lab.replay?.previewPasses == 1 && lab.replay?.matches == true)
+    #expect(await speech.reads == [296_000, 246_400, 296_000])
+    let text = lab.text
+    lab.measure()
+    lab.cancelMeasurement()
+    try await settle(lab)
+    #expect(lab.text == text && lab.replay == nil && lab.error == nil)
   }
 
   @Test func prioritiseNanoFastOnlyWhenItsCompleteExportIsPresent() throws {

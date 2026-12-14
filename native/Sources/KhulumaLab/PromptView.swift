@@ -149,6 +149,13 @@ struct PromptView: View {
       .accessibilityLabel("Recording waveform")
       .help("Play from a point in the recording")
       Text(stamp(lab.duration)).monospacedDigit()
+      if let draft = lab.draft, !draft.text.isEmpty, lab.phase == .ready || lab.phase == .measuring {
+        Button { lab.measure() } label: {
+          Label("Test speed", systemImage: "stopwatch")
+        }
+        .help("Replay this recording in memory and estimate the wait after Stop")
+        .popover(isPresented: $lab.showTiming) { TimeView(lab: lab) }
+      }
     }
     .padding(.horizontal, 24).padding(.top, 17).padding(.bottom, 14)
   }

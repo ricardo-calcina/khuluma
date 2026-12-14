@@ -23,6 +23,12 @@ final class LabAudio {
   static let rate = 16_000
   static let maximum = 600 * rate
   static let pad = [Float](repeating: 0, count: 8_000)
+
+  /// A saved take can already contain the recorder's exact digital pad.
+  static func padded(_ samples: [Float]) -> [Float] {
+    samples.count >= pad.count && samples.suffix(pad.count).allSatisfy({ $0 == 0 }) ? samples : samples + pad
+  }
+
   private let converter: AVAudioConverter
   private let input: AVAudioPCMBuffer
   private let output: AVAudioPCMBuffer

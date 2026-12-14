@@ -17,7 +17,7 @@ extension LabRecognizer: LabSpeechProvider {}
 /// There is deliberately no paste, send, global shortcut or recording history.
 @MainActor final class LabSession: ObservableObject {
   enum Phase: Equatable {
-    case ready, asking, listening, opening, finishing, comparing
+    case ready, asking, listening, opening, finishing, comparing, measuring
   }
 
   @Published private(set) var phase: Phase = .ready
@@ -60,6 +60,9 @@ extension LabRecognizer: LabSpeechProvider {}
     }
   }
   @Published var selected: SpeechChoice
+  @Published var showTiming = false
+  @Published private(set) var replay: LabReplay?
+  @Published private(set) var replayProgress = 0.0
   @Published var showComparison = false
   @Published var showFull = false
   @Published var showCues = true
@@ -140,6 +143,7 @@ extension LabRecognizer: LabSpeechProvider {}
   var status: String {
     if let preparing { return "Preparing \(preparing.name)…" }
     switch phase {
+    case .measuring: return "Timing this recording…"
     case .asking: return "Waiting for microphone access…"
     case .listening: return "Listening"
     case .opening: return "Opening audio…"
@@ -156,7 +160,7 @@ extension LabRecognizer: LabSpeechProvider {}
     }
   }
 
-  private static func time(_ milliseconds: Double) -> String {
+  static func time(_ milliseconds: Double) -> String {
     if milliseconds >= 1000 { return String(format: "%.1f s", milliseconds / 1000) }
     return "\(Int(milliseconds.rounded())) ms"
   }
@@ -379,9 +383,7 @@ extension LabRecognizer: LabSpeechProvider {}
         loaded = model
         preparing = nil
         let prepared = try await Task.detached { () -> PromptDraft in
-          // Saved test WAVs already contain an exact half second of digital silence.
-          let padded = audio.count >= 8000 && audio.suffix(8000).allSatisfy({ $0 == 0 })
-            ? audio : audio + LabAudio.pad
+          let padded = LabAudio.padded(audio)
           let pass = try await engine.read(padded, model: model, take: id, final: true)
           return PromptDraft.make(pass, model: model, paths: paths, hints: context)
         }.value
@@ -397,6 +399,7 @@ extension LabRecognizer: LabSpeechProvider {}
           showComparison = true
         } else {
           voiceJob?.cancel()
+          replay = nil
           samples = audio
           sourceEnvelope = waveform
           draft = prepared
@@ -422,6 +425,7 @@ extension LabRecognizer: LabSpeechProvider {}
         preparing = nil
         if !comparing {
           // Keep the recording available for another local recogniser.
+          replay = nil
           samples = audio
           sourceEnvelope = waveform
           draft = nil
@@ -452,6 +456,44 @@ extension LabRecognizer: LabSpeechProvider {}
       self.review = found
       if self.showComparison { self.refreshComparison() }
     }
+  }
+
+  func measure() {
+    guard idle, let draft, !draft.text.isEmpty, !samples.isEmpty else { return }
+    stopPlaying()
+    replay = nil
+    replayProgress = 0
+    error = nil
+    phase = .measuring
+    showTiming = true
+    let recording = samples, context = hints
+    operation = Task { [self] in
+      await discarded?.value
+      await warming?.value
+      await voiceJob?.value
+      defer {
+        preparing = nil
+        phase = .ready
+      }
+      do {
+        try Task.checkCancellation()
+        if loaded != draft.model { preparing = draft.model }
+        _ = try await engine.prepare(draft.model)
+        loaded = draft.model
+        preparing = nil
+        try Task.checkCancellation()
+        replay = try await LabReplay.run(
+          recording: recording, baseline: draft, paths: paths, hints: context, engine: engine
+        ) { [weak self] value in self?.replayProgress = value }
+      } catch {
+        if !Task.isCancelled { self.error = "Couldn’t time this recording. Your prompt is unchanged." }
+      }
+    }
+  }
+
+  func cancelMeasurement() {
+    guard phase == .measuring else { return }
+    operation?.cancel()
   }
 
   func retry() { rerun(selected) }
@@ -497,6 +539,7 @@ extension LabRecognizer: LabSpeechProvider {}
   private func adopt(_ reading: PromptDraft, elapsed: Double?, file: Bool) {
     selected = reading.model
     draft = reading
+    replay = nil
     isFile = file
     elapsedMs = elapsed
     setupMs = 0
@@ -664,6 +707,8 @@ extension LabRecognizer: LabSpeechProvider {}
     stopPlaying()
     voiceJob?.cancel()
     samples = []
+    showTiming = false
+    replay = nil
     sourceEnvelope = []
     waveform = []
     duration = 0
