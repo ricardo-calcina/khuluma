@@ -117,6 +117,7 @@ public enum DeliveryCues {
   public struct Analysis: Equatable, Codable, Sendable {
     public let cues: [DeliveryCue]
     public let diagnostics: Diagnostics
+    public let windows: [DeliveryWindow]
   }
 
   /// Every threshold in one place. Synthetic calibration notes are in
@@ -188,7 +189,8 @@ public enum DeliveryCues {
   public static func analyzeWithDiagnostics(
     samples: [Float],
     wordSpansMs: [[Int]] = [],
-    maxAnalyzedMs: Int = Tuning.maxAnalyzedMs
+    maxAnalyzedMs: Int = Tuning.maxAnalyzedMs,
+    collectWindows: Bool = false
   ) -> Analysis {
     let durationMs = samples.count * 1000 / sampleRate
     let limitMs = min(Tuning.maxAnalyzedMs, max(0, maxAnalyzedMs))
@@ -199,7 +201,7 @@ public enum DeliveryCues {
         durationMs: durationMs, analyzedMs: frameCount * hopMs, noiseFloorDbfs: Double(floorDbfs),
         activeGateDbfs: Double(Tuning.minActiveDbfs), voicedMs: 0, speechLevelDbfs: nil,
         medianPitchHz: nil, clippedSamples: 0, relativeCuesAvailable: false,
-        sustainedCuesAvailable: false, wordsUsed: 0, wordsMeasured: 0))
+        sustainedCuesAvailable: false, wordsUsed: 0, wordsMeasured: 0), windows: [])
     }
     let analyzedMs = frameCount * hopMs
 
@@ -257,7 +259,9 @@ public enum DeliveryCues {
       clippedSamples: clipEvents.reduce(0) { $0 + $1.count },
       relativeCuesAvailable: relative, sustainedCuesAvailable: sustained,
       wordsUsed: words.count, wordsMeasured: words.isEmpty ? 0 : units.filter { $0.level != nil }.count)
-    return Analysis(cues: cues, diagnostics: diagnostics)
+    return Analysis(
+      cues: cues, diagnostics: diagnostics,
+      windows: collectWindows ? DeliveryWindow.measure(take) : [])
   }
 
   // MARK: - Framing
