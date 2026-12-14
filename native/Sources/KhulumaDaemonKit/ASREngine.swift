@@ -108,6 +108,7 @@ public actor ASREngine {
 
   // Only a persistent daemon amortizes loading another decoder across takes.
   private let useCompactDecoder: Bool
+  private var encoderPreparation: Task<Void, Never>?
 
   public init(useCompactDecoder: Bool = false) {
     self.useCompactDecoder = useCompactDecoder
@@ -284,16 +285,35 @@ public actor ASREngine {
       let compact = useCompactDecoder ? await CompactNanoDecoder.load(from: modelURL) : nil
       let runner = try CohereNanoRunner(models: models, compactModel: compact)
       loaded = .cohere(runner)
+      if compact != nil {
+        // Core ML may take tens of seconds to specialize a fresh graph.
+        // Never await it on the request gate or share the runner's buffers.
+        encoderPreparation = Task.detached(priority: .utility) { [weak self, weak runner] in
+          guard let encoder = await ShortNanoEncoder.load(from: modelURL), let runner else { return }
+          await self?.install(encoder, for: runner)
+        }
+      }
     }
 
     currentKey = key
     snapshot.set(path: requestedPath ?? modelURL.path, version: versionLabel)
   }
 
+  // Cohere inference is synchronous on this actor. Publish only between
+  // predictions, and never to a replacement runner (even at the same URL).
+  private func install(_ encoder: ShortNanoEncoder, for runner: CohereNanoRunner) {
+    guard !Task.isCancelled, case .cohere(let current) = loaded, current === runner,
+          current.hasCompactDecoder else { return }
+    current.shortEncoder = encoder
+    ShortNanoEncoder.log("ready after background warmup")
+  }
+
   /// Frees the resident engine. Called before a load so the old model's
   /// weights leave memory before the new model's arrive.
   private func releaseLoaded() async {
     guard loaded != nil || currentKey != nil else { return }
+    encoderPreparation?.cancel()
+    encoderPreparation = nil
     // Parakeet keeps prewarmed `MLMultiArray` buffers in FluidAudio's shared
     // cache; cleanup() clears them, so they cannot sit in memory beside
     // Cohere's weights.

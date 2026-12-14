@@ -436,6 +436,63 @@ struct CohereUpstreamEndToEndTests {
   static let compactURL = ProcessInfo.processInfo.environment["KHULUMA_TEST_COMPACT_DECODER"]
     .map { URL(fileURLWithPath: $0) } ?? CompactNanoDecoder.cacheURL
 
+  static let shortURL = ProcessInfo.processInfo.environment["KHULUMA_TEST_SHORT_ENCODER"]
+    .map { URL(fileURLWithPath: $0) } ?? ShortNanoEncoder.cacheURL
+
+  @Test(.enabled(if: modelsPresent, missingModels), .enabled(if: fixturesPresent, missingFixtures),
+        .enabled(if: FileManager.default.fileExists(atPath: compactURL.path), "Optional Nano decoder absent"),
+        .enabled(if: FileManager.default.fileExists(atPath: shortURL.path), "Optional Nano encoder absent"))
+  func shortEncoderMatchesCurrentPathAndRetriesOnFailure() async throws {
+    let models = try await Self.models.value
+    let decoder = await CompactNanoDecoder.load(from: Self.modelDirectory, cache: Self.compactURL)
+    let control = try CohereNanoRunner(models: models, compactModel: try #require(decoder))
+    let runner = try CohereNanoRunner(models: models, compactModel: decoder)
+    let encoder = await ShortNanoEncoder.load(from: Self.modelDirectory, cache: Self.shortURL)
+    runner.shortEncoder = try #require(encoder)
+    let audio = try Self.fixture(Self.fixtureNames[0])
+    func compare(_ frames: Int, language: CohereAsrConfig.Language? = nil) throws {
+      let clip = Array(audio.prefix(frames * 160))
+      let expected = try control.transcribeChunk(
+        audio: clip, language: language, transcriptMode: .clean, maxNewTokens: nil)
+      let actual = try runner.transcribeChunk(
+        audio: clip, language: language, transcriptMode: .clean, maxNewTokens: nil)
+      #expect(actual == expected)
+    }
+
+    // Cross the boundary in both directions and overwrite a long input
+    // with a very short one. Count uses so a silent fallback cannot pass.
+    try compare(1792)
+    #expect(runner.shortPredictions == 1)
+    try compare(1793)
+    #expect(runner.shortPredictions == 1)
+    try compare(8)
+    try compare(1500, language: .english)
+    #expect(runner.shortPredictions == 3)
+    #expect(runner.hasCompactDecoder)
+
+    // Force a shape error with the real 3500-frame encoder, then ensure
+    // the compact decoder still works from the unmodified full mel input.
+    runner.shortEncoder = try ShortNanoEncoder(model: models.encoder)
+    try compare(800)
+    #expect(runner.shortEncoder == nil)
+    #expect(runner.hasCompactDecoder)
+    #expect(runner.didUseCompactDecoder)
+    #expect(runner.shortPredictions == 3)
+
+    // An incompatible decoder after a successful short encode must still
+    // reach the full encoder and full decoder with clean token caches.
+    let badDecoder = try CohereNanoRunner(models: models, compactModel: models.decoder)
+    badDecoder.shortEncoder = encoder
+    let clip = Array(audio.prefix(8 * 16000))
+    let fallback = try badDecoder.transcribeChunk(
+      audio: clip, language: nil, transcriptMode: .clean, maxNewTokens: nil)
+    let full = try control.transcribeChunk(
+      audio: clip, language: nil, transcriptMode: .clean, maxNewTokens: nil, allowCompact: false)
+    #expect(fallback == full)
+    #expect(!badDecoder.hasCompactDecoder)
+    #expect(badDecoder.shortEncoder == nil)
+  }
+
   @Test(.enabled(if: modelsPresent, missingModels), .enabled(if: fixturesPresent, missingFixtures),
         .enabled(if: FileManager.default.fileExists(atPath: compactURL.path), "Optional Nano decoder absent"))
   func compactMatchesFullAcrossWindowChanges() async throws {

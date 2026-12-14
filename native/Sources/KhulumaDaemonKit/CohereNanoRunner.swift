@@ -252,6 +252,8 @@ final class CohereMelFrontend {
 final class CohereNanoRunner: @unchecked Sendable {
   private let models: CoherePipeline.LoadedModels
   private var compactModel: MLModel?
+  var shortEncoder: ShortNanoEncoder?
+  private(set) var shortPredictions = 0
   var hasCompactDecoder: Bool { compactModel != nil }
   private(set) var didUseCompactDecoder = false
   private let mel = CohereMelFrontend()
@@ -458,21 +460,44 @@ final class CohereNanoRunner: @unchecked Sendable {
         throw CohereAsrError.invalidInput("Audio too short to extract mel features")
       }
 
+      guard !prompt.isEmpty else {
+        throw CohereAsrError.encodingFailed("Invalid Nano prompt")
+      }
+      let capacity = max(0, models.cacheLength - prompt.count + 1)
+      let budget = maxNewTokens.map { max(0, min($0, capacity)) } ?? capacity
+      let effectiveMax = max(0, min(budget + prompt.count - 1, models.cacheLength))
+
+      if allowCompact, let compactModel, let shortEncoder, featureLength <= ShortNanoEncoder.frames {
+        do {
+          let hidden = try shortEncoder.encode(melArray, valid: featureLength)
+          let valid = models.model.encoderValidFrames(
+            featureLength: featureLength, encoderSeqLen: CompactNanoDecoder.frames)
+          let tokens = try decodeGreedy(
+            decoder: compactModel, encoderHidden: hidden,
+            encoderSeqLen: CompactNanoDecoder.frames, encoderValidFrames: valid,
+            prompt: prompt, effectiveMax: effectiveMax)
+          if shortPredictions == 0 { ShortNanoEncoder.log("active, first prediction succeeded") }
+          shortPredictions += 1
+          return tokens
+        } catch {
+          // Retry through the existing full encoder and decoder selection
+          // with the untouched mel buffer and fresh token caches.
+          self.shortEncoder = nil
+          ShortNanoEncoder.log("short-window encode or decode failed (code \((error as NSError).code)), disabled until next load")
+        }
+      }
+
       featureLengthArray.dataPointer.bindMemory(to: Int32.self, capacity: 1)[0] = Int32(featureLength)
       let encoderOutput = try models.encoder.prediction(from: encoderProvider)
       guard let encoderHidden = encoderOutput.featureValue(for: "hidden_states")?.multiArrayValue else {
         throw CohereAsrError.encodingFailed("Encoder output missing 'hidden_states'")
       }
-      guard encoderHidden.shape.count >= 2, !prompt.isEmpty else {
-        throw CohereAsrError.encodingFailed("Invalid Nano encoder shape or prompt")
+      guard encoderHidden.shape.count >= 2 else {
+        throw CohereAsrError.encodingFailed("Invalid Nano encoder shape")
       }
       let encoderSeqLen = encoderHidden.shape[1].intValue
       let encoderValid = models.model.encoderValidFrames(
         featureLength: featureLength, encoderSeqLen: encoderSeqLen)
-
-      let capacity = max(0, models.cacheLength - prompt.count + 1)
-      let budget = maxNewTokens.map { max(0, min($0, capacity)) } ?? capacity
-      let effectiveMax = max(0, min(budget + prompt.count - 1, models.cacheLength))
 
       if allowCompact, let compactModel,
          let prefix = CompactNanoDecoder.prefix(encoderHidden, valid: encoderValid) {
@@ -491,10 +516,12 @@ final class CohereNanoRunner: @unchecked Sendable {
           // Avoid retrying an incompatible specialization on subsequent takes.
           CompactNanoDecoder.log("prediction failed (code \((error as NSError).code)), disabled until next load")
           self.compactModel = nil
+          self.shortEncoder = nil
         }
       } else if allowCompact, compactModel != nil, encoderValid <= CompactNanoDecoder.frames {
         CompactNanoDecoder.log("incompatible encoder output, disabled until next load")
         self.compactModel = nil
+        self.shortEncoder = nil
       }
 
       return try decodeGreedy(

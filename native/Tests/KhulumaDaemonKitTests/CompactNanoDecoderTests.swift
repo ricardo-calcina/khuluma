@@ -23,9 +23,11 @@ struct CompactNanoDecoderTests {
   @Test func unavailableOrChangedExportIsIgnored() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #expect(await CompactNanoDecoder.load(from: root, cache: root) == nil)
+    #expect(await ShortNanoEncoder.load(from: root, cache: root) == nil)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     try Data("changed".utf8).write(to: root.appendingPathComponent("model.mil"))
     #expect(await CompactNanoDecoder.load(from: root, cache: root) == nil)
+    #expect(await ShortNanoEncoder.load(from: root, cache: root) == nil)
   }
 }

@@ -4,17 +4,46 @@ import Darwin
 @preconcurrency import FluidAudio
 import Foundation
 
+enum NanoModelFiles {
+  static let directory: URL = {
+    let support = ProcessInfo.processInfo.environment["KHULUMA_SUPPORT_DIR"]
+      .flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
+      ?? URL.applicationSupportDirectory.appendingPathComponent("Khuluma", isDirectory: true)
+    return support.appendingPathComponent("models", isDirectory: true)
+  }()
+
+  static func matches(_ directory: URL, _ path: String, _ digest: String) -> Bool {
+    // Reuse one buffer. Foundation reads can otherwise retain an entire
+    // pair of weight files in the daemon's autorelease pool during warmup.
+    let file = open(directory.appendingPathComponent(path).path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+    guard file >= 0 else { return false }
+    defer { close(file) }
+    var info = stat()
+    guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return false }
+    var hash = SHA256()
+    var buffer = [UInt8](repeating: 0, count: 256 * 1024)
+    return buffer.withUnsafeMutableBytes { bytes in
+      while true {
+        if Task.isCancelled { return false }
+        let count = read(file, bytes.baseAddress, bytes.count)
+        if count == 0 { break }
+        if count < 0 {
+          if errno == EINTR { continue }
+          return false
+        }
+        hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[..<count]))
+      }
+      return hash.finalize().map { String(format: "%02x", $0) }.joined() == digest
+    }
+  }
+}
+
 /// Optional local specialization of FluidAudio's Nano v3 decoder. The encoder
 /// and all weights stay unchanged. Only masked audio frames
 /// are dropped. See tools/prepare-compact-nano.py.
 enum CompactNanoDecoder {
   static let frames = 224
-  static let cacheURL: URL = {
-    let support = ProcessInfo.processInfo.environment["KHULUMA_SUPPORT_DIR"]
-      .flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
-      ?? URL.applicationSupportDirectory.appendingPathComponent("Khuluma", isDirectory: true)
-    return support.appendingPathComponent("models/Nano-224x256-v1.mlmodelc", isDirectory: true)
-  }()
+  static let cacheURL = NanoModelFiles.directory.appendingPathComponent("Nano-224x256-v1.mlmodelc", isDirectory: true)
 
   static func log(_ message: String) {
     try? FileHandle.standardError.write(contentsOf: Data("khulumad: compact Nano decoder \(message)\n".utf8))
@@ -33,9 +62,9 @@ enum CompactNanoDecoder {
       log("absent, using full decoder")
       return nil
     }
-    guard matches(cache, "model.mil", compactGraph), matches(cache, "coremldata.bin", descriptor),
-          matches(source, "model.mil", originalGraph),
-          matches(source, "weights/weight.bin", weights), matches(cache, "weights/weight.bin", weights)
+    guard NanoModelFiles.matches(cache, "model.mil", compactGraph), NanoModelFiles.matches(cache, "coremldata.bin", descriptor),
+          NanoModelFiles.matches(source, "model.mil", originalGraph),
+          NanoModelFiles.matches(source, "weights/weight.bin", weights), NanoModelFiles.matches(cache, "weights/weight.bin", weights)
     else {
       log("verification failed, using full decoder")
       return nil
@@ -48,30 +77,6 @@ enum CompactNanoDecoder {
     } catch {
       log("load failed (code \((error as NSError).code)), using full decoder")
       return nil
-    }
-  }
-
-  private static func matches(_ directory: URL, _ path: String, _ digest: String) -> Bool {
-    // Reuse one buffer. Foundation reads can otherwise retain an entire
-    // pair of weight files in the daemon's autorelease pool during warmup.
-    let file = open(directory.appendingPathComponent(path).path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
-    guard file >= 0 else { return false }
-    defer { close(file) }
-    var info = stat()
-    guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return false }
-    var hash = SHA256()
-    var buffer = [UInt8](repeating: 0, count: 256 * 1024)
-    return buffer.withUnsafeMutableBytes { bytes in
-      while true {
-        let count = read(file, bytes.baseAddress, bytes.count)
-        if count == 0 { break }
-        if count < 0 {
-          if errno == EINTR { continue }
-          return false
-        }
-        hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[..<count]))
-      }
-      return hash.finalize().map { String(format: "%02x", $0) }.joined() == digest
     }
   }
 
