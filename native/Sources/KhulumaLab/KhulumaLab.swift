@@ -22,14 +22,19 @@ struct KhulumaLabApp: App {
       PromptView(lab: lab)
         .onAppear {
           lab.prepare()
-          if CommandLine.arguments.dropFirst().contains("--example") { lab.example() }
+          if let i = CommandLine.arguments.firstIndex(of: "--example") {
+            let value = CommandLine.arguments.dropFirst(i + 1).first
+            lab.example(value.flatMap(LabExample.init(rawValue:)) ?? .pause)
+          }
         }
         .onDisappear { lab.shutdown() }
     }
     .defaultSize(width: 760, height: 510)
     .windowResizability(.contentMinSize)
     .commands {
-      CommandGroup(replacing: .newItem) {}
+      CommandGroup(replacing: .newItem) {
+        Menu("Examples") { ExampleItems(lab: lab) }.disabled(!lab.idle || lab.choices.isEmpty)
+      }
       CommandGroup(replacing: .saveItem) {}
     }
   }

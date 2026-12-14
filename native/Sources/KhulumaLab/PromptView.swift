@@ -23,6 +23,19 @@ private func stamp(_ seconds: Double) -> String {
   return String(format: "%d:%02d", n / 60, n % 60)
 }
 
+struct ExampleItems: View {
+  @ObservedObject var lab: LabSession
+  var body: some View {
+    Button("Pause and emphasis") { lab.example() }
+    if LabExample.hasPair {
+      Section("Same words · includes swearing") {
+        Button("With a laugh") { lab.example(.laugh) }
+        Button("With a sigh") { lab.example(.sigh) }
+      }
+    }
+  }
+}
+
 struct PromptView: View {
   @ObservedObject var lab: LabSession
 
@@ -105,9 +118,15 @@ struct PromptView: View {
       Text("Record once, check what the agent will read, and replay\nthe words that matter.")
         .font(.system(size: 15)).multilineTextAlignment(.center).lineSpacing(3)
         .foregroundStyle(.secondary)
-      Button("Try an example") { lab.example() }
-        .controlSize(.large).disabled(!lab.idle || lab.choices.isEmpty)
-        .padding(.top, 4)
+      Group {
+        if LabExample.hasPair {
+          Menu("Try an example") { ExampleItems(lab: lab) }.fixedSize()
+        } else {
+          Button("Try an example") { lab.example() }
+        }
+      }
+      .controlSize(.large).disabled(!lab.idle || lab.choices.isEmpty)
+      .padding(.top, 4)
       Spacer()
     }.frame(maxWidth: .infinity)
   }
@@ -165,7 +184,7 @@ struct PromptView: View {
       Text(lab.recording ? "Listening" : "Finishing your prompt")
         .font(.system(size: 19, weight: .semibold, design: .rounded))
       if lab.preparing != nil && !lab.recording {
-        Text("Your recording is ready. Model setup can take a minute or two on first use.")
+        Text("Your recording is ready. The first setup can take a few minutes.")
           .foregroundStyle(.secondary)
       } else if lab.preview.isEmpty {
         Text(lab.recording ? "Press ⌘R when you’re done." : "Checking the end of your recording…")

@@ -9,12 +9,25 @@ PARENT="$ROOT/handoff/prompt-lab"
 ID=com.ricardo-nth.khuluma.lab
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 IDENTITY="Khuluma Local Code Signing"
-if [[ $# != 0 ]]; then echo "usage: $0" >&2; exit 2; fi
+if [[ $# != 0 && ( $# != 1 || "${1:-}" != "--include-examples" ) ]]; then
+  echo "usage: $0 [--include-examples]" >&2
+  exit 2
+fi
 [[ ! -L "$ROOT/handoff" && ! -L "$PARENT" ]] || { echo "Choose a checkout without symlinked handoff folders." >&2; exit 2; }
 mkdir -p "$PARENT"
 OUT="$PARENT/$LAB.app"
 [[ ! -e "$OUT" && ! -L "$OUT" ]] || { echo "Keep the previous preview elsewhere before rebuilding $OUT." >&2; exit 2; }
 
+EXAMPLES="$PARENT/Examples"
+if [[ $# == 1 ]]; then
+  for name in Laugh.wav Sigh.wav Sources.txt; do
+    file="$EXAMPLES/$name"
+    if [[ -L "$EXAMPLES" || ! -f "$file" || -L "$file" || ! -s "$file" ]]; then
+      echo "Supply both local example WAVs and their credits in $EXAMPLES." >&2
+      exit 2
+    fi
+  done
+fi
 swift build --package-path native --jobs 2 -c release --product KhulumaLab
 BUILD="$(git rev-list --count HEAD)"
 REVISION="$(git rev-parse --short HEAD)"
@@ -25,6 +38,11 @@ RES="$APP/Contents/Resources"
 mkdir -p "$APP/Contents/MacOS" "$RES"
 cp native/.build/release/KhulumaLab "$APP/Contents/MacOS/"
 cp assets/FluidAudio-LICENSE.txt assets/icons/app/Khuluma.icns "$RES/"
+if [[ $# == 1 ]]; then
+  for name in Laugh.wav Sigh.wav Sources.txt; do
+    install -m 0644 "$EXAMPLES/$name" "$RES/Example-$name"
+  done
+fi
 say -v Samantha --file-format=WAVE --data-format=LEI16@16000 -o "$RES/Sample.wav" \
   "That's really, really good. [[slnc 1800]] Keep my current version. Please do not release it until I've tested the new build."
 

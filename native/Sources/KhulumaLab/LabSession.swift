@@ -13,6 +13,21 @@ protocol LabSpeechProvider: Actor {
 
 extension LabRecognizer: LabSpeechProvider {}
 
+enum LabExample: String, CaseIterable {
+  case pause, laugh, sigh
+
+  var url: URL? {
+    let name = switch self {
+    case .pause: "Sample"
+    case .laugh: "Example-Laugh"
+    case .sigh: "Example-Sigh"
+    }
+    return Bundle.main.url(forResource: name, withExtension: "wav")
+  }
+
+  static let hasPair = Self.laugh.url != nil && Self.sigh.url != nil
+}
+
 /// One take, one in-memory audio buffer, one loaded recogniser at a time.
 /// There is deliberately no paste, send, global shortcut or recording history.
 @MainActor final class LabSession: ObservableObject {
@@ -325,8 +340,8 @@ extension LabRecognizer: LabSpeechProvider {}
     open(url)
   }
 
-  func example() {
-    guard let url = Bundle.main.url(forResource: "Sample", withExtension: "wav") else {
+  func example(_ kind: LabExample = .pause) {
+    guard let url = kind.url else {
       error = "Example audio is missing from this build."
       return
     }
