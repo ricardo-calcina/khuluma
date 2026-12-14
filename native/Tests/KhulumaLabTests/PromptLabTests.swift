@@ -169,6 +169,31 @@ struct PromptLabTests {
     #expect(lab.error != nil && lab.text == first)
   }
 
+  @Test func fileNamesApplyToThePromptAndNextReadingButNeverANote() async throws {
+    let (lab, speech, url) = try labelledTake(primary: "Open prompt view dot swift.",
+                                              alternative: "Check prompt view dot swift.")
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    lab.compare(.nano)
+    try await settle(lab)
+    lab.showComparison = false
+    let note = "I stressed “prompt view dot swift”."
+    lab.appendNote(note)
+    lab.addFilenames([TestFixtures.root.appendingPathComponent("Nonexistent/PromptView.swift")])
+    #expect(lab.pendingSpellings == "PromptView.swift")
+    lab.applySpellings()
+    #expect(lab.other == nil && lab.comparison == nil)
+    #expect(lab.text == "Open PromptView.swift.\n\n[Delivery — \(note)]")
+    #expect(lab.spellings == "PromptView.swift" && lab.pendingSpellings.isEmpty)
+    lab.compare(.nano)
+    try await settle(lab)
+    #expect(lab.other?.text == "Check PromptView.swift.")
+    #expect(await speech.reads.count == 3)
+    lab.undoEdit()
+    #expect(lab.text == "Open prompt view dot swift.\n\n[Delivery — \(note)]")
+  }
+
   @Test func spokenUndoPausesComparisonAndSuppressesMoments() async throws {
     let (lab, _, url) = try labelledTake(primary: "Keep this. Remove this. Dictation undo.")
     defer { lab.shutdown() }

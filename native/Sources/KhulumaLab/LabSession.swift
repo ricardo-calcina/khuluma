@@ -62,7 +62,7 @@ extension LabRecognizer: LabSpeechProvider {}
   @Published var showCues = true
   @Published var pendingSpellings = ""
   @Published var showSpellings = false
-  @Published var spellings = ""
+  @Published private(set) var spellings = ""
   @Published var showDiscard = false
   @Published var showReplacement = false
   @Published private(set) var invalidSelection = false
@@ -88,7 +88,7 @@ extension LabRecognizer: LabSpeechProvider {}
   private var comparedText = ""
   private var noteSuffix = ""
   private var previousSuffix = ""
-  private var swapped: (elapsed: Double?, setup: Double, file: Bool)?
+  private var swapped: (original: PromptDraft, elapsed: Double?, setup: Double, file: Bool)?
   private var lastCopy: String?
   private var replacement: (() -> Void)?
   private var sourceEnvelope = [Float]()
@@ -103,10 +103,7 @@ extension LabRecognizer: LabSpeechProvider {}
     profile = paths.voice
   }
 
-  private var hints: [String] {
-    Array(spellings.prefix(4_000).split { $0 == "\n" || $0 == "," }
-      .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0.count <= 80 }.prefix(40))
-  }
+  private var hints: [String] { PromptIdentifiers.parse(spellings).names }
 
   var recording: Bool { phase == .listening }
   private var currentReview: LabReview? {
@@ -472,7 +469,7 @@ extension LabRecognizer: LabSpeechProvider {}
     showComparison = false
     stopPlaying()
     replaceText(alternative)
-    swapped = (elapsedMs, setupMs, isFile)
+    swapped = (first, elapsedMs, setupMs, isFile)
     other = first
     adopt(second, elapsed: second.inferenceMs + second.cleanupMs, file: true)
   }
@@ -502,9 +499,9 @@ extension LabRecognizer: LabSpeechProvider {}
     guard let previous = undoText else { return }
     let undo = swapped
     replaceText(previous, suffix: previousSuffix)
-    if let undo, let first = other {
-      other = draft
-      adopt(first, elapsed: undo.elapsed, file: undo.file)
+    if let undo {
+      if other != nil { other = draft }
+      adopt(undo.original, elapsed: undo.elapsed, file: undo.file)
       setupMs = undo.setup
     }
     undoText = nil
@@ -546,10 +543,35 @@ extension LabRecognizer: LabSpeechProvider {}
     replaceText(text + addition, suffix: noteSuffix + addition)
   }
 
+  func chooseFilenames() {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = true
+    panel.canChooseDirectories = false
+    panel.resolvesAliases = false
+    panel.prompt = "Add names"
+    panel.message = "Use just the filenames as spelling hints. File contents stay closed."
+    if panel.runModal() == .OK { addFilenames(panel.urls) }
+  }
+
+  func addFilenames(_ urls: [URL]) {
+    let names = urls.map(\.lastPathComponent).filter { name in
+      !name.contains(",") && !name.contains(where: \.isNewline)
+    }
+    pendingSpellings = ([pendingSpellings] + names).filter { !$0.isEmpty }.joined(separator: "\n")
+  }
+
   func applySpellings() {
     showSpellings = false
+    let updated = PromptIdentifiers.parse(pendingSpellings).names.joined(separator: "\n")
+    if spellings != updated {
+      spellings = updated
+      other = nil
+      comparison = nil
+      comparedText = ""
+    }
+    pendingSpellings = ""
     guard !text.isEmpty else { return }
-    let result = ContextHints.apply(hints, to: String(text.dropLast(noteSuffix.count)))
+    let result = PromptIdentifiers.apply(hints, to: String(text.dropLast(noteSuffix.count)))
     if result.applied > 0 { replaceText(result.text + noteSuffix) }
   }
 

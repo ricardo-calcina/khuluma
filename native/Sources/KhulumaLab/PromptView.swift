@@ -312,21 +312,32 @@ struct PromptView: View {
   }
 
   private var spellings: some View {
-    VStack(alignment: .leading, spacing: 14) {
+    let list = PromptIdentifiers.parse(lab.pendingSpellings)
+    return VStack(alignment: .leading, spacing: 14) {
       Text("Spellings").font(.title2.bold())
-      Text("Add names or identifiers, one per line. “Git hub” can then become “GitHub”. These hints last until you quit the lab.")
+      Text("Add one name or identifier per line. For example, “prompt view dot swift” can become “PromptView.swift”. These hints last until you quit the lab.")
         .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+      HStack {
+        Button("Add filenames…") { lab.chooseFilenames() }
+        Spacer()
+        Text("\(list.names.count) of \(PromptIdentifiers.limit) names").foregroundStyle(.secondary)
+      }
       TextEditor(text: $lab.pendingSpellings).autocorrectionDisabled().font(.body)
         .accessibilityLabel("Spellings, one per line").frame(height: 160)
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(LabPalette.rule))
+      if lab.pendingSpellings.utf8.count > 65_536 {
+        Text("The list is too long. Choose up to 40 names.").foregroundStyle(LabPalette.accent)
+      } else if list.skipped > 0 {
+        Text("Skipping \(list.skipped). Use distinct names without spaces, up to 40 entries. Dots, slashes, hyphens and underscores are supported.")
+          .font(.callout).foregroundStyle(LabPalette.accent).fixedSize(horizontal: false, vertical: true)
+      }
       HStack {
         Button("Clear") { lab.pendingSpellings = "" }
         Spacer()
-        Button("Cancel") { lab.showSpellings = false }.keyboardShortcut(.cancelAction)
+        Button("Cancel") { lab.pendingSpellings = ""; lab.showSpellings = false }.keyboardShortcut(.cancelAction)
         Button("Apply spellings") {
-          lab.spellings = String(lab.pendingSpellings.prefix(4000))
           lab.applySpellings()
-        }.keyboardShortcut(.defaultAction)
+        }.keyboardShortcut(.defaultAction).disabled(lab.pendingSpellings.utf8.count > 65_536)
       }
     }.padding(24).frame(width: 430)
   }

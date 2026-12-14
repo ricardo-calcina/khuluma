@@ -88,7 +88,7 @@ struct PromptDraft: Sendable {
     let spoken = VoiceEditing.apply(reading.text)
     let edited = spoken != reading.text
     let base = record.text
-    let mapped = ContextHints.apply(hints, to: base)
+    let mapped = PromptIdentifiers.apply(hints, to: base)
     let spellings = mapped.applied > 0 ? mapped.text : base
     var prompt = spellings
     var edits = 0
