@@ -120,7 +120,18 @@ extension LabRecognizer: LabSpeechProvider {}
     return review
   }
   var passages: [LabReview.Passage] { currentReview?.passages ?? [] }
-  var moments: [AudibleMoment] { currentReview?.moments ?? [] }
+  var phrases: [PromptFeeling.Phrase] {
+    currentReview?.phrases.filter { !noteSuffix.contains("“\($0.words)”") } ?? []
+  }
+  var moments: [AudibleMoment] {
+    let shown = phrases
+    let candidates = currentReview?.moments.filter { item in
+      guard let range = item.range, item.emphasis else { return true }
+      return !shown.contains { NSIntersectionRange($0.range, range).length > 0 }
+    } ?? []
+    return Array(candidates.prefix(3 - shown.count))
+  }
+  var hasCues: Bool { !phrases.isEmpty || !moments.isEmpty }
   var checkingDelivery: Bool { review == nil && draft?.canCompare == true && idle && text == draft?.text }
   var playbackSelection: ClosedRange<Int>? {
     guard let selectedRange else { return nil }
@@ -588,6 +599,18 @@ extension LabRecognizer: LabSpeechProvider {}
     replay(passage.time.lowerBound, passage.time.upperBound)
   }
 
+  func hear(_ phrase: PromptFeeling.Phrase) {
+    guard canListen, phrases.contains(phrase) else { return }
+    selectWords(phrase.range)
+    focus = (UUID(), phrase.range)
+    replay(phrase.time.lowerBound, phrase.time.upperBound)
+  }
+
+  func addFeeling(_ feeling: PromptFeeling, for phrase: PromptFeeling.Phrase) {
+    guard phrases.contains(phrase) else { return }
+    appendNote(feeling.note(for: phrase.words))
+  }
+
   func hear(_ moment: AudibleMoment) {
     guard canListen, moments.contains(moment) else { return }
     // A cue without word timing must not leave another phrase selected.
@@ -600,6 +623,15 @@ extension LabRecognizer: LabSpeechProvider {}
   func addFeeling(_ feeling: PromptFeeling) {
     guard !invalidSelection else { return }
     appendNote(feeling.note(for: selection))
+  }
+
+  var noteToCheck: String? { PromptFeeling.unmatchedNote(in: text, generated: noteSuffix) }
+
+  func removeNote(_ note: String) {
+    guard idle, note == noteToCheck else { return }
+    let body = String(text.dropLast(noteSuffix.count))
+    let kept = noteSuffix.replacingOccurrences(of: "\n\n" + note, with: "")
+    replaceText(body + kept, suffix: kept)
   }
 
   func stressSelection() {

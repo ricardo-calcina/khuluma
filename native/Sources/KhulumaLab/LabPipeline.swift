@@ -155,6 +155,7 @@ struct LabReview: Sendable {
   let words: [PromptComparison.TimedWord]
   let passages: [Passage]
   let moments: [AudibleMoment]
+  let phrases: [PromptFeeling.Phrase]
 
   init(samples: [Float], draft: PromptDraft, profile: DeliveryProfile?) {
     words = draft.words
@@ -171,6 +172,7 @@ struct LabReview: Sendable {
         if picks.count == 3 { break }
       }
     }
+    phrases = draft.canCompare ? map.feelingPhrases() : []
     passages = picks.sorted { $0.time.lowerBound < $1.time.lowerBound }
     moments = AudibleMoment.select(samples: samples, draft: draft, profile: profile, timing: map)
   }
@@ -182,6 +184,7 @@ struct AudibleMoment: Identifiable, Equatable, Sendable {
   let name: String
   let note: String
   var range: NSRange?
+  var emphasis = false
   var id: String { "\(startMs)-\(endMs)-\(name)" }
 
   /// Only quote words still in the editor. Give a rough location on a
@@ -275,7 +278,7 @@ struct AudibleMoment: Identifiable, Equatable, Sendable {
       default: continue
       }
       candidates.append((priority, cue.strength, Self(
-        startMs: cue.startMs, endMs: cue.endMs, name: description, note: phrase, range: range),
+        startMs: cue.startMs, endMs: cue.endMs, name: description, note: phrase, range: range, emphasis: cue.kind == .emphasis),
         cue.kind == .pause || cue.kind == .sigh))
     }
     let ranked = candidates.sorted { a, b in

@@ -231,7 +231,7 @@ struct PromptView: View {
           Button("Emphasise") { lab.stressSelection() }
             .help("Include these words as a delivery note")
         }
-        if !lab.moments.isEmpty {
+        if lab.hasCues {
           Button {
             lab.showCues.toggle()
           } label: {
@@ -243,6 +243,14 @@ struct PromptView: View {
             Button(feeling.rawValue) { lab.addFeeling(feeling) }
           }
         }.fixedSize().disabled(lab.invalidSelection)
+      }
+      if let note = lab.noteToCheck {
+        HStack(spacing: 8) {
+          Image(systemName: "quote.bubble").foregroundStyle(LabPalette.accent)
+          Text("This note quotes words you changed.").font(.callout)
+          Spacer()
+          Button("Remove note") { lab.removeNote(note) }.help(note)
+        }
       }
       if let phrase = lab.selection {
         HStack(spacing: 10) {
@@ -256,12 +264,26 @@ struct PromptView: View {
       } else if lab.invalidSelection {
         Text("Select a short phrase on one line, outside any delivery note.")
           .foregroundStyle(.secondary).font(.callout)
-      } else if lab.moments.isEmpty {
+      } else if !lab.hasCues {
         Text(lab.checkingDelivery ? "Checking your voice for emphasis and pauses…"
              : "Select a phrase to say how you meant it.")
           .foregroundStyle(.secondary).font(.callout)
       }
-      if lab.showCues && !lab.moments.isEmpty {
+      if lab.showCues && lab.hasCues {
+        ForEach(lab.phrases, id: \.range.location) { phrase in
+          HStack(spacing: 10) {
+            Button { lab.hear(phrase) } label: {
+              Label(stamp(Double(phrase.time.lowerBound) / 1000), systemImage: "play.fill").monospacedDigit()
+            }.help("Replay and select these words")
+            Text("“\(phrase.words)”").lineLimit(1).help(phrase.words)
+            Spacer()
+            Menu("I meant this as…") {
+              ForEach(PromptFeeling.allCases, id: \.self) { feeling in
+                Button(feeling.rawValue) { lab.addFeeling(feeling, for: phrase) }
+              }
+            }.fixedSize().help("Describe how you meant this phrase")
+          }
+        }
         ForEach(lab.moments) { moment in
           HStack(spacing: 10) {
             Button { lab.hear(moment) } label: {

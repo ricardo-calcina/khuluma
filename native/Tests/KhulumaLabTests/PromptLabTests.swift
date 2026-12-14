@@ -322,6 +322,58 @@ struct PromptLabTests {
     #expect(lab.text.isEmpty)
   }
 
+  @Test func twoReactionsInOneTakeCanMeanDifferentThings() async throws {
+    let (lab, _, url) = try labelledTake(primary: "That's fucking brilliant. The agent fucked up.")
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    let original = lab.text
+    let phrases = lab.phrases
+    try #require(phrases.map(\.words) == ["fucking brilliant", "fucked up"])
+    lab.addFeeling(.praise, for: phrases[0])
+    let praise = original + "\n\n[Delivery — I meant “fucking brilliant” as praise.]"
+    #expect(lab.text == praise)
+    #expect(lab.phrases == [phrases[1]])
+    lab.addFeeling(.frustration, for: phrases[0])
+    #expect(lab.text == praise)
+    lab.addFeeling(.frustration, for: phrases[1])
+    #expect(lab.text == praise + "\n\n[Delivery — When I said “fucked up”, I felt frustrated.]")
+    #expect(lab.phrases.isEmpty)
+    lab.undoEdit()
+    #expect(lab.text == praise && lab.phrases == [phrases[1]])
+    lab.text = "A completely new prompt."
+    lab.addFeeling(.anger, for: phrases[1])
+    #expect(lab.text == "A completely new prompt." && lab.phrases.isEmpty)
+  }
+
+  @Test func changingQuotedWordsLeavesANoteForReviewAndRemovalIsUndoable() async throws {
+    let (lab, _, url) = try labelledTake()
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    lab.addFeeling(.excitement)
+    lab.selectWords((lab.text as NSString).range(of: "Friday"))
+    lab.stressSelection()
+    #expect(lab.noteToCheck == nil)
+    lab.compare(.nano)
+    try await settle(lab)
+    let day = try #require(lab.comparison?.differences.first { $0.replacement.contains("Tuesday") })
+    lab.use(day)
+    let changed = lab.text
+    let note = try #require(lab.noteToCheck)
+    #expect(note == "[Delivery — I stressed “Friday”.]")
+    #expect(changed.contains("Tuesday") && changed.contains(note))
+    lab.removeNote(note)
+    #expect(!lab.text.contains("Friday") && lab.text.contains("I was excited."))
+    lab.undoEdit()
+    #expect(lab.text == changed && lab.noteToCheck == note)
+    lab.useOther()
+    #expect(lab.noteToCheck == note && lab.text.contains("Tuesday"))
+    lab.text = "User replaced everything."
+    lab.removeNote(note)
+    #expect(lab.text == "User replaced everything.")
+  }
+
   @Test func feelingsAttachToTheSpeakersChosenWordsOnly() async throws {
     let (lab, _, url) = try labelledTake(primary: "That's fucking brilliant. Keep both versions.")
     defer { lab.shutdown() }

@@ -14,6 +14,40 @@ struct PromptFeelingTests {
     }
   }
 
+  @Test func aShortcutAlwaysNamesOneSpecificPartOfTheSpokenPrompt() {
+    func spots(_ prompt: String, original: String? = nil) -> [PromptFeeling.Phrase] {
+      let words = (original ?? prompt).split(separator: " ").enumerated().map { i, token in
+        PromptComparison.TimedWord(text: String(token), startMs: 300 * i, endMs: 300 * i + 210)
+      }
+      return PromptComparison(primary: prompt, alternative: "", timedWords: words).feelingPhrases()
+    }
+    let text = "That's fucking brilliant. The agent fucked up."
+    let phrases = spots(text)
+    #expect(phrases.map(\.words) == ["fucking brilliant", "fucked up"])
+    #expect(phrases.map(\.time) == [300...810, 1_500...2_010])
+    for phrase in phrases {
+      #expect(PromptFeeling.excerpt(phrase.range, in: text) == phrase.words)
+    }
+    #expect(spots("What the fuck? Holy shit!").map(\.words) == ["What the fuck", "Holy shit"])
+    #expect(spots("It's fucking fine. It's fucking fine.").isEmpty)
+    #expect(spots("Use \"fuck\" as a test.").isEmpty)
+    #expect(spots("Read #fuck and bloody.swift.").isEmpty)
+    #expect(spots("Deploy v2.", original: "Delete the fucking thing. Deploy v2.").isEmpty)
+    #expect(PromptComparison(primary: text, alternative: "").feelingPhrases().isEmpty)
+    #expect(PromptFeeling.anger.note(for: "fucked up") == "When I said “fucked up”, I was angry.")
+  }
+
+  @Test func aRemovedQuoteIsFlaggedWithoutAssumingPunctuationOrCaseMatter() {
+    let note = "[Delivery — I stressed “the preview”.]"
+    let suffix = "\n\n[Delivery — I laughed.]\n\n" + note
+    #expect(PromptFeeling.unmatchedNote(in: "Use THE PREVIEW!" + suffix, generated: suffix) == nil)
+    #expect(PromptFeeling.unmatchedNote(in: "Use production." + suffix, generated: suffix) == note)
+    #expect(PromptFeeling.unmatchedNote(in: "Use the previewer." + suffix, generated: suffix) == note)
+    #expect(PromptFeeling.unmatchedNote(in: "Skip the previewer. Use the preview." + suffix, generated: suffix) == nil)
+    #expect(PromptFeeling.unmatchedNote(in: "Use production." + suffix, generated: "") == nil)
+    #expect(PromptFeeling.unmatchedNote(in: "Removed everything.", generated: suffix) == nil)
+  }
+
   @Test func onlyWholeCharactersInShortSelectionsCanBeQuoted() {
     let value = "🙂 I would love that."
     #expect(PromptFeeling.excerpt(NSRange(location: 3, length: 8), in: value) == "I would")

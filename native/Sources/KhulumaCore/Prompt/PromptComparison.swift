@@ -115,6 +115,11 @@ public struct PromptComparison: Sendable {
     PromptAnchor.find(event, pause: pause, text: primary, words: timing.words, timing: self)
   }
 
+  /// Keep suggested phrases bound to the wording that was aligned.
+  public func feelingPhrases() -> [PromptFeeling.Phrase] {
+    PromptFeeling.phrases(in: primary, timing: self, wordCount: timing.words.count)
+  }
+
   // MARK: - Limits
 
   private static let maxBytes = 200_000
