@@ -15,5 +15,6 @@ python3 tests/test_app_build_helpers.py
 python3 tests/test_test_affected.py
 python3 -B tests/test_prompt_spelling_training.py
 python3 -B tests/test_prompt_nano_export.py
+python3 -B tests/test_prompt_nano_training.py
 
 echo "All CI checks passed."
