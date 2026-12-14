@@ -25,6 +25,38 @@ struct PromptComparisonTests {
     return try #require(comparison.applying(try only(comparison), to: primary))
   }
 
+  @Test func selectionAndPlaybackRespectUTF16AndRepeatedWords() throws {
+    let text = "Keep 🎉 the “second” one, then the second one."
+    let map = PromptComparison(primary: text, alternative: "",
+                               timedWords: timed("Keep 🎉 the second one then the second one"))
+    let range = try #require(map.selection(forTimedWord: 3))
+    #expect(range == (text as NSString).range(of: "second"))
+    #expect(map.playback(for: range) == 900...1150)
+    let last = try #require(map.selection(forTimedWord: 7))
+    #expect(range != last)
+    #expect(map.playback(for: last) == 2100...2350)
+    #expect(map.playback(for: (text as NSString).range(of: "the second one.")) == 1800...2650)
+    #expect(map.playback(for: (text as NSString).range(of: "“")) == nil)
+  }
+
+  @Test func playbackNeverSpansDiscardedOrAmbiguousAudio() {
+    let map = PromptComparison(primary: "Keep this version.", alternative: "",
+                               timedWords: timed("Keep that draft this this version"))
+    #expect(map.selection(forTimedWord: 1) == nil)
+    #expect(map.selection(forTimedWord: 3) == nil)
+    #expect(map.selection(forTimedWord: 4) == nil)
+    #expect(map.playback(for: NSRange(location: 0, length: 17)) == nil)
+    #expect(map.playback(for: NSRange(location: 0, length: 4)) == 0...250)
+    #expect(map.playback(for: NSRange(location: NSNotFound, length: Int.max)) == nil)
+    #expect(map.playback(for: NSRange(location: -1, length: 1)) == nil)
+    #expect(map.playback(for: NSRange(location: 0, length: 0)) == nil)
+    #expect(map.selection(forTimedWord: Int.max) == nil)
+    let bad = PromptComparison(primary: "Test", alternative: "",
+                               timedWords: [Word(text: "test", startMs: 120, endMs: 30)])
+    #expect(bad.selection(forTimedWord: 0) == nil)
+    #expect(bad.playback(for: NSRange(location: 0, length: 4)) == nil)
+  }
+
   // MARK: - Meaning differences
 
   @Test func numberInATechnicalPromptIsCritical() throws {

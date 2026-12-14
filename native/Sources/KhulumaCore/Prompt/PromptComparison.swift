@@ -39,13 +39,15 @@ public struct PromptComparison: Sendable {
   public let differences: [Difference]
   private let primary: String
   private let edits: [Edit]
-  private let labels: [Int: String]
+  private let timing: Timing
+  private let wordRanges: [NSRange]
 
   public init(primary: String, alternative: String, timedWords: [TimedWord] = []) {
     self.primary = primary
     let p = Self.tokens(primary) ?? []
     let timing = Timing(prompt: p, words: timedWords)
-    labels = timing.labels
+    self.timing = timing
+    wordRanges = timedWords.isEmpty ? [] : p.map { NSRange($0.core.startIndex..<$0.core.endIndex, in: primary) }
 
     var found: [Difference] = [], edits: [Edit] = []
     let a = Self.tokens(alternative) ?? []
@@ -74,7 +76,7 @@ public struct PromptComparison: Sendable {
   /// The prompt with one difference accepted, or nil when `current` is no
   /// longer the compared prompt or the difference is not one of these.
   public func applying(_ difference: Difference, to current: String) -> String? {
-    guard current == primary, differences.indices.contains(difference.id),
+    guard current.utf8.elementsEqual(primary.utf8), differences.indices.contains(difference.id),
           differences[difference.id] == difference else { return nil }
     let edit = edits[difference.id], utf8 = primary.utf8
     var text = primary
@@ -86,7 +88,26 @@ public struct PromptComparison: Sendable {
 
   /// The prompt's spelling of timed word `index`, or nil when it was removed
   /// by cleanup or cannot be placed in the prompt unambiguously.
-  public func wordLabel(at index: Int) -> String? { labels[index] }
+  public func wordLabel(at index: Int) -> String? { timing.labels[index] }
+
+  /// Map a selection in the original prompt to one consecutive stretch of
+  /// audio. Do not cross a word removed by cleanup or a broken time span.
+  public func playback(for selection: NSRange) -> ClosedRange<Int>? {
+    guard selection.location >= 0, selection.length > 0,
+          selection.length <= primary.utf16.count,
+          selection.location <= primary.utf16.count - selection.length,
+          let first = wordRanges.firstIndex(where: { NSIntersectionRange($0, selection).length > 0 }),
+          let last = wordRanges.lastIndex(where: { NSIntersectionRange($0, selection).length > 0 }),
+          let (start, end) = timing.range(first..<(last + 1)) else { return nil }
+    return start...end
+  }
+
+  /// UTF-16 range in the editor for a timed recogniser word. A word with
+  /// no unambiguous match in the finished prompt has no selectable range.
+  public func selection(forTimedWord index: Int) -> NSRange? {
+    guard let i = timing.promptIndex(for: index), wordRanges.indices.contains(i) else { return nil }
+    return wordRanges[i]
+  }
 
   // MARK: - Limits
 
@@ -450,7 +471,7 @@ public struct PromptComparison: Sendable {
 
   /// Where the prompt's words sit among the primary recognizer's timed words.
   /// Only alignments that cannot shift onto another equal word are kept.
-  private struct Timing {
+  private struct Timing: Sendable {
     var labels: [Int: String] = [:]
     private var timedOf: [Int?] = []
     private var words: [TimedWord] = []
@@ -496,8 +517,12 @@ public struct PromptComparison: Sendable {
       }
     }
 
-    /// The replay range for prompt words `pr`, or for the gap before
-    /// `pr.lowerBound` when the alternative adds words there.
+    func promptIndex(for index: Int) -> Int? {
+      guard validTiming.indices.contains(index), validTiming[index] else { return nil }
+      return timedOf.firstIndex(of: index)
+    }
+
+    /// Replay the prompt words, or their immediate neighbours for an insertion.
     func range(_ pr: Range<Int>) -> (Int, Int)? {
       let span = pr.isEmpty ? (pr.lowerBound - 1)...pr.lowerBound : pr.lowerBound...(pr.upperBound - 1)
       let indices = span.filter { timedOf.indices.contains($0) }.map { timedOf[$0] }
