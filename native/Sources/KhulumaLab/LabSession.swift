@@ -697,7 +697,9 @@ extension LabRecognizer: LabSpeechProvider {}
 
   func copyPrompt(to board: NSPasteboard = .general) {
     guard copyable else { return }
-    board.clearContents()
+    // An explicit lab copy belongs on this Mac. The editor remains
+    // unchanged if the pasteboard rejects the write.
+    board.prepareForNewContents(with: .currentHostOnly)
     guard board.setString(text, forType: .string) else {
       error = "Couldn’t copy the prompt. Select the text and try again."
       return

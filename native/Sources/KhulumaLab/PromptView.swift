@@ -342,6 +342,7 @@ struct PromptView: View {
         .buttonStyle(.borderedProminent).tint(LabPalette.mainButton)
         .keyboardShortcut(.return, modifiers: .command)
         .disabled(!lab.copyable)
+        .help("Copy exactly what is in the editor to this Mac’s clipboard")
       } else if lab.idle {
         Text("No automatic paste or send").foregroundStyle(.secondary)
       }
