@@ -66,6 +66,7 @@ struct PromptDraft: Sendable {
   let edits: Int
   let localSpellings: Int
   let voiceEdited: Bool
+  private(set) var vocalEvents: [VocalEvent]? = nil
 
   var canCompare: Bool { !text.isEmpty && !voiceEdited }
 
@@ -78,7 +79,8 @@ struct PromptDraft: Sendable {
     }
     let result = await clock.refine(input, audio: audio)
     var copy = self
-    copy.words = result.map {
+    copy.vocalEvents = result.events
+    copy.words = result.words.map {
       PromptComparison.TimedWord(text: $0.text, startMs: $0.startMs, endMs: $0.endMs)
     }
     return copy
@@ -136,7 +138,8 @@ struct PromptDraft: Sendable {
       model: model, original: prompt.isEmpty ? "" : spoken, text: prompt, words: words,
       lessCertain: Array(lessCertain.prefix(12)),
       inferenceMs: reading.inferenceMs, cleanupMs: Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6,
-      reused: reading.reused, edits: edits, localSpellings: applied, voiceEdited: edited)
+      reused: reading.reused, edits: edits, localSpellings: applied, voiceEdited: edited,
+      vocalEvents: reading.vocalEvents)
   }
 }
 
@@ -213,6 +216,21 @@ struct AudibleMoment: Identifiable, Equatable, Sendable {
     let analysis = DeliveryCues.analyzeWithDiagnostics(
       samples: samples, wordSpansMs: draft.words.map { [$0.startMs, $0.endMs] }, collectWindows: profile != nil)
     var candidates = [(Int, Double, Self, Bool)]()
+    for sound in draft.vocalEvents ?? [] {
+      guard sound.startMs >= 0, sound.startMs < sound.endMs, sound.endMs <= samples.count / 16 else { continue }
+      let laugh = sound.kind == .laugh
+      if !laugh {
+        // Some breathy speech resembles a sigh. Skip candidates covered by
+        // spoken words, while tolerating small errors at word boundaries.
+        let overlap = draft.words.reduce(0) {
+          $0 + max(0, min(sound.endMs, $1.endMs) - max(sound.startMs, $1.startMs))
+        }
+        guard 3 * overlap <= sound.endMs - sound.startMs else { continue }
+      }
+      candidates.append((0, 1, Self(
+        startMs: sound.startMs, endMs: sound.endMs, name: laugh ? "Possible laugh" : "Possible sigh",
+        note: laugh ? "I laughed here." : "I sighed here."), true))
+    }
     if let highlight = profile?.highlight(analysis) {
       candidates.append((1, 1, Self(
         startMs: highlight.startMs, endMs: highlight.endMs, name: "More animated than usual",
@@ -225,7 +243,7 @@ struct AudibleMoment: Identifiable, Equatable, Sendable {
       let phrase: String
       let priority: Int
       switch cue.kind {
-      case .sigh:
+      case .sigh where draft.vocalEvents == nil:
         description = "Possible sigh"
         phrase = "I sighed here."
         priority = 0

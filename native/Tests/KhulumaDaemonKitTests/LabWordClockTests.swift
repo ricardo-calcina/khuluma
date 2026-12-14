@@ -62,7 +62,8 @@ struct LabWordClockTests {
     let timer = LabWordClock(directory: nil)
     let audio = [Float](repeating: 0, count: 16_000)
     let original = await timer.refine(words, audio: audio)
-    #expect(original == words)
+    #expect(original.words == words)
+    #expect(original.events == nil)
     for input in [[], [word("bad", -1)], [word("two words", 50)], [word("b", 340), word("a", 100)]] {
       let result = LabWordClock.refine(input, sampleCount: 16_000) { _, _ in
         Issue.record("Should not have called the clock")

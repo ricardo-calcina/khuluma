@@ -13,12 +13,14 @@ struct NanoRolling {
   struct Window: Sendable {
     var tokens: [Int]
     var marks: [Mark] = []
+    var events: [VocalEvent] = []
     var calls: Int = 0
   }
 
   struct Reading {
     let tokens: [Int]
     let marks: [Mark]
+    let events: [VocalEvent]
     let hits: Int
     let misses: Int
     let calls: Int
@@ -80,10 +82,11 @@ struct NanoRolling {
       predictions += window.calls
       stitched.tokens = CohereNanoRunner.mergeTokenStreams(
         prefix: stitched.tokens, suffix: window.tokens, vocabulary: vocabulary)
+      let cut = count == 0 ? 0 : (start + (width - hop) / 2) / 16
+      VocalEvent.stitch(window.events, into: &stitched.events, offsetMs: start / 16, cutMs: cut)
       if !window.marks.isEmpty {
         // Timing is independent of the final text. Keep either side of
         // the midpoint in the 5 s overlap, never two copies of a word.
-        let cut = count == 0 ? 0 : (start + (width - hop) / 2) / 16
         while let last = stitched.marks.last, last.startMs >= cut { stitched.marks.removeLast() }
         for mark in window.marks where start / 16 + mark.startMs >= cut {
           let at = start / 16 + mark.startMs
@@ -107,6 +110,7 @@ struct NanoRolling {
       stable = lastFull
       partial = draft
     }
-    return Reading(tokens: stitched.tokens, marks: stitched.marks, hits: hits, misses: passes, calls: predictions)
+    return Reading(tokens: stitched.tokens, marks: stitched.marks, events: stitched.events,
+                   hits: hits, misses: passes, calls: predictions)
   }
 }

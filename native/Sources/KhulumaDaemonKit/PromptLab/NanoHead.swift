@@ -9,10 +9,7 @@ struct NanoHead {
   private static let maximumSize = 80 << 20
 
   static func load(from url: URL) -> Self? {
-    guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-          values.isRegularFile == true, values.isSymbolicLink == false,
-          let size = values.fileSize, (20...maximumSize).contains(size),
-          let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+    guard let data = NanoWeights.file(url, size: 20...maximumSize) else { return nil }
     return try? Self(data: data)
   }
 
@@ -21,60 +18,17 @@ struct NanoHead {
   private let labels: [Int]
   private let mean: [Float]
   private let scale: [Float]
-  private let lift: Linear
+  private let lift: NanoLinear
   private let gain: [Float]
   private let offset: [Float]
-  private let mix: Linear?
-  private let classify: Linear
-
-  private struct Reader {
-    let data: Data
-    var position = 4
-
-    mutating func int() throws -> Int {
-      guard position <= data.count - 4 else { throw NanoBlockError.invalidModel }
-      defer { position += 4 }
-      return data.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: position, as: Int32.self)) }
-    }
-
-    mutating func floats(_ count: Int) throws -> [Float] {
-      guard count <= (data.count - position) / 4 else { throw NanoBlockError.invalidModel }
-      let array: [Float] = data.withUnsafeBytes { bytes in
-        let numbers = bytes.bindMemory(to: Float.self)
-        return Array(numbers[(position / 4)..<(position / 4 + count)])
-      }
-      guard array.allSatisfy({ $0.isFinite && abs($0) < 1e7 }) else { throw NanoBlockError.invalidModel }
-      position += count * 4
-      return array
-    }
-
-    mutating func linear(_ n: Int, _ m: Int) throws -> Linear {
-      let values = try floats(n * m)
-      var matrix = [Float](repeating: 0, count: values.count)
-      vDSP_mtrans(values, 1, &matrix, 1, vDSP_Length(n), vDSP_Length(m))
-      return Linear(rows: n, cols: m, weight: matrix, bias: try floats(m))
-    }
-  }
-
-  private struct Linear {
-    let rows, cols: Int
-    let weight, bias: [Float]
-    func run(_ data: [Float], frames: Int) -> [Float] {
-      var result = [Float](repeating: 0, count: frames * cols)
-      vDSP_mmul(data, 1, weight, 1, &result, 1, vDSP_Length(frames), vDSP_Length(cols), vDSP_Length(rows))
-      for t in 0..<frames {
-        let start = t * cols
-        for i in 0..<cols { result[start+i] += bias[i] }
-      }
-      return result
-    }
-  }
+  private let mix: NanoLinear?
+  private let classify: NanoLinear
 
   init(data: Data) throws {
     guard data.count >= 20, data.count <= Self.maximumSize, data.prefix(4) == Data("KHD1".utf8) else {
       throw NanoBlockError.invalidModel
     }
-    var reader = Reader(data: data)
+    var reader = NanoWeights(data: data)
     let input = try reader.int()
     hidden = try reader.int()
     let count = try reader.int()
@@ -99,18 +53,7 @@ struct NanoHead {
   }
 
   func predict(hiddenStates: MLMultiArray, frames: Int) -> [Int] {
-    guard (1...438).contains(frames), hiddenStates.dataType == .float16, hiddenStates.shape.count == 3,
-          hiddenStates.shape[0] == 1, hiddenStates.shape[1].intValue >= frames,
-          hiddenStates.shape[2].intValue == inputSize, hiddenStates.strides[1].intValue == inputSize,
-          hiddenStates.strides[2] == 1 else { return [] }
-    let raw = hiddenStates.dataPointer.assumingMemoryBound(to: Float16.self)
-    var input = [Float](repeating: 0, count: frames * inputSize)
-    for i in 0..<frames {
-      let at = i * inputSize
-      for j in 0..<inputSize {
-        input[at+j] = min(6, max(-6, (Float(raw[at+j]) - mean[j]) * scale[j]))
-      }
-    }
+    guard let input = NanoWeights.input(hiddenStates, frames: frames, mean: mean, scale: scale) else { return [] }
     var a = lift.run(input, frames: frames)
     for i in 0..<frames {
       let at = i * hidden

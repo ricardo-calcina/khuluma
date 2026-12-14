@@ -55,15 +55,18 @@ package actor LabRecognizer {
     /// Sample count at which another preview could be useful. A nil value
     /// also lets the lab stop previewing before the window cache thrashes.
     package let nextPreview: Int?
+    /// nil when the optional acoustic event classifier was unavailable.
+    package let vocalEvents: [VocalEvent]?
 
     package init(text: String, words: [Word], inferenceMs: Double, reused: Int, decoded: Int,
-                 nextPreview: Int? = nil) {
+                 nextPreview: Int? = nil, vocalEvents: [VocalEvent]? = nil) {
       self.text = text
       self.words = words
       self.inferenceMs = inferenceMs
       self.reused = reused
       self.decoded = decoded
       self.nextPreview = nextPreview
+      self.vocalEvents = vocalEvents
     }
   }
 
@@ -236,7 +239,8 @@ package actor LabRecognizer {
       return Reading(
         text: CohereNanoRunner.convertTokensToText(pass.tokens, vocabulary: runner.vocabulary), words: marks,
         inferenceMs: Self.elapsed(since: start), reused: pass.hits, decoded: pass.misses,
-        nextPreview: final ? nil : nanoWindows.nextPreview)
+        nextPreview: final ? nil : nanoWindows.nextPreview,
+        vocalEvents: final && runner.hasVocalHead ? pass.events : nil)
     }
   }
 

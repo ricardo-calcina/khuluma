@@ -347,6 +347,28 @@ struct PromptLabTests {
     #expect(lab.selection == nil)
   }
 
+  @Test func onlyReplayableSoundsBecomeOptionalNotesAndNeverChangeThePrompt() {
+    let text = "Check this. Please keep the old one."
+    let words = text.split(separator: " ").enumerated().map { i, word in
+      let t = 500 * i + (i >= 2 ? 2_000 : 0)
+      return LabRecognizer.Word(text: String(word), startMs: t, endMs: t + 400, confidence: -1)
+    }
+    let reading = LabRecognizer.Reading(
+      text: text, words: words, inferenceMs: 120, reused: 0, decoded: 1, vocalEvents: [
+        .init(kind: .sigh, startMs: 0, endMs: 400),  // overlaps a word
+        .init(kind: .sigh, startMs: 1_950, endMs: 2_900),
+        .init(kind: .laugh, startMs: 4_050, endMs: 4_450),
+        .init(kind: .laugh, startMs: -1, endMs: 40),
+        .init(kind: .sigh, startMs: 5_450, endMs: 7_000),
+      ])
+    let draft = PromptDraft.make(reading, model: .fastNano, paths: LabPaths(support: TestFixtures.root), hints: [])
+    let review = LabReview(samples: [Float](repeating: 0, count: rate * 6), draft: draft, profile: nil)
+    #expect(review.moments.map(\.name) == ["Possible sigh", "Possible laugh"])
+    #expect(review.moments.first?.note == "I sighed before “Please keep the”.")
+    #expect(review.moments.last?.note.hasPrefix("I laughed") == true)
+    #expect(draft.text == text && draft.original == text)
+  }
+
   @Test func deliveryNotesUseAUniqueQuoteInTheVisiblePrompt() throws {
     let text = "Check this. Please keep the old one."
     let words = text.split(separator: " ").enumerated().map { i, word in

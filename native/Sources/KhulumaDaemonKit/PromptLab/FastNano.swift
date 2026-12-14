@@ -68,6 +68,8 @@ final class FastNano {
   let vocabulary: [Int: String]
   private let timing: NanoTiming
   private let head: NanoHead?
+  private let vocal: VocalHead?
+  var hasVocalHead: Bool { vocal != nil }
   private let mel = CohereMelFrontend()
   private let length: MLMultiArray
   private let short: Branch
@@ -77,6 +79,7 @@ final class FastNano {
     self.vocabulary = vocabulary
     timing = try NanoTiming(directory: folder)
     head = NanoHead.load(from: folder.appendingPathComponent("Draft.bin"))
+    vocal = VocalHead.load(in: folder)
     length = try MLMultiArray(shape: [1], dataType: .int32)
     short = try Branch(encoder: models[0], decoder: models[2], length: length, width: 1792, frames: 224)
     long = try Branch(encoder: models[1], decoder: models[3], length: length, width: 3500, frames: 438)
@@ -129,7 +132,8 @@ final class FastNano {
       guard timingNeeded else { return NanoRolling.Window(tokens: pass.tokens, calls: pass.calls) }
       let text = CohereNanoRunner.convertTokensToText(pass.tokens, vocabulary: vocabulary)
       let times = timing.locate(text: text, layer: layer, frames: valid, durationMs: audio.count / 16)
-      return NanoRolling.Window(tokens: pass.tokens, marks: times, calls: pass.calls)
+      let events = vocal?.events(layer: layer, frames: valid, durationMs: audio.count / 16) ?? []
+      return NanoRolling.Window(tokens: pass.tokens, marks: times, events: events, calls: pass.calls)
     }
   }
 }

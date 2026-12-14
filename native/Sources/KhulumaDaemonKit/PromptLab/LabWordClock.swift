@@ -7,6 +7,8 @@ import FluidAudio
 private final class WordClock {
   private let encoder: MLModel
   private let timer: NanoTiming
+  private let vocal: VocalHead?
+  var hasVocalHead: Bool { vocal != nil }
   private let mel = CohereMelFrontend()
   private let features: MLMultiArray
   private let length: MLMultiArray
@@ -28,6 +30,7 @@ private final class WordClock {
   private init(encoder: MLModel, table: URL) throws {
     self.encoder = encoder
     timer = try NanoTiming(directory: table)
+    vocal = VocalHead.load(in: table)
     features = try MLMultiArray(shape: [1, 128, NSNumber(value: cols)], dataType: .float32)
     guard features.strides[1].intValue == cols, features.strides[2] == 1 else { throw NanoBlockError.invalidModel }
     length = try MLMultiArray(shape: [1], dataType: .int32)
@@ -36,7 +39,7 @@ private final class WordClock {
     ])
   }
 
-  func align(_ audio: [Float], text: String) throws -> [NanoRolling.Mark] {
+  func align(_ audio: [Float], text: String) throws -> (marks: [NanoRolling.Mark], events: [VocalEvent]) {
     guard (160...560_000).contains(audio.count) else { throw NanoBlockError.invalidModel }
     return try autoreleasepool {
       let pointer = features.dataPointer.assumingMemoryBound(to: Float.self)
@@ -47,7 +50,9 @@ private final class WordClock {
         throw NanoBlockError.invalidModel
       }
       let frames = CohereAsrConfig.Model.transcribe2Nano.encoderValidFrames(featureLength: n, encoderSeqLen: 438)
-      return timer.locate(text: text, layer: layer, frames: frames, durationMs: audio.count / 16)
+      let marks = timer.locate(text: text, layer: layer, frames: frames, durationMs: audio.count / 16)
+      let events = vocal?.events(layer: layer, frames: frames, durationMs: audio.count / 16) ?? []
+      return (marks, events)
     }
   }
 }
@@ -67,9 +72,11 @@ package actor LabWordClock {
 
   package func release() { model = nil }
 
-  package func refine(_ words: [LabRecognizer.Word], audio: [Float]) async -> [LabRecognizer.Word] {
+  package func refine(
+    _ words: [LabRecognizer.Word], audio: [Float]
+  ) async -> (words: [LabRecognizer.Word], events: [VocalEvent]?) {
     guard let directory, !disabled, !loading, !words.isEmpty,
-          audio.count >= 8000, audio.count <= 601 * 16_000, !Task.isCancelled else { return words }
+          audio.count >= 8000, audio.count <= 601 * 16_000, !Task.isCancelled else { return (words, nil) }
     do {
       if model == nil {
         loading = true
@@ -77,14 +84,19 @@ package actor LabWordClock {
         let graph = directory.appendingPathComponent("clock-438.mlmodelc")
         model = try await WordClock.load(graph: graph, table: directory)
       }
-      guard let model else { return words }
-      return try Self.refine(words, sampleCount: audio.count) { range, phrase in
+      guard let model else { return (words, nil) }
+      var events: [VocalEvent] = []
+      let refined = try Self.refine(words, sampleCount: audio.count) { range, phrase in
         try Task.checkCancellation()
-        return try model.align(Array(audio[range]), text: phrase)
+        let result = try model.align(Array(audio[range]), text: phrase)
+        let start = range.lowerBound / 16
+        VocalEvent.stitch(result.events, into: &events, offsetMs: start, cutMs: start == 0 ? 0 : start + 2_500)
+        return result.marks
       }
+      return (refined, model.hasVocalHead ? events : nil)
     } catch {
       if !Task.isCancelled { disabled = true }
-      return words
+      return (words, nil)
     }
   }
 
