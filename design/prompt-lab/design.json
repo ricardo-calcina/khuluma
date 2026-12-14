@@ -1,0 +1,26 @@
+{
+  "screen": "Khuluma Lab",
+  "artifact": "../../native/Sources/KhulumaLab/PromptView.swift",
+  "chosen": "r1-prompt.html",
+  "rounds": [
+    {
+      "round": 1,
+      "date": "2026-12-14",
+      "note": "Lead with one editable prompt. Copy includes the exact text in that field, including only the delivery notes the speaker chose. Compare can run a second model on request.",
+      "variants": [
+        {
+          "name": "Prompt first",
+          "file": "r1-prompt.html",
+          "note": "Listen back to an emphasis, edit, then copy. Run a second model on demand.",
+          "width": 730
+        },
+        {
+          "name": "Compare first",
+          "file": "r1-pair.html",
+          "note": "Scan two readings of the same recording together and choose which to edit.",
+          "width": 730
+        }
+      ]
+    }
+  ]
+}

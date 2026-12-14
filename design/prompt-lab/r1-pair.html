@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Khuluma Lab · Compare first</title>
+<style>
+*{box-sizing:border-box}body{font:14px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#fff;color:#23201f;margin:0}
+:root{--rule:#e5e2e0;--tint:#b8401a;--quiet:#6d6662;--panel:#f7f6f4}main{display:flex;flex-direction:column;min-height:555px}
+header,footer,section,article{display:flex;align-items:center;gap:12px}header{background:var(--panel);padding:15px 24px;border-bottom:1px solid var(--rule)}
+header b{font-size:15px}span{flex:1}small{color:var(--quiet);font-size:13px}section{padding:20px 24px}
+section+section{padding-top:0}h2{font:600 19px ui-rounded,system-ui;margin:0}button{color:inherit;font:500 13px system-ui;padding:7px 13px;border:1px solid var(--rule);border-radius:8px;box-shadow:0 1px 2px #0001;background:white}
+.primary,button.on{background:var(--tint);color:white;border-color:var(--tint)}.transport button{padding:6px 10px}.transport{font-variant-numeric:tabular-nums}
+.wave{display:flex;gap:2px;height:44px;align-items:center;flex:1;overflow:hidden}.wave i{width:3px;background:#e3581e;border-radius:2px;flex:1}
+article{align-items:stretch;padding:0 24px;flex:1}article>div{width:100%;padding:0}article>div+div{border-left:1px solid var(--rule);padding-left:20px}
+article header{padding:0 0 14px;background:none;border:0;min-height:48px}
+p{font-size:17px;line-height:1.52;margin:0}mark{background:#fbe7df;border-radius:4px;color:inherit}aside{margin:14px 24px 22px;padding:14px 16px;background:var(--panel);border-radius:13px}
+aside section{padding:0 0 12px}aside p{font-size:14px;line-height:1.5}footer{padding:15px 24px;border-top:1px solid var(--rule)}
+@media(prefers-color-scheme:dark){:root{--rule:#444;--tint:#bc461b;--quiet:#bbb;--panel:#333}body{background:#292929;color:white}button{background:#444}mark{background:#753b23}}
+</style>
+<main>
+<header><b>Khuluma Lab</b><span></span><button>Open audio…</button><button>● &nbsp; Record</button></header>
+<section class="transport"><button>▶</button>0:04 <div class="wave" aria-hidden="true"><script>for(let k=0;k<116;k++){let bar=document.createElement("i");bar.style.height=3+Math.abs(36*Math.sin(k*1.57+.51)*Math.sin(k*.13)*Math.cos(k*.08))+"px";document.currentScript.before(bar)}</script></div> 0:12</section>
+<article>
+<div><header><h2>Parakeet</h2><small>94 ms</small><span></span><button>Selected</button></header>
+<p>That’s <mark>really, really</mark> good. Keep the current version on my Mac. Try the new one in a separate app, and don’t ship it until I’ve tested it.</p></div>
+<div><header><h2>Cohere Nano</h2><small>257 ms</small><span></span><button>Use this</button></header><p>That’s really good. Keep the current version on my Mac. Try the new one in a separate app and don’t ship it until I’ve tested it.</p></div>
+</article>
+<aside><section><b>How I meant it</b><span></span><small>0:01</small><button>▶ &nbsp; Replay</button><button>Pleased &nbsp;⌄</button></section><p>I meant that as praise. I stressed “really, really”.</p></aside>
+<footer><small>Stays on this Mac until you copy.</small><span></span><button class="primary">Copy prompt &nbsp; ⌘↵</button></footer>
+</main></html>
