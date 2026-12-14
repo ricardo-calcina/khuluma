@@ -8,6 +8,7 @@ struct NanoRolling {
     let text: String
     let startMs: Int
     let endMs: Int
+    var reviewMargin: Float? = nil
   }
 
   struct Window: Sendable {
@@ -91,7 +92,8 @@ struct NanoRolling {
         for mark in window.marks where start / 16 + mark.startMs >= cut {
           let at = start / 16 + mark.startMs
           guard at >= (stitched.marks.last?.endMs ?? 0) else { continue }
-          stitched.marks.append(Mark(text: mark.text, startMs: at, endMs: start / 16 + mark.endMs))
+          stitched.marks.append(Mark(
+            text: mark.text, startMs: at, endMs: start / 16 + mark.endMs, reviewMargin: mark.reviewMargin))
         }
       }
       covered = end

@@ -128,10 +128,12 @@ final class FastNano {
       let valid = CohereAsrConfig.Model.transcribe2Nano.encoderValidFrames(
         featureLength: count, encoderSeqLen: branch.frames)
       let draft = proposal.guesses { head?.predict(hiddenStates: hidden, frames: valid) ?? [] }
-      let pass = try branch.decoder.decode(hidden: hidden, valid: valid, draft: draft)
+      let pass = try branch.decoder.decode(hidden: hidden, valid: valid, draft: draft, review: timingNeeded)
       guard timingNeeded else { return NanoRolling.Window(tokens: pass.tokens, calls: pass.calls) }
       let text = CohereNanoRunner.convertTokensToText(pass.tokens, vocabulary: vocabulary)
-      let times = timing.locate(text: text, layer: layer, frames: valid, durationMs: audio.count / 16)
+      let times = timing.locate(
+        text: text, layer: layer, frames: valid, durationMs: audio.count / 16,
+        reviewMargins: pass.reviewMargins(text: text, vocabulary: vocabulary))
       let events = vocal?.events(layer: layer, frames: valid, durationMs: audio.count / 16) ?? []
       return NanoRolling.Window(tokens: pass.tokens, marks: times, events: events, calls: pass.calls)
     }

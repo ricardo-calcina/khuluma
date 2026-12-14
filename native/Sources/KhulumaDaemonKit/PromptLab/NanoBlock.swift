@@ -6,9 +6,57 @@ import Foundation
 /// The lab owns one decoder session per shape. Only the calling actor can
 /// use its scratch arrays. All cache outputs belong to just one utterance.
 final class NanoBlock {
+  /// Difference between the two highest logits. This ranks close calls
+  /// for playback only. It is neither a probability nor an edit.
+  struct Alternative {
+    let token: Int
+    let gap: Float
+
+    static func close(to winner: Int, in scores: UnsafeBufferPointer<Float>) -> Self? {
+      guard scores.indices.contains(winner), scores.count > 1, let ptr = scores.baseAddress else { return nil }
+      var a: Float = -.infinity, b: Float = -.infinity
+      var i: vDSP_Length = 0, j: vDSP_Length = 0
+      if winner > 0 { vDSP_maxvi(ptr, 1, &a, &i, vDSP_Length(winner)) }
+      let next = winner + 1
+      if next < scores.count {
+        vDSP_maxvi(ptr.advanced(by: next), 1, &b, &j, vDSP_Length(scores.count - next))
+      }
+      let gap = scores[winner] - max(a, b)
+      guard gap.isFinite, (0...1).contains(gap) else { return nil }
+      return Self(token: a > b ? Int(i) : next + Int(j), gap: gap)
+    }
+  }
+
   struct Result {
     let tokens: [Int]
     let calls: Int
+    let nearby: [Int: Alternative]
+
+    /// Map accepted token positions to whitespace-delimited words before
+    /// alignment can skip a long identifier or an unpronounceable symbol.
+    /// Abstain for unfamiliar tokenisation, including byte fallback.
+    func reviewMargins(text: String, vocabulary: [Int: String]) -> [Int: Float] {
+      guard !nearby.isEmpty else { return [:] }
+      var words = [String](), margins = [Int: Float]()
+      func key(_ value: String) -> String { value.lowercased().filter { $0.isLetter || $0.isNumber } }
+      for (i, id) in tokens.enumerated() where id > 4 {
+        guard let piece = vocabulary[id], !piece.hasPrefix("<0x") else { return [:] }
+        if piece.hasPrefix("<|") { continue }
+        if piece.hasPrefix("▁") || words.isEmpty {
+          if words.last != "" { words.append("") }
+        }
+        let index = words.count - 1
+        words[index] += piece.replacingOccurrences(of: "▁", with: "")
+        guard let other = nearby[i], let alt = vocabulary[other.token],
+              !alt.hasPrefix("<"), !piece.hasPrefix("<") else { continue }
+        let chosen = key(piece), second = key(alt)
+        guard !chosen.isEmpty, !second.isEmpty, chosen != second else { continue }
+        margins[index] = min(margins[index] ?? .infinity, other.gap)
+      }
+      if words.last == "" { words.removeLast() }
+      guard words.elementsEqual(text.split(whereSeparator: \.isWhitespace), by: { $0 == $1 }) else { return [:] }
+      return margins
+    }
   }
 
   private let model: MLModel
@@ -56,7 +104,7 @@ final class NanoBlock {
       language: CohereAsrConfig.Language(rawValue: "en"), mode: .clean)
   }
 
-  func decode(hidden: MLMultiArray, valid: Int, draft: [Int]) throws -> Result {
+  func decode(hidden: MLMultiArray, valid: Int, draft: [Int], review: Bool = false) throws -> Result {
     guard (1...frames).contains(valid), hidden.dataType == .float16,
           hidden.shape.map(\.intValue) == [1, frames, 1024] else { throw NanoBlockError.invalidModel }
     let crossMask = cross.dataPointer.assumingMemoryBound(to: UInt16.self)
@@ -71,6 +119,7 @@ final class NanoBlock {
     inputs["keep_slots"] = MLFeatureValue(multiArray: keep)
     var search = NanoDraft(prompt: prompt, eos: CohereAsrConfig.SpecialTokens.eosToken, guesses: draft)
     var calls = 0
+    var nearby: [Int: Alternative] = [:]
     while search.consumed < 256 && !search.finished {
       try Task.checkCancellation()
       let block = search.inputs(width: width)
@@ -90,7 +139,18 @@ final class NanoBlock {
           guard maximum.isFinite, index < 16_384 else { throw NanoBlockError.invalidModel }
           predicted.append(Int(index))
         }
+        let first = max(0, prompt.count - search.consumed - 1)
+        let previous = search.tokens.count
         search.accept(predicted, for: block, available: count)
+        if review {
+          // Never inspect the scores of prompt tokens or rejected guesses.
+          for i in previous..<search.tokens.count {
+            let row = first + i - previous
+            guard row < count, predicted[row] == search.tokens[i] else { continue }
+            let scores = UnsafeBufferPointer(start: ptr.advanced(by: row * 16_384), count: 16_384)
+            if let candidate = Alternative.close(to: predicted[row], in: scores) { nearby[i] = candidate }
+          }
+        }
         if !search.finished, search.consumed < 256 {
           for name in initial.keys {
             guard let value = output.featureValue(for: name + "_out"), let array = value.multiArrayValue,
@@ -101,7 +161,7 @@ final class NanoBlock {
       }
       calls += 1
     }
-    return Result(tokens: search.tokens, calls: calls)
+    return Result(tokens: search.tokens, calls: calls, nearby: nearby)
   }
 
   /// Preserve just the confirmed prefix. Rejected cache rows are erased

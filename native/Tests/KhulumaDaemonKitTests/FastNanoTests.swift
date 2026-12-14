@@ -4,6 +4,37 @@ import Testing
 @testable import KhulumaDaemonKit
 
 struct FastNanoTests {
+  @Test func theRunnerUpMayBeOnEitherSideOfTheChosenToken() {
+    func close(_ scores: [Float], winner: Int) -> NanoBlock.Alternative? {
+      scores.withUnsafeBufferPointer { NanoBlock.Alternative.close(to: winner, in: $0) }
+    }
+    #expect(close([4, 3, -1], winner: 0)?.token == 1)
+    #expect(close([3, 1, 3.5], winner: 2)?.token == 0)
+    #expect(close([-2, -0.5, -0.75, -1], winner: 1)?.gap == 0.25)
+    #expect(close([2, 2], winner: 0)?.gap == 0)
+    #expect(close([4, 2.99], winner: 0) == nil)
+    #expect(close([4, 3], winner: 1) == nil)
+    #expect(close([1, .infinity], winner: 1) == nil)
+    #expect(close([1], winner: 0) == nil)
+    #expect(close([1, 2], winner: 2) == nil)
+  }
+
+  @Test func onlyLexicalCompetitorsMarkTheExactWord() {
+    let vocabulary = [
+      5: "▁Try", 6: "▁re", 7: "view", 8: "ing", 9: ".", 10: "▁try", 11: "!",
+      12: "write", 13: "ed", 14: "▁", 15: "<0x30>", 16: "<|end|>",
+    ]
+    let result = NanoBlock.Result(
+      tokens: [5, 6, 7, 8, 9, 14, 14, 5], calls: 1, nearby: [
+        0: .init(token: 10, gap: 0), 2: .init(token: 12, gap: 0.7), 3: .init(token: 13, gap: 0.2),
+        4: .init(token: 11, gap: 0), 7: .init(token: 16, gap: 0),
+      ])
+    #expect(result.reviewMargins(text: "Try reviewing. Try", vocabulary: vocabulary) == [1: 0.2])
+    #expect(result.reviewMargins(text: "Try Try reviewing.", vocabulary: vocabulary).isEmpty)
+    let bytes = NanoBlock.Result(tokens: [15, 7], calls: 1, nearby: [1: .init(token: 12, gap: 0.2)])
+    #expect(bytes.reviewMargins(text: "0view", vocabulary: vocabulary).isEmpty)
+  }
+
   private let prompt = [8, 7, 4, 5, 12, 13]
 
   @Test func theFirstDisagreementInvalidatesTheRestOfABlock() {
@@ -130,11 +161,12 @@ struct FastNanoTests {
       .init(tokens: [1, 2], marks: [
         .init(text: "a", startMs: 0, endMs: 300),
         .init(text: "b", startMs: 700, endMs: 900),
-        .init(text: "c", startMs: 1100, endMs: 1400),
+        .init(text: "c", startMs: 1100, endMs: 1400, reviewMargin: 0.125),
         .init(text: "d", startMs: 1700, endMs: 1900),
       ])
     }
     #expect(reading.marks.map(\.startMs) == [0, 700, 1100, 1700, 2100, 2700])
+    #expect(reading.marks.compactMap(\.reviewMargin) == [0.125, 0.125])
   }
 
   @Test func matchingTheSameWordTwiceNeedsAnInterveningBlank() {

@@ -37,12 +37,14 @@ package actor LabRecognizer {
     package let startMs: Int
     package let endMs: Int
     package let confidence: Float
+    package let reviewMargin: Float?
 
-    package init(text: String, startMs: Int, endMs: Int, confidence: Float) {
+    package init(text: String, startMs: Int, endMs: Int, confidence: Float, reviewMargin: Float? = nil) {
       self.text = text
       self.startMs = startMs
       self.endMs = endMs
       self.confidence = confidence
+      self.reviewMargin = reviewMargin
     }
   }
 
@@ -234,7 +236,7 @@ package actor LabRecognizer {
       }
       // Forced alignment estimates positions, never recognition confidence.
       let marks = final ? pass.marks.map {
-        Word(text: $0.text, startMs: $0.startMs, endMs: $0.endMs, confidence: -1)
+        Word(text: $0.text, startMs: $0.startMs, endMs: $0.endMs, confidence: -1, reviewMargin: $0.reviewMargin)
       } : []
       return Reading(
         text: CohereNanoRunner.convertTokensToText(pass.tokens, vocabulary: runner.vocabulary), words: marks,

@@ -327,6 +327,23 @@ struct PromptLabTests {
     #expect(lab.text == before && lab.undoTitle == nil)
   }
 
+  @Test func nanoCanSuggestAReplayWithoutGuessingAnEdit() {
+    let paths = LabPaths(support: TestFixtures.root)
+    let text = "No. Keep the line at 7."
+    let gaps: [Float] = [0.65, .nan, 0.1, 1.01, 0.25, 0.31]
+    let words = zip(text.split(separator: " "), gaps).enumerated().map { i, pair in
+      LabRecognizer.Word(text: String(pair.0), startMs: i * 400, endMs: i * 400 + 240,
+                         confidence: -1, reviewMargin: pair.1)
+    }
+    let reading = LabRecognizer.Reading(text: text, words: words, inferenceMs: 5, reused: 0, decoded: 1)
+    let prompt = PromptDraft.make(reading, model: .fastNano, paths: paths, hints: [])
+    #expect(prompt.text == text && prompt.lessCertain == [5, 0])
+    #expect(PromptDraft.make(reading, model: .nano, paths: paths, hints: []).lessCertain.isEmpty)
+    let review = LabReview(samples: [], draft: prompt, profile: nil)
+    #expect(review.passages.map(\.label) == ["No", "7"])
+    #expect(review.passages.map(\.id) == [0, 5])
+  }
+
   @Test func uncertaintyOnlyOffersPlaybackOfTheAlignedWords() async throws {
     let (lab, _, url) = try labelledTake()
     defer { lab.shutdown() }

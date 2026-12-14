@@ -123,16 +123,18 @@ struct NanoTiming {
     return zip(lower, upper).map { $0...$1 }
   }
 
-  func locate(text: String, layer: MLMultiArray, frames: Int, durationMs: Int) -> [NanoRolling.Mark] {
+  func locate(
+    text: String, layer: MLMultiArray, frames: Int, durationMs: Int, reviewMargins: [Int: Float] = [:]
+  ) -> [NanoRolling.Mark] {
     guard (1...438).contains(frames), layer.dataType == .float16,
           layer.shape.count == 3, layer.shape[0] == 1, layer.shape[1].intValue >= frames,
           layer.shape[2].intValue == Self.columns, layer.strides[1].intValue == Self.columns,
           layer.strides[2] == 1, !text.isEmpty, text.utf8.count <= 8192 else { return [] }
 
     var rows = [Self.blank], byLabel = [Self.blank: 0]
-    var spans = [(String, Int, Int)]()
+    var spans = [(String, Int, Int, Float?)]()
     var sequence = [Int]()
-    for part in text.split(whereSeparator: \.isWhitespace) {
+    for (index, part) in text.split(whereSeparator: \.isWhitespace).enumerated() {
       let word = String(part)
       let start = sequence.count
       for code in labels(word) {
@@ -140,7 +142,7 @@ struct NanoTiming {
         if let row = byLabel[code] { sequence.append(row) }
       }
       guard sequence.count <= 2 * frames else { return [] }
-      if sequence.count > start { spans.append((word, start, sequence.count - 1)) }
+      if sequence.count > start { spans.append((word, start, sequence.count - 1, reviewMargins[index])) }
     }
     guard !sequence.isEmpty else { return [] }
     let repeats = zip(sequence, sequence.dropFirst()).filter(==).count
@@ -176,11 +178,11 @@ struct NanoTiming {
     }
     guard let align = Self.path(scores: scores, columns: n, labels: sequence, blank: 0) else { return [] }
     let length = 80 / copies
-    return spans.compactMap { word, first, last in
+    return spans.compactMap { word, first, last, gap in
       let a = align[first].lowerBound * length
       let b = min(durationMs, (align[last].upperBound + 1) * length)
       guard a < b, b - a <= 2000 else { return nil }
-      return NanoRolling.Mark(text: word, startMs: a, endMs: b)
+      return NanoRolling.Mark(text: word, startMs: a, endMs: b, reviewMargin: gap)
     }
   }
 }

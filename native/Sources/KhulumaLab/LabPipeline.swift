@@ -127,16 +127,24 @@ struct PromptDraft: Sendable {
     let words = reading.words.map {
       PromptComparison.TimedWord(text: $0.text, startMs: $0.startMs, endMs: $0.endMs)
     }
-    // Rank only for optional playback. A low confidence score cannot
-    // change any text or launch another recognizer.
-    let lessCertain = reading.words.indices.filter { i in
+    // Rank within the selected recogniser only. A small gap between
+    // competing Nano tokens suggests a replay, never a replacement.
+    let lessCertain = reading.words.indices.compactMap { i -> (Int, Float)? in
       let word = reading.words[i]
-      return (0...0.5).contains(word.confidence) && word.text.count >= 3
-        && !["and", "the", "for", "umm", "erm", "uhh"].contains(word.text.lowercased())
-    }.sorted { reading.words[$0].confidence < reading.words[$1].confidence }
+      let value = word.text.lowercased().filter { $0.isLetter || $0.isNumber }
+      guard !value.isEmpty, !["and", "the", "for", "umm", "erm", "uhh"].contains(value) else { return nil }
+      if model == .fastNano {
+        guard let gap = word.reviewMargin, gap.isFinite, (0...1).contains(gap),
+              value.count >= 3 || value.allSatisfy(\.isNumber) || ["no", "on", "go"].contains(value)
+        else { return nil }
+        return (i, gap)
+      }
+      guard !model.isNano, (0...0.5).contains(word.confidence), word.text.count >= 3 else { return nil }
+      return (i, word.confidence)
+    }.sorted { $0.1 < $1.1 }
     return Self(
       model: model, original: prompt.isEmpty ? "" : spoken, text: prompt, words: words,
-      lessCertain: Array(lessCertain.prefix(12)),
+      lessCertain: lessCertain.prefix(12).map(\.0),
       inferenceMs: reading.inferenceMs, cleanupMs: Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6,
       reused: reading.reused, edits: edits, localSpellings: applied, voiceEdited: edited,
       vocalEvents: reading.vocalEvents)
