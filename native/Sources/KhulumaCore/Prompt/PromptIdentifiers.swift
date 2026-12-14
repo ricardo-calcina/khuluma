@@ -77,8 +77,12 @@ public enum PromptIdentifiers {
           j += 1
         }
         if let (last, name) = match {
-          let span = parts[i].range.lowerBound..<parts[last].range.upperBound
-          if text[span] != name { edits.append((span, name)) }
+          if let start = spellingStart(
+            parts, at: i, name: name, text: text, after: edits.last?.0.upperBound ?? text.startIndex
+          ) {
+            let span = start..<parts[last].range.upperBound
+            if text[span] != name { edits.append((span, name)) }
+          }
           i = last + 1
         } else { i += 1 }
       }
@@ -119,6 +123,48 @@ public enum PromptIdentifiers {
     }
     result += text[cursor...]
     return (result, edits.count)
+  }
+
+  /// Fold a spoken case instruction into a project name only when the
+  /// supplied spelling actually satisfies it. Keep conflicting and
+  /// negated instructions intact for the person reviewing the prompt.
+  private static func spellingStart(
+    _ parts: [Part], at index: Int, name: String, text: String, after cursor: String.Index
+  ) -> String.Index? {
+    let start = parts[index].range.lowerBound
+    guard index >= 1 else { return start }
+    let one = parts[index - 1].word
+    let two = index >= 2 ? parts[index - 2].word + " " + one : ""
+    let style: String
+    let count: Int
+    switch two {
+    case "all caps", "upper case", "pascal case", "camel case":
+      style = two.replacingOccurrences(of: " ", with: "")
+      count = 2
+    default:
+      guard ["uppercase", "pascalcase", "camelcase"].contains(one) else { return start }
+      style = one
+      count = 1
+    }
+    let first = parts[index - count].range.lowerBound
+    guard first >= cursor else { return start }
+    let clause = text[..<first].suffix(160)
+      .split(whereSeparator: { $0.isNewline || marks.contains($0) })
+      .last ?? ""
+    let negative = clause.lowercased().split { !$0.isLetter && $0 != "'" && $0 != "’" }
+      .contains { protected.contains(String($0)) || $0.hasSuffix("n't") || $0.hasSuffix("n’t") || $0 == "avoid" }
+    guard !negative else { return nil }
+    switch style {
+    case "allcaps", "uppercase":
+      guard name.contains("_"), name.allSatisfy({ $0.isUppercase || $0.isNumber || $0 == "_" })
+      else { return nil }
+    default:
+      guard name.allSatisfy({ $0.isLetter || $0.isNumber }),
+            name.contains(where: \.isLowercase), name.dropFirst().contains(where: \.isUppercase),
+            name.first?.isUppercase == (style == "pascalcase")
+      else { return nil }
+    }
+    return first
   }
 
   private static func valid(_ name: String) -> Bool {

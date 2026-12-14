@@ -46,4 +46,38 @@ struct PromptIdentifiersTests {
     #expect(PromptIdentifiers.apply(["GitHub"], to: long).applied == 0)
     #expect(PromptIdentifiers.apply(Array(repeating: "NotHere", count: 40) + ["GitHub"], to: "Git hub").applied == 0)
   }
+
+  @Test func anExplicitCaseInstructionCanBecomeTheVerifiedProjectName() {
+    let result = PromptIdentifiers.apply(
+      ["EDGE_HOST", "API_V2_PORT", "openPanel", "BuildCache", "--plan"],
+      to: """
+        Use all caps edge underscore host and uppercase API_V2_PORT.
+        Check camel case open panel. PascalCase build cache.
+        Use double dash plan, not dash p.
+        """)
+    #expect(result.text == """
+      Use EDGE_HOST and API_V2_PORT.
+      Check openPanel. BuildCache.
+      Use --plan, not dash p.
+      """)
+    #expect(result.applied == 5)
+  }
+
+  @Test func conflictingStylesAndNegationsStayLiteral() {
+    let text = """
+      Don't make it all caps edge underscore host. Never use camel case test run.
+      Avoid upper case edge underscore host. Do not use Pascal case test run.
+      Uppercase test run. Pascal case other task. All caps API.
+      “All caps edge underscore host” or "camel case other task".
+      """
+    let result = PromptIdentifiers.apply(["EDGE_HOST", "TestRun", "otherTask", "API"], to: text)
+    #expect(result.text == text && result.applied == 0)
+    let prose = "All caps. Edge underscore host. Keep all caps in this heading."
+    #expect(PromptIdentifiers.apply(["EDGE_HOST"], to: prose).text == "All caps. EDGE_HOST. Keep all caps in this heading.")
+  }
+
+  @Test func anOverlappingHintCannotConsumeAnEarlierReplacement() {
+    let result = PromptIdentifiers.apply(["AllCaps", "TEST_KEY"], to: "Use all caps test underscore key.")
+    #expect(result.text == "Use AllCaps TEST_KEY." && result.applied == 2)
+  }
 }
