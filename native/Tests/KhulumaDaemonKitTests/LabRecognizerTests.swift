@@ -4,6 +4,29 @@ import Testing
 @testable import KhulumaDaemonKit
 
 struct LabRecognizerTests {
+  @Test func quickNanoSkipsMissedCheckpointsButKeepsCompleteWindows() {
+    let audio = [Float](repeating: 1, count: 65 * 16_000)
+    var plan = NanoRolling()
+    let times = [4_500, 11_000, 17_750, 23_500, 29_250, 35_000, 41_000, 47_750, 53_500, 59_250, 65_000]
+    for ms in times {
+      #expect(plan.nextPreview == ms * 16)
+      _ = plan.read(Array(audio.prefix(ms * 16)), final: false, vocabulary: [:]) { _, _ in
+        .init(tokens: [9])
+      }
+    }
+    let final = plan.read(audio, final: true, vocabulary: [:]) { _, _ in .init(tokens: []) }
+    #expect(final.hits == 2 && final.misses == 0)
+    // A busy engine can delay a timer until the next checkpoint is near.
+    _ = plan.read(Array(audio.prefix(10_900 * 16)), final: false, vocabulary: [:]) { _, _ in
+      .init(tokens: [11])
+    }
+    #expect(plan.nextPreview == 17_750 * 16)
+    _ = plan.read(Array(audio.prefix(34_500 * 16)), final: false, vocabulary: [:]) { _, _ in
+      .init(tokens: [11])
+    }
+    #expect(plan.nextPreview == 35_000 * 16)
+  }
+
   @Test func aPreviewStopsBeforeEvictingTheStartOfLongSpeech() {
     var plan = ParakeetPreview()
     #expect(LabRecognizer.firstPreview(for: .ultra) == 246_400)
@@ -23,7 +46,7 @@ struct LabRecognizerTests {
   }
 
   @Test func unchangedNanoWindowsDecodeOnceIncludingExactBoundaries() throws {
-    var cache = NanoRolling(width: 7, hop: 6, interval: nil)
+    var cache = NanoRolling(width: 7, hop: 6, previews: [])
     var seen: [[Float]] = []
     func decode(_ a: [Float]) -> [Int] {
       seen.append(a)
@@ -49,7 +72,7 @@ struct LabRecognizerTests {
   }
 
   @Test func changedOrShortenedAudioInvalidatesTheEntireNanoPrefix() throws {
-    var cache = NanoRolling(width: 7, hop: 6, interval: nil)
+    var cache = NanoRolling(width: 7, hop: 6, previews: [])
     var samples = (1...13).map(Float.init)
     _ = try cache.read(samples, final: false, vocabulary: [:]) { [Int($0[0])] }
     samples[0] = 42
@@ -61,7 +84,7 @@ struct LabRecognizerTests {
 
   @Test func failedPreviewDoesNotPoisonTheFinalNanoPass() throws {
     struct SimulatedError: Error {}
-    var cache = NanoRolling(width: 7, hop: 6, interval: nil)
+    var cache = NanoRolling(width: 7, hop: 6, previews: [])
     let samples = (1...19).map(Float.init)
     _ = try cache.read(Array(samples.prefix(7)), final: false, vocabulary: [:]) { _ in [1] }
     #expect(throws: SimulatedError.self) {

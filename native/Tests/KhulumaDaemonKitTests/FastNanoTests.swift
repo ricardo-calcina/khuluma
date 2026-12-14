@@ -124,7 +124,7 @@ struct FastNanoTests {
   }
 
   @Test func noPartialWordOrChangedSampleCanBypassFinalRecognition() {
-    var plan = NanoRolling(width: 8, hop: 6, interval: 3)
+    var plan = NanoRolling(width: 8, hop: 6, previews: [3, 6], minGap: 0)
     let words = [1, 2, 3, 4]
     var seen = [[Int]]()
     func decode(_ samples: [Float], _ guesses: [Int]) -> NanoRolling.Window {
@@ -151,7 +151,7 @@ struct FastNanoTests {
   }
 
   @Test func aFailedSecondWindowCannotCommitAFailedPreview() throws {
-    var cache = NanoRolling(width: 8, hop: 6, interval: 3)
+    var cache = NanoRolling(width: 8, hop: 6, previews: [3, 6], minGap: 0)
     let audio = (1...13).map(Float.init)
     var failed = false
     do {

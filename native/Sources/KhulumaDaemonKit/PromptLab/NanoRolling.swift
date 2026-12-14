@@ -29,8 +29,12 @@ struct NanoRolling {
 
   private let width: Int
   private let hop: Int
-  // With no preview interval, regular Nano only runs complete windows.
-  private let interval: Int?
+  // Give the speaker a first reading promptly, then spend fewer
+  // passes revisiting partial audio. The last short pass finishes just
+  // before 17.92 s so a 50 ms capture tick can still use the small model.
+  private static let checkpoints = [4_500, 11_000, 17_750, 23_500, 29_250].map { $0 * 16 }
+  private let previews: [Int]
+  private let minGap: Int
   private var seen = [Float]()
   private var stable = Window(tokens: [])
   private var completed = 0
@@ -38,16 +42,21 @@ struct NanoRolling {
 
   init(width: Int = Int(CohereAsrConfig.maxAudioSeconds) * CohereAsrConfig.sampleRate,
        hop: Int = Int(CohereAsrConfig.chunkHopSeconds) * CohereAsrConfig.sampleRate,
-       interval: Int? = 72_000) {
-    precondition(hop > 0 && hop <= width && (interval ?? 1) > 0)
+       previews: [Int] = NanoRolling.checkpoints, minGap: Int = 32_000) {
+    precondition(hop > 0 && hop <= width && minGap >= 0)
     self.width = width
     self.hop = hop
-    self.interval = interval
+    self.previews = previews
+    self.minGap = minGap
   }
 
   var nextPreview: Int {
-    let end = completed * hop + width
-    return interval.map { min(end, seen.count + $0) } ?? end
+    let start = completed * hop
+    // A late tick or the five seconds of overlap can put us beyond a
+    // checkpoint. Skip it, but never miss a complete immutable window.
+    let elapsed = seen.count - start
+    let due = previews.first { $0 > elapsed + minGap } ?? width
+    return start + min(due, width)
   }
 
   /// Standard Nano has no proposed tokens or word timings.
@@ -64,7 +73,7 @@ struct NanoRolling {
     decode: ([Float], [Int]) throws -> Window
   ) rethrows -> Reading {
     if !seen.isEmpty && !samples.starts(with: seen) {
-      self = Self(width: width, hop: hop, interval: interval)
+      self = Self(width: width, hop: hop, previews: previews, minGap: minGap)
     }
     var stitched = stable
     var count = completed
@@ -77,7 +86,7 @@ struct NanoRolling {
     while covered < samples.count {
       let start = count * hop
       let end = min(start + width, samples.count)
-      if !final && interval == nil && end - start < width { break }
+      if !final && previews.isEmpty && end - start < width { break }
       let window = try decode(Array(samples[start..<end]), draft)
       passes += 1
       predictions += window.calls
@@ -107,7 +116,7 @@ struct NanoRolling {
     }
     let hits = completed
     if !final {
-      seen = interval == nil ? Array(samples.prefix(covered)) : samples
+      seen = previews.isEmpty ? Array(samples.prefix(covered)) : samples
       completed = count
       stable = lastFull
       partial = draft

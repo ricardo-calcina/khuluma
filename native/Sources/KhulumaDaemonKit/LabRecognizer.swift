@@ -93,12 +93,12 @@ package actor LabRecognizer {
   private var busy = false
   private var recording: UUID?
   private var context: BatchWindowReuseContext?
-  private var nanoWindows = NanoRolling(interval: nil)
+  private var nanoWindows = NanoRolling(previews: [])
   private var previewPlan = ParakeetPreview()
 
   package static func firstPreview(for model: Model) -> Int {
     switch model {
-    case .nano: NanoRolling(interval: nil).nextPreview
+    case .nano: NanoRolling(previews: []).nextPreview
     case .fastNano: NanoRolling().nextPreview
     case .parakeet, .ultra: ParakeetPreview.firstSample
     }
@@ -172,7 +172,7 @@ package actor LabRecognizer {
   private func reset() {
     recording = nil
     context = nil
-    nanoWindows = loaded == .fastNano ? NanoRolling() : NanoRolling(interval: nil)
+    nanoWindows = loaded == .fastNano ? NanoRolling() : NanoRolling(previews: [])
     previewPlan = ParakeetPreview()
   }
 
