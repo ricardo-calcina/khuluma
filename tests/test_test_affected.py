@@ -89,9 +89,21 @@ class Selection(unittest.TestCase):
 
     def test_protocol_reaches_both_ends(self):
         p = plan("native/Sources/KhulumaProtocol/DaemonProtocol.swift")
-        self.assertEqual(p.full_targets, {"KhulumaCoreTests", "KhulumaDaemonKitTests"})
+        self.assertEqual(p.full_targets, set(ta.TARGETS))
         self.assertEqual(p.products, set(ta.PRODUCTS))
         self.assertFalse(p.swift_full)
+
+    def test_prompt_lab(self):
+        for path in ("native/Sources/KhulumaLab/PromptView.swift", "tools/build-prompt-lab.sh"):
+            p = plan(path)
+            self.assertEqual(p.products, {"KhulumaLab"})
+            self.assertEqual(p.full_targets, {"KhulumaLabTests"})
+            self.assertFalse(p.snapshot)
+            self.assertFalse(p.swift_full)
+        for path in (CORE + "Prompt/PromptComparison.swift", "native/Sources/KhulumaDaemonKit/LabRecognizer.swift"):
+            self.assertIn("KhulumaLabTests", plan(path).full_targets)
+        self.assertIn("python3 -B tests/test_prompt_spelling_training.py",
+                      plan("tools/prompt-lab/train-spellings.py").commands)
 
     def test_cli_kit_and_live_sim(self):
         p = plan("native/Sources/KhulumaCLIKit/FileCommandRunner.swift")

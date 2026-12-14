@@ -34,8 +34,9 @@ APP_SRC = "native/Sources/Khuluma/"
 TEST_DIR = "native/Tests/"
 CORE_T = "KhulumaCoreTests"
 DK_T = "KhulumaDaemonKitTests"
-TARGETS = (CORE_T, DK_T)
-PRODUCTS = ("Khuluma", "khulumad", "khuluma-cli", "khuluma-live-sim")
+LAB_T = "KhulumaLabTests"
+TARGETS = (CORE_T, DK_T, LAB_T)
+PRODUCTS = ("Khuluma", "khulumad", "khuluma-cli", "khuluma-live-sim", "KhulumaLab")
 SNAPSHOT_DIR = NATIVE / ".build" / "khuluma-snapshots"
 SNAPSHOT_PREV = NATIVE / ".build" / "khuluma-snapshots.prev"
 PLUGIN_DIR = "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing"
@@ -444,6 +445,19 @@ def classify(path: str, plan: Plan, repo: Repo) -> bool:
         plan.snapshot = True
         return why("app UI", "build Khuluma + snapshots (no test target imports Khuluma)")
 
+    if path.startswith("native/Sources/KhulumaLab/") or path == "tools/build-prompt-lab.sh":
+        plan.products.add("KhulumaLab")
+        plan.full_targets.add(LAB_T)
+        return why("prompt lab", f"build KhulumaLab + {LAB_T}")
+
+    if path == "tools/prompt-lab/train-spellings.py":
+        plan.cmd("python3 -B tests/test_prompt_spelling_training.py")
+        return why("prompt lab", "check the offline spelling trainer")
+
+    if path.startswith(CORE_SRC + "Prompt/") or path == "native/Sources/KhulumaDaemonKit/LabRecognizer.swift":
+        plan.full_targets.add(LAB_T)
+        plan.products.add("KhulumaLab")
+
     if path.startswith(CORE_SRC):
         plan.products |= {"Khuluma", "khuluma-cli", "khuluma-live-sim"}
         if path.startswith(CORE_STATS):
@@ -471,9 +485,9 @@ def classify(path: str, plan: Plan, repo: Repo) -> bool:
     if path.startswith("native/Sources/KhulumaProtocol/"):
         # The wire types both ends speak: the daemon, the app's DaemonClient
         # and every binary that links either.
-        plan.full_targets |= {CORE_T, DK_T}
+        plan.full_targets |= set(TARGETS)
         plan.products |= set(PRODUCTS)
-        return why("protocol", f"wire types → all {CORE_T} + all {DK_T} + every product")
+        return why("protocol", "wire types → every test target and product")
 
     if path.startswith("native/Sources/KhulumaDaemonKit/"):
         plan.full_targets.add(DK_T)
