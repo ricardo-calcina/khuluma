@@ -23,9 +23,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-import coremltools as ct
-from coremltools.proto import FeatureTypes_pb2, MIL_pb2, Model_pb2
-
 SOURCE = (Path.home() / "Library/Application Support/FluidAudio/Models"
           / "cohere-transcribe-2.0-nano/q8/cohere_decoder_cache_external_v3.mlmodelc")
 CACHE = Path.home() / "Library/Application Support/Khuluma/models/Nano-224x256-v1.mlmodelc"
@@ -61,6 +58,8 @@ def dtype(name):
 
 
 def set_type(target, kind, dims):
+    from coremltools.proto import MIL_pb2
+
     tensor = target.tensorType
     tensor.dataType = MIL_pb2.DataType.Value(dtype(kind))
     tensor.rank = len(dims)
@@ -91,10 +90,14 @@ def constant(target, kind, dims, raw):
         raise ValueError(kind)
 
 
-def compact_spec(lines, encoder):
+def compact_spec(lines, encoder, *, preserve_shapes=False):
+    from coremltools.proto import FeatureTypes_pb2, Model_pb2
+
     # Three stride-two stages precede the 438-row audio axis. The decoder
     # only sees that last axis. All 256 self-attention slots stay intact.
     sizes = {3500: 1792, 1750: 896, 875: 448, 438: 224} if encoder else {438: 224}
+    if preserve_shapes:
+        sizes = {}
     tables = {}
 
     def shape(dims):
@@ -127,7 +130,7 @@ def compact_spec(lines, encoder):
         for item in re.split(r", (?=\w+ = tensor<(?!uint64))", attrs):
             key, value = item.split(" = ", 1)
             kind, dims, raw = re.fullmatch(r"tensor<(\w+), (\[[\d, ]*\])>\((.*)\)", value).groups()
-            if encoder and key == "val" and name == "var_92":
+            if encoder and not preserve_shapes and key == "val" and name == "var_92":
                 raw = str(list(range(sizes[3500])))
             elif kind == "int32" and raw.startswith("[") and (encoder or raw == "[1, 438, 8, 128]"):
                 raw = str(shape(raw))
@@ -169,6 +172,8 @@ def shorten_tables(package, original, tables):
 
 
 def main():
+    import coremltools as ct
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--encoder", action="store_true", help="Prepare the short encoder instead")
     parser.add_argument("--output", type=Path)
