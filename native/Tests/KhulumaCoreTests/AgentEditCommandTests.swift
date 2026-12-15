@@ -15,10 +15,13 @@ import Testing
   }
 
   @Test func finderOpensSecondarySettings() {
-    for query in ["menu figures", "last 7 days", "typing speed"] {
-      #expect(SettingTopic.find(query).first?.disclosure == "Menu statistics")
+    for query in ["menu figures", "last 7 days"] {
+      #expect(SettingTopic.find(query).first?.page == "Theme")
+      #expect(SettingTopic.find(query).first?.card == "Menu bar")
+      #expect(SettingTopic.find(query).first?.disclosure == nil)
     }
-    #expect(SettingTopic.find("elapsed time").first?.disclosure == "Appearance and position")
+    #expect(SettingTopic.find("typing speed").first?.card == "Stats")
+    #expect(SettingTopic.find("elapsed time").first?.page == "Indicator")
   }
 
   @Test func finderMatchesTheActualAllowlistAndProtectsPrivateControls() throws {

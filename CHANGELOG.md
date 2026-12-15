@@ -6,9 +6,10 @@
 
 ## Unreleased
 
-- The recording indicator now defaults to a Terracotta outer glow. Under Recording → Appearance and position, choose Solid edge, Outer glow, Inner glow or Recessed and a preset or custom hex colour. Monochrome keeps a silver border and holiday scenes keep their colours.
-- Choose Round face, Silhouette or Word under Recording for the horizontal transcribing indicator. A green tick (silver in Monochrome) pulses inward after sending.
-- Adjust the Auto-send delay in Delivery from 150 to 1,000 ms. Reset returns to 300 ms.
+- Settings now groups pages under Dictation, Appearance and System. Indicator, Theme, Labs and Diagnostics have dedicated pages. Search still recognises Delivery, Advanced and Cloud.
+- The recording indicator now defaults to a Terracotta outer glow. Under Indicator → Style, choose Solid edge, Outer glow, Inner glow or Recessed and a preset or custom hex colour. Monochrome keeps a silver border and holiday scenes keep their colours.
+- Choose Round face, Silhouette or Word under Indicator for the horizontal transcribing indicator. A green tick (silver in Monochrome) pulses inward after sending.
+- Adjust the Auto-send delay in Paste & send from 150 to 1,000 ms. Reset returns to 300 ms.
 
 - Try **Game mode** in Labs to pair a prompt with named WAV clips. Play and adjust each cut before pasting.
 - Use **Whole WAV** in Labs to attach one recording with no transcript. Both experiments are off until you start a take. Pasting into T3 Code can upload the audio immediately, even without sending.

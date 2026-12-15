@@ -52,8 +52,7 @@ extension SettingsView {
       }
       if model.provider == "elevenlabs", model.config?.transcription.keyAvailable != true {
         SettingsRow("Scribe needs an ElevenLabs key.", warning: true) {
-          Button("Open Cloud") { model.page = .cloud }
-            .fixedSize()
+          Text("Add it under Cloud transcription below.").foregroundStyle(.secondary)
         }
       }
     }
@@ -88,6 +87,7 @@ extension SettingsView {
         }
       }
     }
+    cloud
   }
 
   /// Scribe and Cohere take a language; Parakeet is multilingual on its own.

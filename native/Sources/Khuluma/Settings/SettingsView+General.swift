@@ -3,16 +3,6 @@ import SwiftUI
 
 extension SettingsView {
   @ViewBuilder var general: some View {
-    SettingsCard("Appearance") {
-      SettingsRow("Window theme",
-                  first: true, stacked: true) {
-        KhulumaSegments(label: "Window theme",
-                        options: AppTheme.allCases.map { (value: $0, title: $0.title) },
-                        selection: Binding(get: { model.appTheme }, set: model.selectAppTheme),
-                        compact: true, maxWidth: Self.controlWidth)
-          .help("Default follows your Mac’s light or dark appearance.")
-      }
-    }
     SettingsCard("Startup") {
       SettingsRow("Start at login", first: true) {
         Toggle("Start at login", isOn: Binding(
@@ -33,31 +23,6 @@ extension SettingsView {
           get: { model.dockIconPreference == .always }, set: model.setShowDockIcon))
           .labelsHidden()
           .help("Keep Khuluma in the Dock when its window is closed.")
-      }
-    }
-    SettingsCard("Menu bar and Stats") {
-      SettingsRow("Icon style", first: true) {
-        KhulumaSegments(label: "Menu bar icons",
-                        options: StatusIconTheme.allCases.map { (value: $0, title: $0.title) },
-                        selection: Binding(get: { model.iconTheme }, set: model.selectIconTheme),
-                        compact: true, maxWidth: Self.controlWidth)
-          .help("Full emblem keeps the symbol visible while recording and processing.")
-      }
-      details("Menu statistics", summary: "\(model.menuFigures.title) · \(model.history.typingWpm) WPM") {
-        SettingsRow("Menu figures", first: true) {
-          KhulumaSegments(label: "Menu figures",
-                          options: MenuFigures.allCases.map { (value: $0, title: $0.title) },
-                          selection: Binding(get: { model.menuFigures }, set: model.selectMenuFigures),
-                          compact: true, maxWidth: Self.controlWidth)
-            .help("Words, time saved and words per minute in the menu cover all time or today.")
-        }
-        SettingsRow("Show last 7 days in menu") {
-          Toggle("Show last 7 days in menu", isOn: Binding(get: { model.menuShowsWeek }, set: model.setMenuShowsWeek))
-            .labelsHidden()
-        }
-        SettingsRow("Typing speed", note: "For time saved in Stats.") {
-          TypingSpeedField(model: model)
-        }
       }
     }
     SettingsCard("History") {
@@ -83,6 +48,11 @@ extension SettingsView {
                         accessibilityLabel: "Keep audio for",
                         onSelect: { model.save("history.audio_retention_days", $0) })
           .disabled(!model.editable)
+      }
+    }
+    SettingsCard("Stats") {
+      SettingsRow("Typing speed", note: "For time saved in Stats.", first: true) {
+        TypingSpeedField(model: model)
       }
     }
   }

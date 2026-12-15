@@ -13,7 +13,7 @@ import Testing
   static let unlisted: Set<String> = [
     "General/Needs approval",
     "Transcription/Scribe needs an ElevenLabs key.",
-    "Delivery/No app rules",
+    "Paste & send/No app rules",
     "Text/Tagger model",
   ]
 
@@ -37,7 +37,7 @@ import Testing
       pages = SettingsCatalogTests.matches(#"case \.\w+: "([^"]+)""#, in: String(all[titleStart.upperBound..<titleEnd.lowerBound]))
     }
 
-    func pageFiles(_ page: String) -> [String] { files.keys.filter { $0.contains(page) }.sorted() }
+    func pageFiles(_ page: String) -> [String] { files.keys.filter { $0.contains(page == "Paste & send" ? "Delivery" : page) }.sorted() }
     func text(_ page: String) -> String { pageFiles(page).compactMap { files[$0] }.joined(separator: "\n") }
   }
 
@@ -56,6 +56,16 @@ import Testing
   @Test func cleanupSearchOpensThePreset() {
     #expect(SettingTopic.find("Remove fillers and repeats").first?.key == "cleanup.level")
     #expect(!SettingTopic.find("cleanup.enabled").contains { $0.key == "cleanup.enabled" })
+  }
+
+  @Test func groupedDestinations() {
+    for (query, page) in [("Border colour", "Indicator"), ("Window theme", "Theme"),
+                          ("Scratchpad", "Labs"), ("Developer mode", "Labs"),
+                          ("Auto-send", "Paste & send"), ("Delivery", "Paste & send"),
+                          ("Advanced", "Diagnostics"), ("Cloud", "Transcription"),
+                          ("Typing speed", "General"), ("Learn from corrections", "Text")] {
+      #expect(SettingTopic.find(query).first?.page == page, "Wrong destination for \(query)")
+    }
   }
 
   @Test func pagesMatchTheSidebar() throws {

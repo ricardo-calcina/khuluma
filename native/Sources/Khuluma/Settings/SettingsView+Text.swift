@@ -5,58 +5,20 @@ extension SettingsView {
   @ViewBuilder var text: some View {
     dictationCard
     cleanupCard
-  }
-
-  private func toolSummary(_ names: [String]) -> String {
-    switch names.count {
-    case 0: return "All off"
-    case 3: return "All three on"
-    default: return names.joined(separator: ", ")
-    }
+    spellingCard
   }
 
   private var dictationCard: some View {
-    let enabled = [
-      model.scratchpadEnabled ? "Scratchpad" : nil,
-      model.developerMode ? "Developer mode" : nil,
-      model.learnCorrections ? "Learning" : nil
-    ].compactMap { $0 }
-    return SettingsCard("Voice editing") {
+    SettingsCard("Voice editing") {
       SettingsRow("Sentence undo", note: "Pause around “Dictation undo” to remove the previous sentence. The original stays in History.", first: true) {
         Toggle("Sentence undo", isOn: Binding(get: { model.voiceEditing }, set: model.setVoiceEditing))
           .labelsHidden().disabled(!model.editable)
-      }
-      SettingsRow("Smart cleanup",
-                  note: "A local model removes restarts and natural corrections. "
-                    + smartCleanupNote) {
-        Toggle("Smart cleanup", isOn: Binding(get: { model.smartCleanup }, set: model.setSmartCleanup))
-          .labelsHidden()
-          .disabled(!model.editable)
-      }
-      // Disclosed: the model's state only matters once Smart cleanup is on.
-      if model.smartCleanup {
-        smartCleanupModelRow
       }
       SettingsRow("Spoken formatting", note: "Say “new line” or “new paragraph”.") {
         Toggle("Spoken formatting",
                isOn: setting("clean.spoken_formatting", model.config?.cleanup.spokenFormattingEnabled ?? false))
           .labelsHidden()
           .disabled(!model.editable)
-      }
-      details("Dictation tools", summary: toolSummary(enabled)) {
-        SettingsRow("Scratchpad", note: "Draft before pasting. Originals stay in History. Edits expire on close. No Auto-send.", first: true) {
-          Button("Open") { ScratchpadController.shared.show() }.disabled(model.preview)
-          Toggle("Scratchpad", isOn: Binding(get: { model.scratchpadEnabled }, set: model.setScratchpadEnabled))
-            .labelsHidden().disabled(!model.editable)
-        }
-        SettingsRow("Developer mode", note: "Say “camel case user profile” on its own. Skips screen hints and Auto-send.") {
-          Toggle("Developer mode", isOn: Binding(get: { model.developerMode }, set: model.setDeveloperMode))
-            .labelsHidden().disabled(!model.editable)
-        }
-        SettingsRow("Learn from corrections", note: "With Auto-send off, Accessibility checks edits to pasted text at the end of supported fields for up to 15 seconds. Review in Vocabulary before saving.") {
-          Toggle("Learn from corrections", isOn: Binding(get: { model.learnCorrections }, set: model.setLearnCorrections))
-            .labelsHidden().disabled(!model.editable)
-        }
       }
     }
   }
@@ -106,6 +68,17 @@ extension SettingsView {
                         onSelect: { model.save("clean.level", $0) })
           .disabled(!model.editable)
       }
+      SettingsRow("Smart cleanup",
+                  note: "A local model removes restarts and natural corrections. "
+                    + smartCleanupNote) {
+        Toggle("Smart cleanup", isOn: Binding(get: { model.smartCleanup }, set: model.setSmartCleanup))
+          .labelsHidden()
+          .disabled(!model.editable)
+      }
+      // Disclosed: the model's state only matters once Smart cleanup is on.
+      if model.smartCleanup {
+        smartCleanupModelRow
+      }
       if clean {
         let restarts = model.config?.cleanup.parakeetRestarts == "1"
         SettingsRow("Parakeet restarts", note: restartNote) {
@@ -143,33 +116,38 @@ extension SettingsView {
           }
         }
       }
+    }
+  }
+
+  private var spellingCard: some View {
+    SettingsCard("Spelling and vocabulary") {
       let british = (model.config?.cleanup.britishSpelling ?? "1") == "1"
       let vocabulary = (model.config?.cleanup.vocabClean ?? "1") == "1"
-      let active = [british ? "British" : nil, vocabulary ? "Vocabulary" : nil,
-                    model.screenContextHints ? "Screen hints" : nil].compactMap { $0 }
-      details("Spelling and vocabulary", summary: toolSummary(active)) {
-        SettingsRow("British spelling", first: true) {
-          Toggle("British spelling",
-                 isOn: setting("cleanup.british_spelling", british))
-            .labelsHidden()
-            .disabled(!model.editable)
-        }
-        SettingsRow("Vocabulary corrections",
-                    note: "Apply Brands and Other words replacements.") {
-          Toggle("Vocabulary corrections",
-                 isOn: setting("cleanup.vocabulary", vocabulary))
-            .labelsHidden()
-            .disabled(!model.editable)
-        }
-        SettingsRow("Use on-screen names as spelling hints",
-                    note: "Reads the focused window's visible text on this Mac when Accessibility is allowed. Nothing is stored or sent.") {
-          Toggle("Use on-screen names as spelling hints",
-                 isOn: Binding(get: { model.screenContextHints }, set: model.setScreenContextHints))
-            .labelsHidden()
-        }
-        Rule().padding(.horizontal, 14)
-        manageVocabularyRow
+      SettingsRow("British spelling", first: true) {
+        Toggle("British spelling",
+               isOn: setting("cleanup.british_spelling", british))
+          .labelsHidden()
+          .disabled(!model.editable)
       }
+      SettingsRow("Vocabulary corrections",
+                  note: "Apply Brands and Other words replacements.") {
+        Toggle("Vocabulary corrections",
+               isOn: setting("cleanup.vocabulary", vocabulary))
+          .labelsHidden()
+          .disabled(!model.editable)
+      }
+      SettingsRow("Use on-screen names as spelling hints",
+                  note: "Reads the focused window's visible text on this Mac when Accessibility is allowed. Nothing is stored or sent.") {
+        Toggle("Use on-screen names as spelling hints",
+               isOn: Binding(get: { model.screenContextHints }, set: model.setScreenContextHints))
+          .labelsHidden()
+      }
+      SettingsRow("Learn from corrections", note: "With Auto-send off, Accessibility checks edits to pasted text at the end of supported fields for up to 15 seconds. Review in Vocabulary before saving.") {
+        Toggle("Learn from corrections", isOn: Binding(get: { model.learnCorrections }, set: model.setLearnCorrections))
+          .labelsHidden().disabled(!model.editable)
+      }
+      Rule().padding(.horizontal, 14)
+      manageVocabularyRow
     }
   }
 

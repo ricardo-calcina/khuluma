@@ -105,7 +105,7 @@ enum StatsSnapshot {
            width: 560, height: 634)
       for theme in AppTheme.allCases where theme != .default {
         let themed = try UISettingsFixture().model()
-        themed.page = .general
+        themed.page = .theme
         themed.selectAppTheme(theme)
         let file = url.appendingPathComponent("theme-\(theme.rawValue).png")
         let view = SettingsView(model: themed).environment(\.appTheme, theme)
@@ -121,8 +121,8 @@ enum StatsSnapshot {
         save("settings-\(page.rawValue)", view: AnyView(SettingsView(model: model)), width: 560, height: 634)
       }
       let statistics = try UISettingsFixture().model()
-      statistics.page = .general
-      statistics.openDetails.insert("Menu statistics")
+      statistics.page = .theme
+      statistics.setSidebarCollapsed(false)
       save("settings-menu-statistics", view: AnyView(SettingsView(model: statistics)), width: 560, height: 634)
       let shortcuts = try UISettingsFixture().model()
       shortcuts.page = .recording
@@ -133,9 +133,8 @@ enum StatsSnapshot {
         try indicatorFixture.save("hud.style", value: style.rawValue)
         if style == .oscilloscope { try indicatorFixture.save("hud.holiday_themes", value: "true") }
         let indicator = try indicatorFixture.model()
-        indicator.page = .recording
+        indicator.page = .indicator
         indicator.setShowRecordingHUD(true)
-        indicator.openDetails.insert("Appearance and position")
         save("settings-indicator-\(style.rawValue)", view: AnyView(SettingsView(model: indicator)),
              width: 560, height: 1240)
       }
@@ -153,12 +152,12 @@ enum StatsSnapshot {
       restarts.page = .text
       save("settings-text-restarts", view: AnyView(SettingsView(model: restarts)), width: 560, height: 920)
       let tools = try UISettingsFixture().model()
-      tools.page = .text
+      tools.page = .labs
       tools.setDeveloperMode(true)
       tools.setScratchpadEnabled(true)
       tools.setLearnCorrections(true)
       tools.setScreenContextHints(true)
-      save("settings-text-tools", view: AnyView(SettingsView(model: tools)), width: 560, height: 634)
+      save("settings-labs-tools", view: AnyView(SettingsView(model: tools)), width: 560, height: 634)
       textSettings.setSidebarCollapsed(true)
       save("settings-text-compact", view: AnyView(SettingsView(model: textSettings)), width: 560, height: 420)
       for (name, model) in [("transcription-cohere", cohere), ("transcription-fast", fast),

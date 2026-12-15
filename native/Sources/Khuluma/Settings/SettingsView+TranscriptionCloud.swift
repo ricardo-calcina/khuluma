@@ -7,7 +7,7 @@ extension SettingsView {
       .font(.system(size: 12)).foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true)
       .padding(.top, 8)
-    SettingsCard("ElevenLabs") {
+    SettingsCard("Cloud transcription") {
       let available = model.config?.transcription.keyAvailable == true
       SettingsRow("ElevenLabs key", note: Self.keyStatus(model.keySource, available: available),
                   footnote: "Used for Scribe dictation and Finder's Transcribe with Cloud. Saved keys go in Keychain.",

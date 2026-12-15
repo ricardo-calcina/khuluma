@@ -5,8 +5,17 @@ import UniformTypeIdentifiers
 
 /// The Settings tab's pages, in sidebar order.
 enum SettingsPage: String, CaseIterable, Identifiable {
-  case recording, transcription, text, delivery, snippets, sounds, general, cloud, advanced
+  case recording, transcription, text, delivery, snippets, indicator, theme, sounds, general, labs, diagnostics
   var id: String { rawValue }
+
+  var groupHeading: String? {
+    switch self {
+    case .recording: "Dictation"
+    case .indicator: "Appearance"
+    case .general: "System"
+    default: nil
+    }
+  }
 
   var title: String {
     switch self {
@@ -16,9 +25,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .transcription: "Transcription"
     case .text: "Text"
     case .snippets: "Snippets"
-    case .cloud: "Cloud"
-    case .advanced: "Advanced"
-    case .delivery: "Delivery"
+    case .indicator: "Indicator"
+    case .theme: "Theme"
+    case .labs: "Labs"
+    case .diagnostics: "Diagnostics"
+    case .delivery: "Paste & send"
     }
   }
 
@@ -30,8 +41,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .transcription: "waveform"
     case .text: "text.alignleft"
     case .snippets: "text.quote"
-    case .cloud: "cloud"
-    case .advanced: "wrench.and.screwdriver"
+    case .indicator: "capsule"
+    case .theme: "circle.lefthalf.filled"
+    case .labs: "flask"
+    case .diagnostics: "stethoscope"
     case .delivery: "paperplane"
     }
   }
@@ -127,16 +140,17 @@ struct SettingsView: View {
     select(destination)
     if let disclosure = item.disclosure { model.openDetails.insert(disclosure) }
     DispatchQueue.main.async {
-      proxy.scrollTo(item.card, anchor: .top)
+      proxy.scrollTo(destination == .indicator && !model.showRecordingHUD ? "Layout" : item.card, anchor: .top)
       if let disclosure = item.disclosure { proxy.scrollTo(disclosure, anchor: .top) }
     }
   }
 
   private func resultLocation(_ item: SettingTopic) -> String {
     let path = [item.page, item.disclosure ?? item.card].joined(separator: " › ")
-    if item.disclosure == "Appearance and position" && !model.showRecordingHUD {
+    if item.page == "Indicator" && item.key != "hud.enabled" && !model.showRecordingHUD {
       return path + " · Turn on the indicator first"
     }
+    if item.key == "hud.transcribing_casing" && model.hud.transcribingStyle != .word { return path + " · Choose Word first" }
     if item.disclosure == "Repetition settings" && model.config?.cleanup.clean != "1" {
       return path + " · Choose a cleanup level first"
     }
@@ -179,14 +193,32 @@ struct SettingsView: View {
     let collapsed = model.sidebarCollapsed
     let label = collapsed ? "Expand sidebar" : "Collapse sidebar"
     return VStack(spacing: 0) {
-      VStack(spacing: 3) {
-        ForEach(SettingsPage.allCases) { page in
-          SidebarRow(page: page, collapsed: collapsed, selected: !hasQuery && model.page == page,
-                     focused: sidebarFocused && model.page == page) {
-            select(page)
+      ScrollViewReader { reader in
+        ScrollView {
+          VStack(alignment: .leading, spacing: 2) {
+            ForEach(SettingsPage.allCases) { page in
+              if let heading = page.groupHeading {
+                if !collapsed {
+                  Text(heading)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 8)
+                    .padding(.top, page == .recording ? 0 : 10)
+                    .padding(.bottom, 3)
+                    .accessibilityAddTraits(.isHeader)
+                } else if page != .recording {
+                  Rule().padding(.vertical, 5)
+                }
+              }
+              SidebarRow(page: page, collapsed: collapsed, selected: !hasQuery && model.page == page,
+                         focused: sidebarFocused && model.page == page) { select(page) }
+                .focusable(false)
+                .id(page)
+            }
           }
-          .focusable(false)
         }
+        .scrollIndicators(.hidden)
+        .onChange(of: model.page, initial: true) { _, page in reader.scrollTo(page) }
       }
       // One Tab stop for the pages. The disclosure is independently reachable.
       .focusable()
@@ -195,7 +227,6 @@ struct SettingsView: View {
       .onMoveCommand { move($0) }
       .accessibilityElement(children: .contain)
       .accessibilityLabel("Settings pages")
-      Spacer(minLength: 6)
       Rule()
       Button {
         model.setSidebarCollapsed(!collapsed)
@@ -251,8 +282,10 @@ struct SettingsView: View {
     case .transcription: transcription
     case .text: text
     case .snippets: SnippetsSettingsView(preview: model.preview)
-    case .cloud: cloud
-    case .advanced: advanced
+    case .indicator: indicator
+    case .theme: theme
+    case .labs: labs
+    case .diagnostics: diagnostics
     case .delivery: deliveryCard
     }
   }
@@ -282,8 +315,7 @@ private struct SidebarRow: View {
         }
       }
       .padding(.horizontal, 8)
-      // Keep all nine pages and the collapse control visible at 420 pt.
-      .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 40, alignment: collapsed ? .center : .leading)
+      .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: collapsed ? .center : .leading)
       .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
         .fill(selected ? Ember.selection : hover.active ? Ink.track : .clear))
       .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
