@@ -7,10 +7,15 @@ cd "$ROOT"
 LAB="Khuluma Lab"
 PARENT="$ROOT/handoff/prompt-lab"
 ID=com.ricardo-nth.khuluma.lab
+if [[ "${1:-}" == "--game" ]]; then
+  LAB="Khuluma Game Lab"
+  ID="$ID.game"
+  shift
+fi
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 IDENTITY="Khuluma Local Code Signing"
 if [[ $# != 0 && ( $# != 1 || "${1:-}" != "--include-examples" ) ]]; then
-  echo "usage: $0 [--include-examples]" >&2
+  echo "usage: $0 [--game] [--include-examples]" >&2
   exit 2
 fi
 [[ ! -L "$ROOT/handoff" && ! -L "$PARENT" ]] || { echo "Choose a checkout without symlinked handoff folders." >&2; exit 2; }
@@ -43,6 +48,38 @@ if [[ $# == 1 ]]; then
     install -m 0644 "$EXAMPLES/$name" "$RES/Example-$name"
   done
 fi
+python3 - "$RES/Game-Sounds.wav" <<'PY'
+"""Build the local Lab demo from macOS speech and three original arcade sounds."""
+import math
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import wave
+
+rate = 16000
+target = Path(sys.argv[1])
+work = target.parents[2].parent
+with wave.open(str(target), 'wb') as output:
+    output.setparams((1, 2, rate, 0, 'NONE', 'not compressed'))
+    for index, action in enumerate(('jump', 'land', 'dash')):
+        path = work / f'phrase-{index}.wav'
+        subprocess.run(['say', '-v', 'Samantha', '--file-format=WAVE', '--data-format=LEI16@16000',
+                        '-o', str(path), f'When I {action}'], check=True)
+        with wave.open(str(path)) as speech:
+            assert speech.getparams()[:3] == (1, 2, rate)
+            output.writeframes(speech.readframes(speech.getnframes()))
+        output.writeframes(bytes(rate // 2))
+        duration = (0.42, 0.32, 0.54)[index]
+        base, sweep = ((360, 1550), (230, -540), (1400, -2050))[index]
+        for n in range(round(rate * duration)):
+            t = n / rate
+            phase = math.tau * (base * t + sweep * t * t / 2)
+            value = math.sin(phase) + 0.25 * math.sin(2 * phase)
+            amp = min(1, t * 120, (duration - t) * 50) * math.exp(-2 * t)
+            output.writeframesraw(struct.pack('<h', round(9000 * value * amp)))
+        output.writeframes(bytes(rate))
+PY
 say -v Samantha --file-format=WAVE --data-format=LEI16@16000 -o "$RES/Sample.wav" \
   "That's really, really good. [[slnc 1800]] Keep my current version. Please do not release it until I've tested the new build."
 

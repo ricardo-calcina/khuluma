@@ -26,6 +26,7 @@ private func stamp(_ seconds: Double) -> String {
 struct ExampleItems: View {
   @ObservedObject var lab: LabSession
   var body: some View {
+    if LabExample.game.url != nil { Button("Game sounds") { lab.example(.game) } }
     Button("Pause and emphasis") { lab.example() }
     if LabExample.hasPair {
       Section("Same words · includes swearing") {
@@ -60,6 +61,9 @@ struct PromptView: View {
     .frame(minWidth: 655, minHeight: 470)
     .background(LabPalette.canvas)
     .tint(LabPalette.accent)
+    .sheet(isPresented: $lab.showGame) {
+      if let game = lab.game { GameSoundView(lab: lab, project: game) }
+    }
     .sheet(isPresented: $lab.showComparison) { ComparisonView(lab: lab) }
     .sheet(isPresented: $lab.showSpellings) { spellings }
     .confirmationDialog("Discard this recording and prompt?", isPresented: $lab.showDiscard) {
@@ -69,7 +73,7 @@ struct PromptView: View {
     .alert("Replace the edits to this prompt?", isPresented: $lab.showReplacement) {
       Button("Cancel", role: .cancel) { lab.confirmReplacement(false) }
       Button("Replace edits", role: .destructive) { lab.confirmReplacement(true) }
-    } message: { Text("The next reading will take their place.") }
+    } message: { Text("The next reading will replace your prompt and any unsaved game sounds.") }
   }
 
   private var controls: some View {
@@ -87,6 +91,10 @@ struct PromptView: View {
       } label: { Label("Spellings", systemImage: "character.book.closed") }
         .help("Names and identifiers for this session")
         .disabled(!lab.idle)
+      if lab.canListen && lab.samples.count >= 1600 {
+        Button { lab.openGame() } label: { Label("Game sounds", systemImage: "gamecontroller") }
+          .help("Trim and attach sounds from this take. Leave a pause around each sound.")
+      }
       Spacer()
       if lab.recording {
         Button("Cancel take", role: .cancel) { lab.cancelRecording() }
@@ -127,6 +135,12 @@ struct PromptView: View {
       }
       .controlSize(.large).disabled(!lab.idle || lab.choices.isEmpty)
       .padding(.top, 4)
+      if LabExample.game.url != nil {
+        Button { lab.example(.game) } label: { Label("Try game sounds", systemImage: "gamecontroller") }
+          .buttonStyle(.link).disabled(!lab.idle || lab.choices.isEmpty)
+        Text("Or say “when I jump”, pause, make a sound, then pause again.")
+          .foregroundStyle(.secondary).font(.callout)
+      }
       Spacer()
     }.frame(maxWidth: .infinity)
   }
@@ -183,6 +197,14 @@ struct PromptView: View {
     VStack(alignment: .leading, spacing: 14) {
       Text(lab.recording ? "Listening" : "Finishing your prompt")
         .font(.system(size: 19, weight: .semibold, design: .rounded))
+      if lab.recording {
+        HStack {
+          Button(lab.markStart == nil ? "Mark sound" : "End sound") { lab.markSound() }
+            .keyboardShortcut("g").disabled(lab.marks.count >= 12)
+          Text(lab.markStart == nil ? "⌘G before and after a sound · \(lab.marks.count) marked" : "Capturing sound… Press ⌘G to finish.")
+            .foregroundStyle(lab.markStart == nil ? Color.secondary : LabPalette.accent)
+        }
+      }
       if lab.preparing != nil && !lab.recording {
         Text("Your recording is ready. The first setup can take a few minutes.")
           .foregroundStyle(.secondary)

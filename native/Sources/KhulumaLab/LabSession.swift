@@ -14,10 +14,11 @@ protocol LabSpeechProvider: Actor {
 extension LabRecognizer: LabSpeechProvider {}
 
 enum LabExample: String, CaseIterable {
-  case pause, laugh, sigh
+  case pause, laugh, sigh, game
 
   var url: URL? {
     let name = switch self {
+    case .game: "Game-Sounds"
     case .pause: "Sample"
     case .laugh: "Example-Laugh"
     case .sigh: "Example-Sigh"
@@ -104,7 +105,32 @@ enum LabExample: String, CaseIterable {
   let choices: [SpeechChoice]
   let profile: DeliveryProfile?
   private var mic: LabMic?
-  private var samples = [Float]()
+  private(set) var samples = [Float]() {
+    didSet { game = nil }
+  }
+  @Published private(set) var markStart: Int?
+  @Published private(set) var marks = [Range<Int>]()
+  private var savedMarks = [Range<Int>]()
+  var game: GameSounds?
+
+  func markSound() {
+    guard recording, let mic, marks.count < 12 else { return }
+    let now = mic.pcm.count / 16
+    if let start = markStart {
+      if now - start >= 50 { marks.append(start..<now) }
+      markStart = nil
+    } else { markStart = now }
+  }
+  @Published var showGame = false
+
+  func openGame() {
+    guard canListen, samples.count >= 1600 else { return }
+    stopPlaying()
+    if game == nil {
+      game = GameSounds(text, words: draft?.words ?? [], audio: samples, marks: savedMarks)
+    }
+    showGame = true
+  }
   private var player: AVAudioPlayer?
   private var playbackTimer: Timer?
   private var playbackStart = 0.0
@@ -230,7 +256,7 @@ enum LabExample: String, CaseIterable {
   }
 
   private func replacing(_ action: @escaping () -> Void) {
-    if edited {
+    if edited || game?.clips.isEmpty == false {
       replacement = action
       showReplacement = true
     } else {
@@ -270,6 +296,8 @@ enum LabExample: String, CaseIterable {
         preview = ""
         waveform = []
         nextPrefix = LabRecognizer.firstPreview(for: selected)
+        marks = []
+        markStart = nil
         phase = .listening
       } catch { fail(LabAudioError.format) }
     }
@@ -326,10 +354,11 @@ enum LabExample: String, CaseIterable {
     let time = DispatchTime.now().uptimeNanoseconds
     guard let mic else { return }
     do {
+      if markStart != nil { markSound() }
       let audio = try mic.stop()
       guard audio.count >= 8000 else { throw LabAudioError.tooShort }
       self.mic = nil
-      run(audio: audio, model: selected, id: take, file: false, start: time)
+      run(audio: audio, model: selected, id: take, file: false, start: time, soundMarks: marks)
     } catch {
       cancelRecording()
       fail(error)
@@ -353,10 +382,10 @@ enum LabExample: String, CaseIterable {
       error = "Example audio is missing from this build."
       return
     }
-    open(url)
+    open(url, gameExample: kind == .game)
   }
 
-  func open(_ url: URL) {
+  func open(_ url: URL, gameExample: Bool = false) {
     guard idle, !choices.isEmpty else { return }
     replacing { [weak self] in
       guard let self else { return }
@@ -368,7 +397,7 @@ enum LabExample: String, CaseIterable {
           let audio = try await Task.detached { try LabAudio.load(url) }.value
           guard !Task.isCancelled else { return }
           self.run(audio: audio, model: self.selected, id: UUID(), file: true,
-                   start: DispatchTime.now().uptimeNanoseconds)
+                   start: DispatchTime.now().uptimeNanoseconds, gameExample: gameExample)
         } catch { self.fail(error) }
       }
     }
@@ -376,7 +405,7 @@ enum LabExample: String, CaseIterable {
 
   private func rerun(_ model: SpeechChoice) {
     guard canSelectModel, !samples.isEmpty else { return }
-    run(audio: samples, model: model, id: UUID(), file: true, start: DispatchTime.now().uptimeNanoseconds)
+    run(audio: samples, model: model, id: UUID(), file: true, start: DispatchTime.now().uptimeNanoseconds, soundMarks: savedMarks)
   }
 
   func compare(_ model: SpeechChoice) {
@@ -392,7 +421,8 @@ enum LabExample: String, CaseIterable {
   }
 
   private func run(
-    audio: [Float], model: SpeechChoice, id: UUID, file: Bool, start: UInt64, comparing: Bool = false
+    audio: [Float], model: SpeechChoice, id: UUID, file: Bool, start: UInt64, comparing: Bool = false, gameExample: Bool = false,
+    soundMarks: [Range<Int>] = []
   ) {
     stopPlaying()
     error = nil
@@ -436,6 +466,7 @@ enum LabExample: String, CaseIterable {
         } else {
           voiceJob?.cancel()
           resetTimings()
+          savedMarks = soundMarks
           samples = audio
           sourceEnvelope = waveform
           draft = prepared
@@ -456,12 +487,14 @@ enum LabExample: String, CaseIterable {
           analyze(audio, draft: prepared, id: id)
         }
         phase = .ready
+        if gameExample || !soundMarks.isEmpty { openGame() }
       } catch {
         loaded = nil
         preparing = nil
         if !comparing {
           // Keep the recording available for another local recogniser.
           resetTimings()
+          savedMarks = soundMarks
           samples = audio
           sourceEnvelope = waveform
           draft = nil
@@ -807,6 +840,7 @@ enum LabExample: String, CaseIterable {
     guard idle else { return }
     stopPlaying()
     voiceJob?.cancel()
+    savedMarks = []
     samples = []
     showTiming = false
     resetTimings()

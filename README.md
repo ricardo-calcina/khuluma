@@ -29,6 +29,8 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 
 ## Decisions
 
+- Game sounds stays in the standalone Lab preview. Build it with `tools/build-prompt-lab.sh --game` and choose **Try game sounds**. Record a phrase such as “when I jump”, pause, imitate the sound and pause before the next phrase. Open **Game sounds** after recording to review the suggested cuts. For exact marks, press ⌘G before and after each sound during recording. Marks override automatic cuts. Suggestions use English action words, timestamps and pauses and can include speech. Listen and trim before sharing. **Save files** writes a new folder with `Prompt.txt` and the WAV files named in the prompt. **Copy prompt** copies text only. Attach the WAVs separately. Nothing sends automatically.
+
 - On 2026-12-15, enabled a private set of faster local models on the daily Mac. A small predictor proposes English tokens and Cohere Nano checks them in batches. Each request starts with an empty draft. Standard Nano handles other languages, Auto-detect and a failed Fast load or prediction. Keep the existing pause-based live segmentation and delivery settings. Parakeet Ultra can use shorter encoders when the end is quiet. Leave v3 unchanged because its short version altered words near cutoffs. Model weights, recordings and research data stay outside Git.
 
 - Text cleanup is local only (2026-12-13), whichever transcription provider you choose.
