@@ -50,6 +50,35 @@ class KhulumaReportTests(unittest.TestCase):
         self.assertIn("Stop to Cmd+V posted: median 400ms, p90 500ms (n=2)", result)
         self.assertIn("Cmd+V to send key posted: median 151ms, p90 151ms (n=1)", result)
 
+    def test_nano_fast_is_separate_from_standard_on_the_same_build(self):
+        base = "take: path=native outcome=delivered state=warm model=cohere-transcribe-2.0-nano"
+        fast = base + "-fast"
+        result = self.report([
+            "launch: Khuluma (build 665, commit abc)",
+            base + " live_window=short asr=420 total=800 stop_to_paste_post=490",
+            fast + " live_window=short asr=80 total=400 stop_to_paste_post=100",
+            fast + " live_window=retry asr=120 total=460",
+            fast.replace("warm", "cold") + " asr=900 total=1300",
+            fast.replace("delivered", "failed") + " asr=440 total=480",
+            fast + " asr=9999",
+            fast + "-other asr=1000 total=1300",
+        ])
+        normal, quick = result.split("Warm deliveries with Cohere Nano Fast selected")
+        self.assertIn("665: n=1  recognition 420ms  stop to delivery 800ms  stop to Cmd+V 490ms (n=1)", normal)
+        self.assertIn("retries: 0/1", normal)
+        self.assertIn("665: n=2  recognition 100ms  stop to delivery 430ms  stop to Cmd+V 100ms (n=1)", quick)
+        self.assertIn("retries: 1/2", quick)
+        self.assertIn("recognition including retries: median 100ms", quick)
+
+    def test_fast_only_window_is_recognised(self):
+        result = self.report([
+            "launch: Khuluma (build 665)",
+            "take: path=native outcome=delivered state=warm model=cohere-transcribe-2.0-nano-fast "
+            "live_window=short asr=123 total=456",
+        ])
+        self.assertIn("665: n=1  recognition 123ms  stop to delivery 456ms", result)
+        self.assertNotIn("No qualifying deliveries", result)
+
     def test_no_measurements(self):
         result = self.report(["launch: Khuluma (build 580)"])
         self.assertIn("No qualifying deliveries", result)

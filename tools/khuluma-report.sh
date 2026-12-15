@@ -296,34 +296,49 @@ cold = [t for t in delivered if t.get("state") == "cold"]
 if cold:
     print(f"  cold takes, stop to delivered: {spread([num(t, 'total') for t in cold])}")
 
-# Compare delivered warm requests by launch build. ASR includes queueing
-# inside the live session and every stop-time retry, but excludes cleanup.
-cohere = [t for t in delivered if t.get("model") == "cohere-transcribe-2.0-nano"
-          and t.get("state") == "warm" and t["_build"] is not None
-          and num(t, "asr") is not None and num(t, "total") is not None]
-if cohere:
+# A single build can run both models. The take records the selection.
+# A fallback to the ordinary decoder remains part of that selection's cost.
+cohere_names = {
+    "cohere-transcribe-2.0-nano": "Cohere Nano",
+    "cohere-transcribe-2.0-nano-fast": "Cohere Nano Fast",
+}
+cohere_by_model = {}
+for t in delivered:
+    label = cohere_names.get(t.get("model"))
+    if (label and t.get("state") == "warm" and t["_build"] is not None
+            and num(t, "asr") is not None and num(t, "total") is not None):
+        cohere_by_model.setdefault(label, []).append(t)
+
+
+def cohere_summary(rows):
+    # ASR includes queueing and retries, but excludes cleanup. Only some
+    # targets use Cmd+V. Keep its denominator visible and exclude send waits.
+    pastes = [num(t, "stop_to_paste_post") for t in rows if num(t, "stop_to_paste_post") is not None]
+    paste = f"  stop to Cmd+V {ms(median(pastes))} (n={len(pastes)})" if pastes else ""
+    return (f"n={len(rows)}  recognition {ms(median([num(t, 'asr') for t in rows]))}"
+            f"  stop to delivery {ms(median([num(t, 'total') for t in rows]))}{paste}")
+
+
+for label, cohere in sorted(cohere_by_model.items()):
     print()
-    print("Warm Cohere deliveries by build (median)")
+    print(f"Warm deliveries with {label} selected by build (median)")
     for version in sorted({t["_build"] for t in cohere}):
         group = [t for t in cohere if t["_build"] == version]
-        def summary(rows):
-            return (f"n={len(rows)}  recognition {ms(median([num(t, 'asr') for t in rows]))}"
-                    f"  stop to delivery {ms(median([num(t, 'total') for t in rows]))}")
-        print(f"  {version}: {summary(group)}")
+        print(f"  {version}: {cohere_summary(group)}")
         for mode in ("short", "retry", "normal"):
             rows = [t for t in group if t.get("live_window") == mode]
             if rows:
                 tails = [num(t, "live_tail") for t in rows if num(t, "live_tail") is not None]
-                print(f"    {mode}: {summary(rows)}  open audio {ms(median(tails))}")
+                print(f"    {mode}: {cohere_summary(rows)}  open audio {ms(median(tails))}")
     if build is not None and not any(t["_build"] == build for t in cohere):
-        print(f"  {build}: no warm Cohere deliveries in this window")
+        print(f"  {build}: no warm deliveries with {label} selected in this window")
 
-# Compare the whole short-window strategy across launches. Successful short
-# passes alone exclude the most expensive cases and bias the reported time.
-attempts = [t for t in cohere if t["_build"] >= 574 and t.get("live_window") in ("short", "retry")]
-if attempts or (build is not None and build >= 574):
+    # Count retries with short passes to include the most expensive cases.
+    attempts = [t for t in cohere if t["_build"] >= 574 and t.get("live_window") in ("short", "retry")]
+    if not attempts and (build is None or build < 574):
+        continue
     print()
-    print("Warm Cohere deliveries with a short final pass attempted (build 574 onward)")
+    print(f"Short final pass attempted with {label} selected (warm, build 574 onward)")
     if attempts:
         retried = sum(t["live_window"] == "retry" for t in attempts)
         print(f"  retries: {retried}/{len(attempts)} ({pct(retried, len(attempts))})")
@@ -331,6 +346,10 @@ if attempts or (build is not None and build >= 574):
         print("  stop to delivery including retries: " + spread([num(t, "total") for t in attempts]))
     else:
         print("  No qualifying deliveries in this window.")
+if not cohere_by_model and build is not None and build >= 574:
+    print()
+    print("Warm Cohere deliveries by build (median)")
+    print("  No qualifying deliveries in this window.")
 
 # --- Capture start ------------------------------------------------------------
 if first_audio or capturing:
