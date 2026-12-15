@@ -14,8 +14,7 @@ public enum DaemonInfo {
   public static let cohereEngineName = "swift_cohere"
   /// The model version that selects Cohere Transcribe 2.0 Nano (`q8/`).
   public static let cohereModelVersion = "cohere-2-nano"
-  /// Optional local, checksum-pinned models. A fast request still supplies
-  /// the standard Nano path so the daemon can retry without a second client.
+  /// Nano Fast takes the pinned speech pack directory and English audio.
   public static let fastNanoVersion = "cohere-2-nano-fast"
   public static let fastNanoName = "cohere-transcribe-2.0-nano-fast"
   public static let ultraVersion = "ultra"

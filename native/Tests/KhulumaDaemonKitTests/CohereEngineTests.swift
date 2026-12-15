@@ -17,17 +17,28 @@ struct CohereEngineTests {
     #expect(try ASREngine.parseModelVersion("Cohere-2-Nano") == .cohereNano)
   }
 
-  @Test func fastEnglishHasAnExplicitMultilingualFallback() throws {
+  @Test func fastEnglishHasItsOwnModelKind() throws {
     let fast = DaemonInfo.fastNanoVersion
-    #expect(try ASREngine.parseModelVersion(fast) == .cohereNano)
+    #expect(try ASREngine.parseModelVersion(fast) == .fastNano)
     #expect(try ASREngine.parseModelVersion("ultra") == .parakeet(.ultra))
-    #expect(ASREngine.recognitionVersion(fast, language: " EN ") == fast)
-    for lang: String? in [nil, "auto", "fr", "zu", "", "english"] {
-      #expect(ASREngine.recognitionVersion(fast, language: lang) == DaemonInfo.cohereModelVersion)
-    }
-    #expect(ASREngine.recognitionVersion("v3", language: "en") == "v3")
+    #expect(try ASREngine.parseModelVersion(" Cohere-2-Nano-Fast ") == .fastNano)
     #expect(DaemonInfo.engineName(forModelVersion: fast) == DaemonInfo.cohereEngineName)
-    #expect(DaemonInfo.modelName(forModelVersion: fast, path: "/q8") == DaemonInfo.fastNanoName)
+    #expect(DaemonInfo.modelName(forModelVersion: fast, path: "/Speech-v1") == DaemonInfo.fastNanoName)
+  }
+
+  @Test func fastRequestsCannotSelectMultilingualNano() async throws {
+    let engine = ASREngine(useCompactDecoder: true)
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent("q8")
+    for lang: String? in [nil, "auto", "fr", "zu", "", "english"] {
+      do {
+        _ = try await engine.transcribe(audioURL: path, modelURL: path,
+                                        modelVersion: DaemonInfo.fastNanoVersion, language: lang)
+        Issue.record("unexpected Fast recognition")
+      } catch let error as DaemonServiceError {
+        #expect(error.errorCode == "invalid_request")
+      }
+    }
+    #expect(engine.loadedModel == nil)
   }
 
   @Test func ultraRequiresBothRealSilenceAndTheKnownPad() {
@@ -77,7 +88,7 @@ struct CohereEngineTests {
 
   /// A folder without the `q8/` export's files is reported as an invalid
   /// model path rather than handed to FluidAudio.
-  @Test func cohereFolderMustHoldTheExportsFiles() throws {
+  @Test func cohereFolderMustHoldTheExportsFiles() async throws {
     let root = FileManager.default.temporaryDirectory
       .appendingPathComponent("cohere-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -92,6 +103,14 @@ struct CohereEngineTests {
 
     try Data("{}".utf8).write(to: root.appendingPathComponent(ModelNames.CohereTranscribe.vocab))
     #expect(ASREngine.cohereFilesExist(at: root))
+    let engine = ASREngine(useCompactDecoder: true)
+    do {
+      _ = try await engine.warmup(modelURL: root, modelVersion: DaemonInfo.fastNanoVersion)
+      Issue.record("Fast accepted the standard Nano directory")
+    } catch let error as DaemonServiceError {
+      #expect(error.errorCode == "model_path_invalid")
+    }
+    #expect(engine.loadedModel == nil)
   }
 
   /// The daemon names the engine that ran, so a take log or a `--format json`

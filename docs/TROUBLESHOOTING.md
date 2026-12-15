@@ -8,7 +8,7 @@ Khuluma shows errors on its menu's first line, and logs each one in `~/Library/L
 
 **Checking transcription speed**
 
-Run `tools/khuluma-report.sh` for warm Cohere timings by build. Nano and Nano Fast are grouped by the model selected for each take. A fallback to standard Nano counts toward the Fast selection's time. Check the `speech:` lines in `khulumad.log` to confirm which model loaded. Stop to Cmd+V measures when Khuluma posted the paste shortcut, before any wait for Auto-send. It only covers takes that recorded that event.
+Run `tools/khuluma-report.sh` for warm Cohere timings by build. Nano and Nano Fast are grouped by the model selected for each take. Older builds could include a retry on standard Nano in the Fast time. Nano Fast now keeps failed takes for recovery without switching models. Check the `speech:` lines in `khulumad.log` to confirm which model loaded. Stop to Cmd+V measures when Khuluma posted the paste shortcut, before any wait for Auto-send. It only covers takes that recorded that event.
 
 A short window reuses the earlier transcript. A retry includes both the short attempt and the longer pass. Open audio is the duration since the last completed segment. Compare similar tail lengths and include retries. Earlier builds do not report window type. Changes to cleanup or Auto-send waits can affect delivery time independently of recognition.
 

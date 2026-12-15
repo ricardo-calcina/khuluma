@@ -78,8 +78,7 @@ actor SerialGate {
 }
 
 /// Speech recognition with a warm, reusable model: Parakeet (v2/v3/Ultra, via
-/// FluidAudio's `AsrManager`) or Cohere Transcribe 2.0 Nano (`q8/`, via
-/// `CoherePipeline`).
+/// FluidAudio's `AsrManager`), standard Nano (`q8/`) or English Nano Fast.
 ///
 /// FluidAudio's managers are actors, but actors are reentrant at `await`
 /// points and keep per-source decoder state, so two transcriptions must not
@@ -93,6 +92,7 @@ public actor ASREngine {
     case parakeet(AsrModelVersion)
     /// Cohere Transcribe 2.0 Nano (`cohere-2-nano`, FluidAudio `q8/`).
     case cohereNano
+    case fastNano
   }
 
   /// The one engine that is loaded, with its model.
@@ -136,14 +136,9 @@ public actor ASREngine {
       // prediction (tens of seconds cold). Run one second of silence now so
       // "ready" means the next real take is fast.
       if !wasLoaded { await self.primeFirstPrediction(kind: kind) }
-      return (await self.residentName(requested: modelVersion, path: modelURL.path),
+      return (DaemonInfo.modelName(forModelVersion: modelVersion, path: modelURL.path),
               Self.elapsedMs(since: started))
     }
-  }
-
-  private func residentName(requested version: String, path: String) -> String {
-    if case .cohere = loaded { return DaemonInfo.cohereModelName }
-    return DaemonInfo.modelName(forModelVersion: version, path: path)
   }
 
   /// `language` is the client's ISO code or "auto"; Parakeet ignores it (its
@@ -153,21 +148,17 @@ public actor ASREngine {
     audioURL: URL, modelURL: URL, modelVersion: String, language: String? = nil,
     requestedPath: String? = nil
   ) async throws -> TranscriptionResult {
-    let version = Self.recognitionVersion(modelVersion, language: language)
-    let kind = try Self.parseModelVersion(version)
+    let kind = try Self.parseModelVersion(modelVersion)
+    // Settings selects multilingual Nano for Auto and other languages.
+    // Never reinterpret a Fast request as permission to use another model.
+    if kind == .fastNano, Self.cohereLanguage(language)?.rawValue != "en" {
+      throw DaemonServiceError.invalidRequest("Nano Fast requires English")
+    }
     return try await gate.withExclusiveAccess {
       try await self.runTranscription(
-        audioURL: audioURL, modelURL: modelURL, kind: kind, versionLabel: version,
+        audioURL: audioURL, modelURL: modelURL, kind: kind, versionLabel: modelVersion,
         language: language, requestedPath: requestedPath)
     }
-  }
-
-  /// The frozen prompt in the fast verifier is English. Auto, missing
-  /// and all other languages must use the ordinary multilingual decoder.
-  static func recognitionVersion(_ raw: String, language: String?) -> String {
-    let label = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    guard label == DaemonInfo.fastNanoVersion else { return raw }
-    return cohereLanguage(language)?.rawValue == "en" ? label : DaemonInfo.cohereModelVersion
   }
 
   private func runTranscription(
@@ -216,26 +207,21 @@ public actor ASREngine {
         wordSpansMs: result.tokenTimings.map(Self.wordSpansMs)
       )
 
-    case .cohereNano:
+    case .cohereNano, .fastNano:
       let started = ContinuousClock.now
       let samples = try CohereNanoRunner.fastReadPCM16Mono16kWAV(audioURL)
         ?? AudioConverter().resampleAudioFile(audioURL)
-      if case .fastNano = loaded {
+      if case .fastNano(let runner) = loaded {
         do {
-          let text = try verifiedEnglish(samples)
+          let text = try runner.transcribe(samples)
           return TranscriptionResult(
             text: text, model: DaemonInfo.fastNanoName, durationMs: Self.elapsedMs(since: started))
         } catch {
           try Task.checkCancellation()
-          // Discard all of the failed decode, including earlier chunks.
-          // Keep the requested key on success to avoid retrying it each take.
-          LocalSpeechPack.log("Nano Fast prediction failed, retrying on standard Nano")
-          loaded = nil
-          do { try await loadStandardNano(modelURL) } catch {
-            currentKey = nil
-            snapshot.clear()
-            throw error
-          }
+          // Discard the entire failed decode. Retry starts with a fresh Fast runner.
+          LocalSpeechPack.log("Nano Fast prediction failed")
+          await releaseLoaded()
+          throw error
         }
       }
       guard case .cohere(let runner) = loaded else { throw NanoBlockError.invalidModel }
@@ -252,12 +238,6 @@ public actor ASREngine {
         wordSpansMs: nil
       )
     }
-  }
-
-  /// End the runner's lifetime before loading its fallback.
-  private func verifiedEnglish(_ samples: [Float]) throws -> String {
-    guard case .fastNano(let runner) = loaded else { throw NanoBlockError.invalidModel }
-    return try runner.transcribe(samples)
   }
 
   /// Longest a single token is taken to last. Without TDT durations
@@ -323,6 +303,11 @@ public actor ASREngine {
       } else if !AsrModels.modelsExist(at: modelURL, version: version) {
         throw DaemonServiceError.modelPathInvalid(modelURL.path)
       }
+    case .fastNano:
+      guard modelURL.standardizedFileURL.path == LocalSpeechPack.directory.standardizedFileURL.path,
+            LocalSpeechPack.valid(modelURL) else {
+        throw DaemonServiceError.modelPathInvalid(modelURL.path)
+      }
     case .cohereNano:
       guard Self.cohereFilesExist(at: modelURL) else {
         throw DaemonServiceError.modelPathInvalid(modelURL.path)
@@ -349,18 +334,19 @@ public actor ASREngine {
       }
       loaded = .parakeet(manager)
 
-    case .cohereNano:
-      if useCompactDecoder, versionLabel == DaemonInfo.fastNanoVersion {
-        do {
-          let runner = try await FastNano.load(LocalSpeechPack.directory, optimized: true)
-          loaded = .fastNano(runner)
-          LocalSpeechPack.log("Nano Fast ready, verified draft, short encoder \(runner.shortAvailable)")
-        } catch {
-          try Task.checkCancellation()
-          LocalSpeechPack.log("Nano Fast unavailable, using standard Nano")
-        }
+    case .fastNano:
+      do {
+        let runner = try await FastNano.load(LocalSpeechPack.directory, optimized: true)
+        loaded = .fastNano(runner)
+        LocalSpeechPack.log("Nano Fast ready, verified draft, short encoder \(runner.shortAvailable)")
+      } catch {
+        try Task.checkCancellation()
+        LocalSpeechPack.log("Nano Fast failed to load")
+        throw error
       }
-      if loaded == nil { try await loadStandardNano(modelURL) }
+
+    case .cohereNano:
+      try await loadStandardNano(modelURL)
     }
 
     currentKey = key
@@ -475,7 +461,9 @@ public actor ASREngine {
       return .parakeet(.v3)
     case DaemonInfo.ultraVersion:
       return .parakeet(.ultra)
-    case DaemonInfo.cohereModelVersion, DaemonInfo.fastNanoVersion:
+    case DaemonInfo.fastNanoVersion:
+      return .fastNano
+    case DaemonInfo.cohereModelVersion:
       return .cohereNano
     default:
       throw DaemonServiceError.unsupportedModelVersion(raw)

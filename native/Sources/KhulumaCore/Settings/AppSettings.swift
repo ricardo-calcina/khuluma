@@ -479,8 +479,12 @@ extension AppSettings {
     let folder = env.appFolder.appendingPathComponent("models/" + DaemonInfo.speechPack)
     let configured = env.expand(transcription.modelPath)
     let standard = configured.isEmpty || configured == env.defaultModelPath
-    let nano = standard && env.fileExists(folder.appendingPathComponent("lean.bin").path)
-      && env.fileExists(folder.appendingPathComponent("verify-64-438.mlmodelc/model.mil").path)
+    // Keep the selection and its off switch if the pack disappears. A
+    // damaged or missing Fast model must never silently select standard Nano.
+    let selected = transcription.fastLocalModels && transcription.provider == "cohere"
+      && transcription.language == "en"
+    let nano = standard && (selected || (env.fileExists(folder.appendingPathComponent("lean.bin").path)
+      && env.fileExists(folder.appendingPathComponent("verify-64-438.mlmodelc/model.mil").path)))
     let ultraPath = folder.appendingPathComponent(DaemonInfo.ultraFolder).path
     let ultra = standard && transcription.modelVersion != "v2"
       && env.directoryExists(ultraPath) && env.modelAvailable(ultraPath, DaemonInfo.ultraVersion)
@@ -560,16 +564,15 @@ extension AppConfig {
                         appRules: s.inline.appRules)
     let cleanup = CleanupSettings(app: s, configDir: env.appFolder.path)
     let cloud = s.transcription.provider == "elevenlabs"
-    var model = s.resolvedModel(in: env)
     let speed = s.localSpeed(in: env)
-    if let speed, speed.enabled {
-      if speed.nano, s.transcription.provider == "cohere", s.transcription.language == "en",
-         let path = model?.path, path == env.defaultCohereModelPath {
-        model = (path, DaemonInfo.fastNanoVersion)
-      } else if speed.ultra, s.transcription.provider == "parakeet" {
-        let pack = env.appFolder.appendingPathComponent("models/" + DaemonInfo.speechPack)
-        model = (pack.appendingPathComponent(DaemonInfo.ultraFolder).path, DaemonInfo.ultraVersion)
-      }
+    let pack = env.appFolder.appendingPathComponent("models/" + DaemonInfo.speechPack)
+    let model: (path: String, version: String)?
+    if let speed, speed.enabled, speed.nano, s.transcription.provider == "cohere", s.transcription.language == "en" {
+      model = (pack.path, DaemonInfo.fastNanoVersion)
+    } else if let speed, speed.enabled, speed.ultra, s.transcription.provider == "parakeet" {
+      model = (pack.appendingPathComponent(DaemonInfo.ultraFolder).path, DaemonInfo.ultraVersion)
+    } else {
+      model = s.resolvedModel(in: env)
     }
     let modelPath = model?.path
     let label = cloud ? "scribe_v2" : AppConfig.modelLabel(provider: s.transcription.provider, modelPath: modelPath)

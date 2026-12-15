@@ -32,7 +32,7 @@ import Testing
     #expect(current().transcription.localModelVersion == "cohere-2-nano")
     env.offersLocalSpeed = true
     #expect(current().transcription.localModelVersion == "cohere-2-nano-fast")
-    #expect(current().transcription.modelPath == "/q8")
+    #expect(current().transcription.modelPath == home + "/models/Speech-v1")
     #expect(current().inline.sendDelayMs == 300)
     #expect(!current().transcription.tailRescue)
     for language in ["auto", "fr", ""] {
@@ -56,6 +56,17 @@ import Testing
     #expect(current().transcription.localModelVersion == "v3")
     settings.transcription.provider = "cohere"
     settings.transcription.language = "en"
+    // Even a missing pack with a usable q8 must not switch the selection.
+    #expect(current().transcription.localModelVersion == "cohere-2-nano-fast")
+    #expect(current().transcription.localSpeed?.enabled == true)
+    settings.transcription.fastLocalModels = false
+    #expect(current().transcription.localModelVersion == "cohere-2-nano")
+    #expect(current().transcription.modelPath == "/q8")
+    settings.transcription.fastLocalModels = true
+    env.defaultCohereModelPath = nil
+    #expect(current().transcription.modelPath == home + "/models/Speech-v1")
+    #expect(current().transcription.localModelVersion == "cohere-2-nano-fast")
+    settings.transcription.modelPath = "/q8"
     #expect(current().transcription.localModelVersion == "cohere-2-nano")
   }
 
