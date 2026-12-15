@@ -398,7 +398,7 @@ function preview(){
  return `<div class="preview"><div class="screen ${S.hudPos.toLowerCase()}" data-border="${S.border}" data-colour="${S.palette}"><small>${S.hud?'Preview':'Preview · Indicator off'}</small><canvas aria-label="${S.preview} preview" data-kind="${S.face==='Round face'?'face':'person'}" width="246" height="60"></canvas></div><div class="states">${states.map(t=>`<button data-preview="${t}" aria-pressed="${S.preview===t}">${t}</button>`).join('')}</div></div>`
 }
 let start=0
-const borders={'Solid edge':1,'Outer glow':5,'Inner glow':6,'Recessed':7}
+const borders={'Solid edge':8,'Outer glow':9,'Inner glow':10,'Recessed':11}
 const nativeImages=new Map()
 function showCapture(c,scene,now){
  const key=scene+'-'+(scene==='snow'?'ember':S.palette.toLowerCase())
@@ -409,7 +409,7 @@ function showCapture(c,scene,now){
   nativeImages.set(key,img)
  }
  const img=nativeImages.get(key)
- if(!img.naturalWidth)return false
+ if(img.naturalHeight!==1680)return false
  const frame=matchMedia('(prefers-reduced-motion: reduce)').matches?3:Math.floor((now-start)/100)%10
  const id=key+S.border+frame
  if(c.dataset.capture===id)return true

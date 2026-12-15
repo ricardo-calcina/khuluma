@@ -6,9 +6,68 @@ import AppKit
 private enum Edge: Int, CaseIterable {
   case current, solid, outer, inner, recessed
   case diffuseOuter, diffuseInner, insetLip
+  case sheen, halo, pool, well
+}
+
+// Separate interior light (over a dark surface) from the halo on the desktop.
+private struct OpticalFinish: View {
+  let edge: Edge
+  let tint: Color
+  let light: Bool
+  let intensity: Double
+  private var inside: Double { intensity * (light ? 0.68 : 1) }
+  private var outside: Double { intensity * (light ? 0.38 : 1) }
+  private let shape = Capsule()
+  private let matte = Color(red: 0.055, green: 0.055, blue: 0.065).opacity(0.96)
+
+  @ViewBuilder var body: some View {
+    switch edge {
+    case .sheen:
+      let weight = intensity * (light ? 0.65 : 1)
+      shape.fill(matte)
+        .shadow(color: .black.opacity(light ? 0.22 : 0.30), radius: 8, y: 3)
+        .overlay(shape.strokeBorder(LinearGradient(colors: [tint.opacity(0.62 * weight), tint.opacity(0.38 * weight)],
+                                                  startPoint: .top, endPoint: .bottom), lineWidth: 0.75))
+    case .halo:
+      ZStack {
+        shape.fill(tint.opacity(0.20 * outside)).blur(radius: 9)
+        shape.fill(tint.opacity(0.30 * outside)).blur(radius: 4)
+        shape.fill(matte).shadow(color: .black.opacity(light ? 0.16 : 0.24), radius: 5, y: 2)
+        shape.strokeBorder(tint.opacity(0.30 * outside), lineWidth: 0.6)
+      }
+    case .pool:
+      shape.fill(matte
+        .shadow(.inner(color: tint.opacity(0.28 * inside), radius: 7.5))
+        .shadow(.inner(color: tint.opacity(0.30 * inside), radius: 2.8)))
+        .overlay(shape.strokeBorder(tint.opacity(0.22 * inside), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.24), radius: 6, y: 2)
+    case .well:
+      well
+    default: EmptyView()
+    }
+  }
+
+  private var well: some View {
+    let floor = LinearGradient(colors: [Color(white: 0.025), Color(white: 0.075)], startPoint: .top, endPoint: .bottom)
+    let bevel = LinearGradient(colors: [.black.opacity(light ? 0.32 : 0.72), .white.opacity(0.05),
+                                         .white.opacity(light ? 0.65 : 0.22)], startPoint: .top, endPoint: .bottom)
+    return ZStack {
+      shape.fill(floor
+        .shadow(.inner(color: .black.opacity(0.88), radius: 3.2, y: 2.2))
+        .shadow(.inner(color: .black.opacity(0.95), radius: 0.8, y: 0.8)))
+        .shadow(color: .black.opacity(light ? 0.14 : 0.42), radius: light ? 1.5 : 2.5, y: light ? -0.5 : 1)
+      ZStack {
+        shape.stroke(tint.opacity(0.26 * inside), lineWidth: 3.5).blur(radius: 2.8)
+        shape.stroke(tint.opacity(0.32 * inside), lineWidth: 0.8).offset(y: -0.4).blur(radius: 0.35)
+      }.clipShape(shape)
+        .mask(LinearGradient(colors: [.clear, .white], startPoint: .center, endPoint: .bottom))
+      shape.inset(by: -0.4).stroke(bevel, lineWidth: 0.75)
+    }
+  }
 }
 
 private struct Lighting: ViewModifier {
+  let intensity: Double
   let edge: Edge
   let tint: Color
   let light: Bool
@@ -16,6 +75,10 @@ private struct Lighting: ViewModifier {
   @ViewBuilder func body(content: Content) -> some View {
     if edge == .current {
       content.modifier(DotMatrixPill())
+    } else if edge.rawValue >= Edge.sheen.rawValue {
+      content.fixedSize()
+        .background(OpticalFinish(edge: edge, tint: tint, light: light, intensity: intensity))
+        .environment(\.colorScheme, .dark)
     } else {
       content.fixedSize()
         .background {
@@ -74,7 +137,7 @@ private struct Lighting: ViewModifier {
               shape.stroke(.black.opacity(0.94), lineWidth: 3).offset(y: 1).blur(radius: 1.5)
                 .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
             }.clipShape(shape)
-          case .current:
+          case .current, .sheen, .halo, .pool, .well:
             EmptyView()
           }
         }
@@ -141,6 +204,7 @@ private struct Sample {
     if palette == .monochrome { tint = Color(red: 0.79, green: 0.84, blue: 0.9) }
     else if scene == "sent" { tint = Color(red: 0.37, green: 0.85, blue: 0.57) }
     else { tint = Color(red: 1, green: scene == "snow" ? 0.73 : 0.56, blue: scene == "snow" ? 0.45 : 0.3) }
+    let intensity = palette == .monochrome ? 0.78 : scene == "sent" ? 0.88 : 1.0
     let w = 326, h = 140
     let sheet = CGContext(data: nil, width: w * frames.count, height: h * Edge.allCases.count,
                           bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -148,7 +212,7 @@ private struct Sample {
     for (column, sample) in frames.enumerated() {
       for edge in Edge.allCases {
         autoreleasepool {
-          let pill = sample.view(palette).modifier(Lighting(edge: edge, tint: tint, light: light)).padding(20)
+          let pill = sample.view(palette).modifier(Lighting(intensity: intensity, edge: edge, tint: tint, light: light)).padding(20)
           let renderer = ImageRenderer(content: pill)
           renderer.scale = 2
           guard let image = renderer.cgImage, image.width == w, image.height == h else {

@@ -173,8 +173,8 @@ body[data-stage=dark] #contrast .stage{background:linear-gradient(#2c2c2c 12px,#
 
 <main class="wrap">
 <section id="contrast">
-  <h2>Round 10 · Border lighting</h2>
-  <p class="round">Compare the same native SwiftUI captures at 1×. Refined softens both glows and reshapes the recessed edge. The current app and solid edge stay fixed.</p>
+  <h2>Round 11 · Border lighting</h2>
+  <p class="round">Compare at 1×. The Neon review version spreads the glow further and shades the upper edge of the recess. The current app stays fixed.</p>
   <div class="ctl"><span class="ctl-label">Scene</span>
     <div class="seg" id="scene" aria-label="Preview scene" role="group">
       <button data-scene="snow" aria-pressed="true">Snow Globe</button>
@@ -185,7 +185,8 @@ body[data-stage=dark] #contrast .stage{background:linear-gradient(#2c2c2c 12px,#
     <span class="ctl-label">Lighting</span>
     <div class="seg" id="lighting" role="group" aria-label="Border lighting">
       <button data-version="original" aria-pressed="false">Original</button>
-      <button data-version="refined" aria-pressed="true">Refined</button>
+      <button data-version="refined" aria-pressed="false">Refined</button>
+      <button data-version="neon" aria-pressed="true">Neon review</button>
     </div>
     <label class="scrub"><span class="ctl-label">Frame</span><input id="scrub" type="range" min="0" max="9" value="3" aria-label="Frame, pauses playback"><output id="frameIndex" for="scrub">4 / 10</output></label>
   </div>
@@ -648,10 +649,10 @@ const edges=[
  ['inner','Inner glow','Light fades towards the centre, leaving the desktop clear.'],
  ['recess','Recessed','A shadow above and a lit lower lip set the pill into the surface.']
 ]
-let scene='snow',refined=true
+let scene='snow',version='neon'
 el('lighting').onclick=e=>{
  if(!e.target.dataset.version)return
- refined=e.target.dataset.version==='refined'
+ version=e.target.dataset.version
  for(const b of el('lighting').children)b.setAttribute('aria-pressed',b===e.target)
  contrastFrame(performance.now())
 }
@@ -694,7 +695,7 @@ function contrastFrame(now){
  if(rect.bottom<0||rect.top>innerHeight)return
  const {motion,stage}=document.body.dataset
  if(motion==='live')sample=Math.floor((now-epoch)/100+10)%10
- const key=[scene,stage,sample,refined].join('/')
+ const key=[scene,stage,sample,version].join('/')
  if(key===lastKey)return
  lastKey=key
  el('scrub').value=sample
@@ -706,7 +707,7 @@ function contrastFrame(now){
   if(scene==='snow'&&palette==='monochrome')continue
   const asset=sheet(scene+'-'+palette+'-'+(stage==='light'?'light':'dark'))
   const edge=Math.floor(i/2)
-  const row=refined&&edge>=2?edge+3:edge
+  const row=version==='neon'&&edge>0?edge+7:version==='refined'&&edge>=2?edge+3:edge
   if(asset.naturalWidth)ctx.drawImage(asset,sample*326,row*140,326,140,0,0,326,140)
  }
 }
