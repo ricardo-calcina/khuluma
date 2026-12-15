@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Try **Game mode** in Labs to pair a prompt with named WAV clips. Play and adjust each cut before pasting.
+- Use **Whole WAV** in Labs to attach one recording with no transcript. Both experiments are off until you start a take. Pasting into T3 Code can upload the audio immediately, even without sending.
 - Settings → Transcription offers Faster local models on Macs with the local files installed. Nano Fast verifies English drafts with Cohere Nano. Parakeet Ultra uses shorter encoders for brief phrases with quiet endings. Turn the switch off to return to the standard models.
 - In Settings → Text, turn on Parakeet restarts to tidy repeated starts such as “Can you, can you check?” and capitalise common English sentence openings. It runs locally without another model. Other repetition settings still apply.
 - Short Cohere Nano dictations can also use a smaller local encoder. It warms in the background while the original encoder handles dictation.
