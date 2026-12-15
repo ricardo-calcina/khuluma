@@ -43,6 +43,14 @@ final class SettingsModel: ObservableObject {
   /// The chosen device the recorder couldn't use (takes use the default).
   @Published private(set) var unusableMicrophoneUID: String?
   @Published var saving = false
+  @Published var sendDelayDraft: Int?
+  var draggingSendDelay = false
+
+  func commitSendDelay() {
+    guard let ms = sendDelayDraft else { return }
+    sendDelayDraft = nil
+    if ms != config?.inline.sendDelayMs { save("inline.send_delay_ms", String(ms)) }
+  }
   @Published var recording = false
   /// The footer's line: a confirmation clears itself after a moment, an
   /// error stays until a newer status replaces it.

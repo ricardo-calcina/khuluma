@@ -448,6 +448,19 @@ import Testing
     #expect(try JSONDecoder().decode(AppSettings.HUD.self, from: data) == stored)
   }
 
+  @Test func sendDelayControl() throws {
+    let root = try Root(); defer { root.cleanup() }
+    let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
+    for ms in [150, 175, 1000, 300] {
+      try store.set("inline.send_delay_ms", value: String(ms))
+      #expect(store.load().settings.inline.sendDelayMs == ms)
+    }
+    for value in ["125", "155", "1025", "bad"] {
+      #expect(throws: (any Error).self) { try store.set("inline.send_delay_ms", value: value) }
+    }
+    #expect(store.load().settings.inline.sendDelayMs == 300)
+  }
+
   @Test func hudSettingValidation() throws {
     let root = try Root(); defer { root.cleanup() }
     let store = SettingsStore(folder: root.url.appendingPathComponent("app"))

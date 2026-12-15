@@ -331,6 +331,11 @@ public struct SettingsStore: Sendable {
         throw InvalidSetting("typing speed must be a positive whole number")
       }
       return { $0.history.typingWpm = wpm }
+    case "inline.send_delay_ms":
+      guard let ms = Int(value), (DeliveryPlan.minimumSendGapMs...1000).contains(ms), ms % 25 == 0 else {
+        throw InvalidSetting("Send delay must be 150 to 1000 ms in steps of 25 ms")
+      }
+      return { $0.inline.sendDelayMs = ms }
     case "inline.autosend":
       let b = try bool(); return { $0.inline.autosend = b }
     case "inline.send_mode":

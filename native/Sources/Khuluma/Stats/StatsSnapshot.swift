@@ -485,7 +485,7 @@ private struct UISettingsFixture {
       "sounds": ["start": ["enabled": true, "path": NSNull()],
                  "cancel": ["enabled": true, "path": NSNull()]],
       "inline": ["autosend": true, "send_mode": "enter", "paste_target": "current",
-                 "process_sound": true, "activate_delay_ms": 90, "send_delay_ms": 35],
+                 "process_sound": true, "activate_delay_ms": 90, "send_delay_ms": 300],
       "cleanup": ["config_dir": "/private/tmp/khuluma-preview", "clean": "0", "repeats_level": "1",
                   "vocab_clean": "1", "british_spelling": "1", "locale_ctype": "", "locale_collate": ""],
       "transcription": ["provider": provider, "key_available": keyAvailable,
@@ -562,6 +562,7 @@ private struct UISettingsFixture {
     case "inline.paste_target": set("inline", key: "paste_target", value: value)
     case "cleanup.british_spelling": set("cleanup", key: "british_spelling", value: value == "true" ? "1" : "0")
     case "cleanup.vocabulary": set("cleanup", key: "vocab_clean", value: value == "true" ? "1" : "0")
+    case "inline.send_delay_ms": set("inline", key: "send_delay_ms", value: Int(value) ?? 300)
     case "inline.autosend": set("inline", key: "autosend", value: value == "true")
     case "hud.position":
       guard HUDPosition(rawValue: value) != nil else { return }

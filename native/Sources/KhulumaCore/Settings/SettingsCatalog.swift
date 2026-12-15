@@ -62,6 +62,7 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Transcription", "Dictation", "Language", "transcription.language", [], hint: "auto or a two or three letter lowercase language code for Cohere or Scribe"),
     .init("Transcription", "Dictation", "Label sounds", hint: "Scribe audio events"),
     .init("Delivery", "Paste and send", "Auto-send", hint: "Send after pasting"),
+    .init("Delivery", "Paste and send", "Send delay", hint: "Auto-send delay after pasting in milliseconds"),
     .init("Delivery", "Paste and send", "Paste target", hint: "Frontmost app, Starting app, Where I started, T3 or starting app"),
     .init("Delivery", "Paste and send", "Send key", in: "Send key and clipboard", hint: "Return, Control–J or Command–Return"),
     .init("Delivery", "Paste and send", "Paste without sending", in: "Send key and clipboard"),
