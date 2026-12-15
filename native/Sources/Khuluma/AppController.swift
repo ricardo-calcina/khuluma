@@ -772,6 +772,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                enabled: settingsModel.showRecordingHUD && audioWindow == nil,
                position: settingsModel.hud.position, showTimer: settingsModel.hud.showTimer,
                style: recordingStyle(settingsModel.hud), palette: settingsModel.hud.palette,
+               finish: PillFinish(settingsModel.hud),
                transcribingStyle: settingsModel.hud.transcribingStyle,
                transcribingCasing: settingsModel.hud.transcribingCasing,
                cancelStyle: settingsModel.hud.cancelStyle,
@@ -831,6 +832,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     if hudChanged {
       hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
                     style: recordingStyle(settings.hud), palette: settings.hud.palette,
+                    finish: PillFinish(settings.hud),
                     transcribingStyle: settings.hud.transcribingStyle,
                     transcribingCasing: settings.hud.transcribingCasing,
                     cancelStyle: settings.hud.cancelStyle,
@@ -863,6 +865,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     if hudChanged {
       hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
                     style: recordingStyle(settings.hud), palette: settings.hud.palette,
+                    finish: PillFinish(settings.hud),
                     transcribingStyle: settings.hud.transcribingStyle,
                     transcribingCasing: settings.hud.transcribingCasing,
                     cancelStyle: settings.hud.cancelStyle,

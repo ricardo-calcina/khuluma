@@ -118,19 +118,3 @@ extension HUDDotPaint {
 private extension HUDDotGlow {
   var color: Color { Color(.sRGB, red: red, green: green, blue: blue).opacity(opacity) }
 }
-
-/// The matte-black pill the dot-matrix styles sit in, with a hairline edge and
-/// a soft shadow like the ember capsule's.
-struct DotMatrixPill: ViewModifier {
-  func body(content: Content) -> some View {
-    content
-      // As `RecordingHUDView.pill(fits:)`: the capsule follows its ideal size,
-      // so a horizontal timer beside the dots never wraps when the pill comes
-      // back from a narrow upright one.
-      .fixedSize()
-      .background(Capsule().fill(Color(red: 0.06, green: 0.06, blue: 0.07).opacity(0.96)))
-      .overlay(Capsule().strokeBorder(.white.opacity(0.1), lineWidth: 0.5))
-      .shadow(color: .black.opacity(0.3), radius: 9, y: 3)
-      .environment(\.colorScheme, .dark)
-  }
-}

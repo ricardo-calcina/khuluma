@@ -51,6 +51,8 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Recording", "On-screen indicator", "Indicator position", "hud.position", HUDPosition.allCases.map(\.rawValue), in: "Appearance and position"),
     .init("Recording", "On-screen indicator", "Holiday themes", "hud.holiday_themes", in: "Appearance and position", hint: "Automatic seasonal calendar switch " + HUDStyle.holidays.map(\.variantTitle).joined(separator: " ")),
     .init("Recording", "On-screen indicator", "Indicator style", "hud.style", HUDStyle.allCases.map(\.rawValue), in: "Appearance and position", hint: "Waveform and animation holidays Christmas fireworks bunny pumpkins hearts shamrock Day of the Dead " + HUDStyle.allCases.map(\.title).joined(separator: " ")),
+    .init("Recording", "On-screen indicator", "Border", "hud.border", HUDBorder.allCases.map(\.rawValue), in: "Appearance and position", hint: "Solid edge Outer glow Inner glow Recessed"),
+    .init("Recording", "On-screen indicator", "Border colour", "hud.border_colour", [], in: "Appearance and position", hint: "Color Hex Terracotta Ember Rose Iris Lagoon"),
     .init("Recording", "On-screen indicator", "Indicator colour", "hud.palette", HUDPalette.allCases.map(\.rawValue), in: "Appearance and position", hint: "Color"),
     .init("Recording", "On-screen indicator", "Cancelled indicator", "hud.cancel_style", HUDCancelStyle.allCases.map(\.rawValue), in: "Appearance and position"),
     .init("Recording", "On-screen indicator", "No speech indicator", "hud.no_speech_style", HUDNoSpeechStyle.allCases.map(\.rawValue), in: "Appearance and position"),

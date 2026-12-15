@@ -70,6 +70,8 @@ public enum AgentEditCommand {
       "cleanup.vocabulary": s.cleanup.vocabulary,
       "hud.position": s.hud.position.rawValue,
       "hud.style": s.hud.style.rawValue,
+      "hud.border": s.hud.border.rawValue,
+      "hud.border_colour": s.hud.borderColour,
       "hud.palette": s.hud.palette.rawValue,
       "hud.show_timer": s.hud.showTimer,
       "hud.holiday_themes": s.hud.holidayThemes,

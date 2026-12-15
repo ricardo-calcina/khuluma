@@ -472,6 +472,15 @@ import Testing
     #expect(store.load().settings.inline.sendDelayMs == 300)
   }
 
+  @Test func borderFallbackAndHolidayPalette() throws {
+    let json = #"{"border":"unknown","border_colour":"FFEEFG","palette":"monochrome"}"#
+    let hud = try JSONDecoder().decode(AppSettings.HUD.self, from: Data(json.utf8))
+    #expect(hud.border == .outer && hud.borderColour == "#E8643E")
+    #expect(hud.palette == .monochrome)
+    #expect(HUDStyle.oscilloscope.artworkPalette(hud.palette) == .monochrome)
+    for scene in HUDStyle.holidays { #expect(scene.artworkPalette(hud.palette) == .ember) }
+  }
+
   @Test func hudSettingValidation() throws {
     let root = try Root(); defer { root.cleanup() }
     let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
@@ -492,6 +501,14 @@ import Testing
       #expect(throws: Never.self) { try store.set("hud.style", value: style.rawValue) }
       #expect(store.load().settings.hud.style == style)
     }
+    #expect(store.load().settings.hud.border == .outer)
+    #expect(store.load().settings.hud.borderColour == "#E8643E")
+    for edge in HUDBorder.allCases {
+      try store.set("hud.border", value: edge.rawValue)
+      #expect(store.load().settings.hud.border == edge)
+    }
+    try store.set("hud.border_colour", value: "abc123")
+    #expect(store.load().settings.hud.borderColour == "#ABC123")
     for palette in HUDPalette.allCases {
       #expect(throws: Never.self) { try store.set("hud.palette", value: palette.rawValue) }
       #expect(store.load().settings.hud.palette == palette)
@@ -514,6 +531,7 @@ import Testing
       ("hud.position", "left "), ("hud.show_timer", "yes"), ("hud.show_timer", ""),
       ("hud.style", "Bars"), ("hud.style", "yarn cat"), ("hud.style", "yarnCat"),
       ("hud.style", "oscilloscope "), ("hud.style", ""),
+      ("hud.border", "neon"), ("hud.border_colour", "#xyz123"), ("hud.border_colour", "fff"),
       ("hud.palette", "Monochrome"), ("hud.palette", "mono"), ("hud.palette", "ember "),
       ("hud.palette", ""),
       ("hud.transcribing_style", "mouth"), ("hud.transcribing_style", ""),
@@ -528,10 +546,11 @@ import Testing
     }
     // The refusals changed nothing: the last valid palette was monochrome and
     // the last valid casing was uppercase.
-    #expect(store.load().settings.hud == AppSettings.HUD(position: .right, showTimer: false,
-                                                         style: .yarnCat,
-                                                         palette: .monochrome,
-                                                         transcribingCasing: .uppercase))
+    var expected = AppSettings.HUD(position: .right, showTimer: false, style: .yarnCat,
+                                   palette: .monochrome, transcribingCasing: .uppercase)
+    expected.border = .recessed
+    expected.borderColour = "#ABC123"
+    #expect(store.load().settings.hud == expected)
   }
 
   // MARK: Cohere Transcribe 2.0 Nano

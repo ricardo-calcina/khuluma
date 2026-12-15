@@ -40,6 +40,11 @@ public enum HUDStyle: String, Codable, CaseIterable, Hashable, Sendable {
     return self
   }
 
+  /// Holiday artwork keeps its colours. The surrounding trim still follows the palette.
+  public func artworkPalette(_ selected: HUDPalette) -> HUDPalette {
+    Self.holidays.contains(self) ? .ember : selected
+  }
+
   public var familyTitle: String { family == .snowGlobe ? "Holidays" : family.title }
 
   public var variantTitle: String {
@@ -238,5 +243,26 @@ public enum HUDPlacement {
     let highest = upper - margin - max(0, panelExtent - 2 * margin)
     guard lowest <= highest else { return (lower + upper) / 2 - panelExtent / 2 }
     return min(max(value, lowest), highest)
+  }
+}
+
+public enum HUDBorder: String, Codable, CaseIterable, Sendable {
+  case solid, outer, inner, recessed
+
+  public var title: String {
+    switch self {
+    case .solid: "Solid edge"
+    case .outer: "Outer glow"
+    case .inner: "Inner glow"
+    case .recessed: "Recessed"
+    }
+  }
+
+  public static let terracotta = "#E8643E"
+
+  public static func hex(_ value: String) -> String? {
+    let digits = value.hasPrefix("#") ? value.dropFirst() : value[...]
+    guard digits.utf8.count == 6, digits.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+    return "#" + digits.uppercased()
   }
 }

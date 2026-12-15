@@ -135,6 +135,21 @@ extension SettingsView {
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
           }
+          SettingsRow("Border", child: true) {
+            KhulumaDropdown(model.hud.border.title,
+                            items: HUDBorder.allCases.map { .choice($0.title, $0.rawValue) },
+                            selected: model.hud.border.rawValue, accessibilityLabel: "Border",
+                            onSelect: { model.save("hud.border", $0) })
+              .disabled(!model.editable)
+          }
+          SettingsRow("Border colour", child: true, stacked: true) {
+            if model.hud.palette == .monochrome {
+              Text("Silver · follows Monochrome").foregroundStyle(.secondary)
+            } else {
+              BorderColourPicker(value: model.hud.borderColour) { model.save("hud.border_colour", $0) }
+                .disabled(!model.editable)
+            }
+          }
           SettingsRow("Cancelled indicator", child: true, stacked: true) {
             KhulumaSegments(label: "Cancelled indicator",
                             options: HUDCancelStyle.allCases.map { (value: $0, title: $0.title) },
@@ -192,6 +207,7 @@ extension SettingsView {
         Spacer(minLength: 0)
         if style.isDotMatrix {
           IndicatorSample(style: style, palette: model.hud.palette)
+            .environment(\.pillFinish, PillFinish(model.hud))
             .id(style)
         }
       }
@@ -257,6 +273,7 @@ private struct HolidayThemeRow: View {
     SettingsRow("Holiday themes", footnote: note, child: true) {
       if let active {
         IndicatorSample(style: active, palette: hud.palette).id(active)
+          .environment(\.pillFinish, PillFinish(hud))
       }
       Toggle("Holiday themes", isOn: $enabled).labelsHidden()
     }
@@ -283,7 +300,7 @@ private struct IndicatorSample: View {
       Canvas { context, size in
         var scene = HUDDotMatrixScene(style: style)
         let frame = pose ?? scene.frame(dt: 0, level: 0, reduceMotion: true)
-        DotMatrixPainter.draw(frame, palette: palette, in: &context, size: size, pitch: layout.pitch)
+        DotMatrixPainter.draw(frame, palette: style.artworkPalette(palette), in: &context, size: size, pitch: layout.pitch)
       }
       .frame(width: layout.fieldWidth, height: layout.fieldHeight)
       .padding(1.5)
@@ -311,5 +328,49 @@ private struct IndicatorSample: View {
       }
       sample.frame = nil
     }
+  }
+}
+
+private struct BorderColourPicker: View {
+  let value: String
+  let save: (String) -> Void
+  private static let presets = [("Ember", "#FF8F4D"), ("Terracotta", HUDBorder.terracotta),
+                                ("Rose", "#D97791"), ("Iris", "#A699FA"), ("Lagoon", "#54C8BC")]
+  private final class Draft: ObservableObject {
+    @Published var text: String?
+  }
+  @StateObject private var draft = Draft()
+
+  var body: some View {
+    HStack(spacing: 9) {
+      ForEach(Self.presets, id: \.0) { name, hex in
+        Button {
+          draft.text = nil
+          save(hex)
+        } label: {
+          RoundedRectangle(cornerRadius: 5).fill(PillFinish.tint(hex))
+            .frame(width: 19, height: 19)
+            .overlay(RoundedRectangle(cornerRadius: 7).inset(by: -2.5)
+              .stroke(Color.primary.opacity(value == hex ? 0.85 : 0), lineWidth: 1.5))
+        }
+        .buttonStyle(.plain).help(name).accessibilityLabel(name)
+        .accessibilityAddTraits(value == hex ? .isSelected : [])
+      }
+      TextField("Hex colour", text: Binding(get: { draft.text ?? value }, set: { draft.text = $0 }))
+        .font(.system(.body, design: .monospaced)).frame(width: 86)
+        .onSubmit { commit() }
+        .help("Enter six hex digits, then press Return")
+      if let text = draft.text {
+        Button("Apply") { commit() }.disabled(HUDBorder.hex(text) == nil)
+      }
+    }
+    .padding(.vertical, 3)
+    .onChange(of: value) { _, _ in draft.text = nil }
+  }
+
+  private func commit() {
+    guard let text = draft.text, let hex = HUDBorder.hex(text) else { return }
+    draft.text = nil
+    save(hex)
   }
 }

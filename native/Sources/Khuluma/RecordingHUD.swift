@@ -37,6 +37,7 @@ final class RecordingHUD {
     /// Recording › Indicator colour). Only the colours change; the simulation
     /// does not.
     @Published var palette: HUDPalette = .ember
+    @Published var finish = PillFinish()
     /// How the transcribing pill sets its word (Settings › Recording ›
     /// Transcribing label): `Transcribing` or `TRANSCRIBING`. Only the glyphs
     /// change; the capsule never resizes.
@@ -97,6 +98,7 @@ final class RecordingHUD {
   func update(phase: ActivityStatus.Phase, recordingStartedAt: Double?, enabled: Bool,
               position: HUDPosition = .bottom, showTimer: Bool = true,
               style: HUDStyle = .bars, palette: HUDPalette = .ember,
+              finish: PillFinish = PillFinish(),
               transcribingStyle: HUDTranscribingStyle = .roundFace,
               transcribingCasing: HUDTranscribingCasing = .title,
               cancelStyle: HUDCancelStyle = .pulseX,
@@ -107,7 +109,7 @@ final class RecordingHUD {
     // arrives or goes mid-take re-anchors the panel.
     let lockChanged = model.locked != locked
     if lockChanged { model.locked = locked }
-    configure(position: position, showTimer: showTimer, style: style, palette: palette,
+    configure(position: position, showTimer: showTimer, style: style, palette: palette, finish: finish,
               transcribingStyle: transcribingStyle,
               transcribingCasing: transcribingCasing, cancelStyle: cancelStyle,
               noSpeechStyle: noSpeechStyle)
@@ -206,12 +208,13 @@ final class RecordingHUD {
   /// on a settings reload.
   func configure(position: HUDPosition, showTimer: Bool, style: HUDStyle = .bars,
                  palette: HUDPalette = .ember,
+                 finish: PillFinish = PillFinish(),
                  transcribingStyle: HUDTranscribingStyle = .roundFace,
                  transcribingCasing: HUDTranscribingCasing = .title,
                  cancelStyle: HUDCancelStyle = .pulseX,
                  noSpeechStyle: HUDNoSpeechStyle = .flatline) {
     guard model.position != position || model.showTimer != showTimer || model.style != style
-            || model.palette != palette
+            || model.palette != palette || model.finish != finish
             || model.transcribingStyle != transcribingStyle
             || model.transcribingCasing != transcribingCasing
             || model.cancelStyle != cancelStyle
@@ -225,6 +228,7 @@ final class RecordingHUD {
     model.showTimer = showTimer
     model.style = style
     model.palette = palette
+    model.finish = finish
     model.transcribingStyle = transcribingStyle
     model.transcribingCasing = transcribingCasing
     model.cancelStyle = cancelStyle
@@ -426,6 +430,7 @@ struct RecordingHUDView: View {
         outcome(kind)
       }
     }
+    .environment(\.pillFinish, model.finish)
     .accessibilityElement(children: .combine)
   }
 
@@ -500,7 +505,7 @@ struct RecordingHUDView: View {
     let layout = HUDDotMatrix.layout(for: model.style, position: model.position,
                                      showTimer: model.showTimer, locked: model.locked)
     let dots = RecordingHUDDotMatrixView(style: model.style, position: model.position,
-                                         layout: layout, palette: model.palette,
+                                         layout: layout, palette: model.style.artworkPalette(model.palette),
                                          level: model.liveLevel,
                                          scene: model.dotMatrixScene)
     let insets = EdgeInsets(top: layout.top, leading: layout.leading,
@@ -597,10 +602,7 @@ struct RecordingHUDView: View {
   private func pill<Content: View>(fits: Bool = true, @ViewBuilder _ content: () -> Content) -> some View {
     content()
       .modifier(FitIf(fits))
-      .background(Capsule().fill(Color(red: 0.11, green: 0.11, blue: 0.12).opacity(0.94)))
-      .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-      .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
-      .environment(\.colorScheme, .dark)
+      .modifier(DotMatrixPill(fixed: false))
   }
 
   private struct FitIf: ViewModifier {

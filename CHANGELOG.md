@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- The recording indicator now defaults to a Terracotta outer glow. Under Recording → Appearance and position, choose Solid edge, Outer glow, Inner glow or Recessed and a preset or custom hex colour. Monochrome keeps a silver border and holiday scenes keep their colours.
 - Choose Round face, Silhouette or Word under Recording for the horizontal transcribing indicator. A green tick (silver in Monochrome) pulses inward after sending.
 - Adjust the Auto-send delay in Delivery from 150 to 1,000 ms. Reset returns to 300 ms.
 

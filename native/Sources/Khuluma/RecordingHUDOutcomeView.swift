@@ -42,7 +42,7 @@ struct RecordingHUDOutcomeView: View {
     .frame(width: CGFloat(glyph.fieldWidth), height: CGFloat(glyph.fieldHeight))
     .padding(EdgeInsets(top: glyph.top, leading: glyph.leading,
                         bottom: glyph.bottom, trailing: glyph.trailing))
-    .modifier(DotMatrixPill())
+    .modifier(DotMatrixPill(sent: kind == .sent))
     // The capsule already announces "Cancelled" / "No Speech".
     .accessibilityHidden(true)
   }

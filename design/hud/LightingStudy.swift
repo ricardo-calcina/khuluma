@@ -1,6 +1,21 @@
 import SwiftUI
 import AppKit
 
+// Frozen reference before border preferences.
+private struct DotMatrixPill: ViewModifier {
+  func body(content: Content) -> some View {
+    content
+      // As `RecordingHUDView.pill(fits:)`: the capsule follows its ideal size,
+      // so a horizontal timer beside the dots never wraps when the pill comes
+      // back from a narrow upright one.
+      .fixedSize()
+      .background(Capsule().fill(Color(red: 0.06, green: 0.06, blue: 0.07).opacity(0.96)))
+      .overlay(Capsule().strokeBorder(.white.opacity(0.1), lineWidth: 0.5))
+      .shadow(color: .black.opacity(0.3), radius: 9, y: 3)
+      .environment(\.colorScheme, .dark)
+  }
+}
+
 // Each column is a 100 ms sample. Each row is a treatment, in gallery order.
 // Keep the production modifier as the control, including its real shadow.
 private enum Edge: Int, CaseIterable {

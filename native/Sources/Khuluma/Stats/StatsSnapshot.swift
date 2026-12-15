@@ -583,6 +583,8 @@ private struct UISettingsFixture {
     case "hud.style":
       guard HUDStyle(rawValue: value) != nil else { return }
       set("hud", key: "style", value: value)
+    case "hud.border": set("hud", key: "border", value: value)
+    case "hud.border_colour": set("hud", key: "border_colour", value: value)
     case "hud.palette":
       guard HUDPalette(rawValue: value) != nil else { return }
       set("hud", key: "palette", value: value)

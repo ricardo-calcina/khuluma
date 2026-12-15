@@ -297,6 +297,12 @@ public struct SettingsStore: Sendable {
         throw InvalidSetting("indicator style must be one of \(styles)")
       }
       return { $0.hud.style = style }
+    case "hud.border":
+      guard let border = HUDBorder(rawValue: value) else { throw InvalidSetting("unknown indicator border") }
+      return { $0.hud.border = border }
+    case "hud.border_colour":
+      guard let hex = HUDBorder.hex(value) else { throw InvalidSetting("use six hex digits for the border colour") }
+      return { $0.hud.borderColour = hex }
     case "hud.palette":
       guard let palette = HUDPalette(rawValue: value) else {
         throw InvalidSetting("indicator colour must be ember or monochrome")

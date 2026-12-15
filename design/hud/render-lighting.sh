@@ -9,7 +9,7 @@ mkdir -p "$out" handoff/hud-lighting
 { echo 'import SwiftUI'
   sed -n '/^enum DotMatrixPainter {/,$p' native/Sources/Khuluma/RecordingHUDDotMatrixView.swift
 } > "$out/Painter.swift"
-grep -q 'struct DotMatrixPill:' "$out/Painter.swift"
+grep -q 'enum DotMatrixPainter' "$out/Painter.swift"
 core=native/Sources/KhulumaCore
 swiftc -parse-as-library -module-name LightingStudy \
   "$core"/{RecordingHUDLayout,HUDDotMatrix,HUDDotPaint,HUDHolidayLights,HUDHolidayParty,HUDLandscape,HUDLockBadge,HUDOutcome,HUDSineWave,HUDTranscribing,HUDTranscribingStyle,HUDBars}.swift \

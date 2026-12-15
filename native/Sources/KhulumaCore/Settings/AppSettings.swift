@@ -248,6 +248,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var holidayThemes = false
     public var style: HUDStyle = .bars
     public var palette: HUDPalette = .ember
+    public var border: HUDBorder = .outer
+    public var borderColour = HUDBorder.terracotta
     public var transcribingStyle: HUDTranscribingStyle = .roundFace
     public var transcribingCasing: HUDTranscribingCasing = .title
     public var cancelStyle: HUDCancelStyle = .pulseX
@@ -275,6 +277,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
       case holidayThemes = "holiday_themes"
       case style
       case palette
+      case border
+      case borderColour = "border_colour"
       case transcribingStyle = "transcribing_style"
       case transcribingCasing = "transcribing_casing"
       case cancelStyle = "cancel_style"
@@ -290,6 +294,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
       holidayThemes = (try? c.decode(Bool.self, forKey: .holidayThemes)) ?? false
       let storedStyle = (try? c.decodeIfPresent(String.self, forKey: .style)) ?? nil
       style = storedStyle.flatMap(HUDStyle.init(rawValue:)) ?? .bars
+      border = (try? c.decode(HUDBorder.self, forKey: .border)) ?? .outer
+      borderColour = (try? c.decode(String.self, forKey: .borderColour)).flatMap(HUDBorder.hex) ?? HUDBorder.terracotta
       let storedPalette = (try? c.decodeIfPresent(String.self, forKey: .palette)) ?? nil
       palette = storedPalette.flatMap(HUDPalette.init(rawValue:)) ?? .ember
       let storedTranscribingStyle = (try? c.decodeIfPresent(String.self, forKey: .transcribingStyle)) ?? nil
