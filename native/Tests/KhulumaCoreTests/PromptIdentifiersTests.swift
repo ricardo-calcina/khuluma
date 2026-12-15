@@ -80,4 +80,36 @@ struct PromptIdentifiersTests {
     let result = PromptIdentifiers.apply(["AllCaps", "TEST_KEY"], to: "Use all caps test underscore key.")
     #expect(result.text == "Use AllCaps TEST_KEY." && result.applied == 2)
   }
+
+  @Test func aSelectedFilenameCanOfferANearbySpellingWithoutChangingCleanup() {
+    let path = "test slash api slash panel dot swift"
+    let names = ["tests/api/Panel.swift", "test/apis/Panel.swift", "tests/apis/Panel.swift"]
+    #expect(PromptIdentifiers.choices(for: path, from: names) == Array(names.prefix(2)))
+    #expect(PromptIdentifiers.apply(names, to: path).text == path)
+    #expect(PromptIdentifiers.choices(for: "tests/api/Panel.swift", from: names) == [names[2]])
+    #expect(PromptIdentifiers.choices(for: "log dot cSV", from: ["log.tsv"]) == ["log.tsv"])
+    #expect(PromptIdentifiers.choices(for: "BUILD underscore CACHES", from: ["BUILD_CACHE"]) == ["BUILD_CACHE"])
+  }
+
+  @Test func nearbySpellingsCannotChangeQuantitiesFlagsOrRestrictions() {
+    let cases = [
+      ("team slash log dash 19 dot txt", "team/log-91.txt"),
+      ("run dash 20 26 dot json", "run-2026.json"),
+      ("records dash file", "records/file"),
+      ("dash dash dried", "--dried"),
+      ("--force", "--forge"),
+      ("do not stop", "DoNowStop"),
+      ("not slash trial", "now/trial"),
+      ("now slash trial", "not/trial"),
+      ("run\nslash task", "run/task"),
+      ("a dot c", "a.h"),
+      ("room dot swift", "../room.swift"),
+      ("any", "and"),
+    ]
+    for (words, name) in cases {
+      #expect(PromptIdentifiers.choices(for: words, from: [name]).isEmpty)
+    }
+    let many = Array(repeating: "other.txt", count: 40) + ["tests/api"]
+    #expect(PromptIdentifiers.choices(for: "test slash api", from: many).isEmpty)
+  }
 }

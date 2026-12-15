@@ -35,6 +35,41 @@ public enum PromptIdentifiers {
     let ends: Bool
   }
 
+  /// Only for the speaker's selection. Never run this during transcription.
+  /// A single group of letters can be off by one. The numbers and
+  /// separators must match exactly, and flags aren't suggested.
+  public static func choices(for phrase: String, from hints: [String]) -> [String] {
+    guard !hints.isEmpty, (3...100).contains(phrase.count),
+          !phrase.contains(where: \.isNewline) else { return [] }
+    let words = phrase.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+    guard !words.contains(where: protected.contains),
+          !zip(words, words.dropFirst()).contains(where: {
+            $0.last?.isNumber == true && $1.first?.isNumber == true
+          }) else { return [] }
+    let key = words.map { separators[$0] ?? $0 }.joined()
+    guard key.contains(where: literal.contains), !key.hasPrefix("--"),
+          key.allSatisfy({ $0.isLetter || $0.isNumber || literal.contains($0) }) else { return [] }
+    let structure = key.split(whereSeparator: \.isLetter)
+    let fields = key.split(whereSeparator: { !$0.isLetter })
+    return hints.prefix(limit).filter { name in
+      guard name != phrase, valid(name), !name.hasPrefix("--") else { return false }
+      let other = name.lowercased()
+      guard other.split(whereSeparator: \.isLetter) == structure,
+            key.first?.isLetter == other.first?.isLetter, key.last?.isLetter == other.last?.isLetter
+      else { return false }
+      let parts = other.split(whereSeparator: { !$0.isLetter })
+      guard fields.count == parts.count else { return false }
+      var changed = false
+      for (a, b) in zip(fields, parts) where a != b {
+        guard !changed, min(a.count, b.count) >= 3, abs(a.count - b.count) <= 1,
+              !protected.contains(String(a)), !protected.contains(String(b)),
+              a.difference(from: b).count <= 2 else { return false }
+        changed = true
+      }
+      return true
+    }
+  }
+
   /// Spelling changes are one pass. No command recognition, correction
   /// cascade, network access, file lookup or screen capture.
   public static func apply(_ hints: [String], to text: String) -> (text: String, applied: Int) {

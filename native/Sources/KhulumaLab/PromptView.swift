@@ -279,6 +279,16 @@ struct PromptView: View {
             }.help("Replay selection").accessibilityLabel("Replay selected words")
           }
           Text("“\(phrase)”").lineLimit(1).foregroundStyle(LabPalette.accent)
+          if let choice = lab.spellingSelection {
+            Spacer()
+            Menu("Use spelling") {
+              ForEach(choice.names, id: \.self) { name in
+                Button { lab.useSpelling(name, for: choice) } label: { Text(verbatim: name) }
+              }
+            }
+            .fixedSize().disabled(!lab.idle)
+            .help("Replace the selected words with a name from Spellings")
+          }
         }
       } else if lab.invalidSelection {
         Text("Select a short phrase on one line, outside any delivery note.")
@@ -373,7 +383,7 @@ struct PromptView: View {
     let list = PromptIdentifiers.parse(lab.pendingSpellings)
     return VStack(alignment: .leading, spacing: 14) {
       Text("Spellings").font(.title2.bold())
-      Text("Add one name or identifier per line. For example, “prompt view dot swift” can become “PromptView.swift”. These hints last until you quit the lab.")
+      Text("Add one name per line. “Prompt view dot swift” can become “PromptView.swift”. If a filename is slightly off, select it in the prompt to see close spellings. This list lasts until you quit the lab.")
         .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
       HStack {
         Button("Add filenames…") { lab.chooseFilenames() }

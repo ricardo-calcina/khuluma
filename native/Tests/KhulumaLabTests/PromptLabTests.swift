@@ -319,6 +319,65 @@ struct PromptLabTests {
     #expect(lab.text == "Open prompt view dot swift.\n\n[Delivery — \(note)]")
   }
 
+  @Test func useASpellingOnlyAtTheCurrentSelectionKeepingNotesAndPunctuation() async throws {
+    let (lab, speech, url) = try labelledTake(primary: "Open test slash lab. Keep test slash lab.")
+    defer { lab.shutdown() }
+    lab.pendingSpellings = "tests/lab"
+    lab.applySpellings()
+    lab.open(url)
+    try await settle(lab)
+    lab.appendNote("I stressed “test slash lab”.")
+    let before = lab.text
+    let text = before as NSString
+    let first = text.range(of: "test slash lab")
+    lab.selectWords(first)
+    let stale = try #require(lab.spellingSelection)
+    let next = text.range(of: " test slash lab.", options: .backwards)
+    lab.selectWords(next)
+    let option = try #require(lab.spellingSelection)
+    #expect(option.names == ["tests/lab"])
+    lab.useSpelling("tests/lab", for: stale)
+    lab.useSpelling("another/path", for: option)
+    #expect(lab.text == before)
+    lab.useSpelling("tests/lab", for: option)
+    #expect(lab.text == "Open test slash lab. Keep tests/lab.\n\n[Delivery — I stressed “test slash lab”.]")
+    #expect(lab.spellingSelection == nil)
+    lab.undoEdit()
+    #expect(lab.text == before)
+    lab.selectWords(text.range(of: "test slash lab", options: .backwards))
+    #expect(lab.spellingSelection == nil)
+    #expect(await speech.reads.count == 1)
+  }
+
+  @Test func onlyWholeNamesFromCurrentSpellingsCanBeChosen() async throws {
+    let (lab, _, url) = try labelledTake()
+    defer { lab.shutdown() }
+    lab.open(url)
+    try await settle(lab)
+    lab.text = "⚡️ Read test/lab.swift, xtest/lab and test/lab."
+    let text = lab.text as NSString
+    lab.selectWords(text.range(of: "test/lab"))
+    lab.pendingSpellings = "tests/lab"
+    lab.applySpellings()
+    #expect(lab.spellingSelection == nil)
+    let partial = try #require(lab.text.range(of: "xtest/lab"))
+    lab.selectWords(NSRange(lab.text.index(after: partial.lowerBound)..<partial.upperBound, in: lab.text))
+    #expect(lab.spellingSelection == nil)
+    let last = text.range(of: "test/lab", options: .backwards)
+    lab.selectWords(last)
+    let stale = try #require(lab.spellingSelection)
+    lab.pendingSpellings = ""
+    lab.applySpellings()
+    lab.useSpelling("tests/lab", for: stale)
+    #expect(lab.spellingSelection == nil && lab.text == String(text))
+    lab.pendingSpellings = "tests/lab"
+    lab.applySpellings()
+    let choice = try #require(lab.spellingSelection)
+    lab.text += " Extra."
+    lab.useSpelling("tests/lab", for: choice)
+    #expect(lab.spellingSelection == nil && lab.text == String(text) + " Extra.")
+  }
+
   @Test func spokenUndoPausesComparisonAndSuppressesMoments() async throws {
     let (lab, _, url) = try labelledTake(primary: "Keep this. Remove this. Dictation undo.")
     defer { lab.shutdown() }

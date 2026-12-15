@@ -35,6 +35,12 @@ enum LabExample: String, CaseIterable {
     case ready, asking, listening, opening, finishing, comparing, measuring
   }
 
+  struct SpellingSelection {
+    let id = UUID()
+    let range: NSRange
+    let names: [String]
+  }
+
   @Published private(set) var phase: Phase = .ready
   @Published private(set) var draft: PromptDraft?
   @Published private(set) var other: PromptDraft?
@@ -63,6 +69,7 @@ enum LabExample: String, CaseIterable {
       if !text.utf8.elementsEqual(oldValue.utf8) {
         selection = nil
         selectedRange = nil
+        spellingSelection = nil
         invalidSelection = false
         focus = nil
         copied = false
@@ -86,6 +93,7 @@ enum LabExample: String, CaseIterable {
   @Published var pendingSpellings = ""
   @Published var showSpellings = false
   @Published private(set) var spellings = ""
+  @Published private(set) var spellingSelection: SpellingSelection?
   @Published var showDiscard = false
   @Published var showReplacement = false
   @Published private(set) var invalidSelection = false
@@ -620,7 +628,33 @@ enum LabExample: String, CaseIterable {
     if invalidSelection != rejected { invalidSelection = rejected }
     if selection != words { selection = words }
     let newRange = words == nil ? nil : range
-    if selectedRange != newRange { selectedRange = newRange }
+    if selectedRange != newRange {
+      selectedRange = newRange
+      spellingSelection = spellingOptions()
+    }
+  }
+
+  /// Keep whitespace, sentence punctuation and delivery notes outside
+  /// the replacement. Never turn a partial selection into a different path.
+  private func spellingOptions() -> SpellingSelection? {
+    guard !spellings.isEmpty, draft?.canCompare == true, let selectedRange, var phrase = selection
+    else { return nil }
+    if let last = phrase.last, ".,!?;:".contains(last) { phrase.removeLast() }
+    let names = PromptIdentifiers.choices(for: phrase, from: hints)
+    guard !names.isEmpty, let bounds = Range(selectedRange, in: text),
+          let span = text.range(of: phrase, options: .literal, range: bounds) else { return nil }
+    let before = text[..<span.lowerBound].last
+    var after = text[span.upperBound...]
+    if let first = after.first, ".,!?;:".contains(first) { after = after.dropFirst() }
+    if let before, !before.isWhitespace && !"([\"“".contains(before) { return nil }
+    if let next = after.first, !next.isWhitespace && !")]\"”".contains(next) { return nil }
+    return SpellingSelection(range: NSRange(span, in: text), names: names)
+  }
+
+  func useSpelling(_ name: String, for choice: SpellingSelection) {
+    guard idle, let current = spellingSelection, current.id == choice.id,
+          current.names.contains(name), let range = Range(current.range, in: text) else { return }
+    replaceText(text.replacingCharacters(in: range, with: name))
   }
 
   func hear(_ passage: LabReview.Passage) {
@@ -700,6 +734,7 @@ enum LabExample: String, CaseIterable {
     let updated = PromptIdentifiers.parse(pendingSpellings).names.joined(separator: "\n")
     if spellings != updated {
       spellings = updated
+      spellingSelection = spellingOptions()
       resetTimings()
       other = nil
       comparison = nil
