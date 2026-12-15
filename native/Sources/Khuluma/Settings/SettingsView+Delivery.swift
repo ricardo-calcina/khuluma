@@ -156,18 +156,23 @@ extension SettingsView {
           .disabled(!model.editable)
       }
       let ms = model.sendDelayDraft ?? max(DeliveryPlan.minimumSendGapMs, model.config?.inline.sendDelayMs ?? 300)
-      SettingsRow("Send delay", note: "Wait after pasting.", child: true) {
+      SettingsRow("Send delay", note: "Wait after pasting.", child: true, stacked: true) {
         HStack(spacing: 8) {
           Slider(value: Binding(get: { Double(min(ms, 1000)) }, set: { value in
             model.sendDelayDraft = Int((value / 25).rounded()) * 25
             if !model.draggingSendDelay { model.commitSendDelay() }
-          }), in: 150...1000, step: 25, onEditingChanged: { dragging in
+          }), in: 150...1000, onEditingChanged: { dragging in
             model.draggingSendDelay = dragging
             if !dragging { model.commitSendDelay() }
           })
-          .frame(maxWidth: 155)
+          .frame(maxWidth: .infinity)
           .accessibilityLabel("Send delay")
           .accessibilityValue("\(ms) milliseconds")
+          .accessibilityAdjustableAction { direction in
+            let increment = direction == .increment ? 25 : -25
+            let next = min(1000, max(150, ((ms + 12) / 25) * 25 + increment))
+            if next != ms { model.save("inline.send_delay_ms", String(next)) }
+          }
           Text("\(ms) ms").monospacedDigit().frame(minWidth: 62, alignment: .trailing)
           Button("Reset") { model.save("inline.send_delay_ms", "300") }
             .disabled(ms == 300)
