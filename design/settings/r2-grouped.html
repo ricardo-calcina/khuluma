@@ -150,7 +150,7 @@ h1{font:600 20px/1.2 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-se
 .hit:hover,.hit:focus-visible{background:var(--sel)}
 .hit small{display:block;color:var(--ink2);font-size:12px}
 section{scroll-margin:8px}
-.highlight{box-shadow:0 0 0 2px var(--flame)}
+.highlight{box-shadow:inset 0 0 0 2px var(--flame);border-radius:8px;background:var(--sel)}
 .preview{position:sticky;top:0;z-index:3;background:var(--canvas);padding:6px 0 2px}
 .screen{display:flex;background:linear-gradient(135deg,#484441,#292725);align-items:center;justify-content:center;min-height:80px;position:relative;overflow:hidden;border-radius:10px}
 .screen canvas{display:block;border-radius:99px;background:#0a0909;box-shadow:0 3px 8px #0006;width:123px;height:30px}
@@ -213,7 +213,7 @@ appearance:'<circle cx="5" cy="5" r="3.7"/><path d="M5 1.3a3.7 3.7 0 0 1 0 7.4Z"
 delivery:'<path d="M1 4L9 1 6 9 4.6 5.5Z M4.6 5.5L9 1"/>',
 snippets:'<path d="M1.5 2H8.5V7H5L3 9V7H1.5Z M3.5 4H6.5"/>',
 cloud:'<path d="M2.7 7.6h4.9a1.7 1.7 0 0 0 .2-3.4A2.5 2.5 0 0 0 3 3.6a2 2 0 0 0-.3 4z"/>',
-advanced:'<path d="M2 8l3.6-3.6M6.4 1.4a2 2 0 0 0-.6 2.4l-.4.4M8.6 3.6a2 2 0 0 1-2.4.6M2 2l3.6 3.6M1.6 1.6h1v1M8 8l-1-1"/>',
+diagnostics:'<path d="M2 8l3.6-3.6M6.4 1.4a2 2 0 0 0-.6 2.4l-.4.4M8.6 3.6a2 2 0 0 1-2.4.6M2 2l3.6 3.6M1.6 1.6h1v1M8 8l-1-1"/>',
 labs:'<path d="M3.8 1.2h2.4M4.2 1.2v2.6L1.8 8a.8.8 0 0 0 .7 1.1h5a.8.8 0 0 0 .7-1.1L5.8 3.8V1.2M2.8 6.2h4.4"/>',
 vocab:'<path d="M2 1.5h5.2a.8.8 0 0 1 .8.8v6.2H2.8A.8.8 0 0 1 2 7.7zM2 7.7a.8.8 0 0 1 .8-.8H8M4 3.6h2.4"/>'};
 const ring=(g,cls='ring')=>`<svg class="${cls}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9.1" fill="none" stroke="currentColor" stroke-width="1.6"/><g transform="translate(5 5)" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">${GLYPH[g]}</g></svg>`;
@@ -303,8 +303,9 @@ function setMode(m){document.documentElement.dataset.mode=m;document.querySelect
 function setWidth(w){document.documentElement.style.setProperty('--w',w+'px');document.querySelectorAll('[data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===String(w)))}
 document.querySelectorAll('[data-mode-btn]').forEach(b=>b.onclick=()=>setMode(b.dataset.modeBtn));
 document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>setWidth(+b.dataset.w));
-const groups={Dictation:['Recording','Transcription','Text','Delivery','Snippets'],Personalisation:['Indicator','Appearance','Sounds'],System:['General','Labs','Advanced']}
+const groups={Dictation:['Recording','Transcription','Text','Delivery','Snippets'],Personalisation:['Indicator','Appearance','Sounds'],System:['General','Labs','Diagnostics']}
 const pages=Object.values(groups).flat()
+const pageTitle=id=>id==='delivery'?'Paste & send':pages.find(t=>t.toLowerCase()===id)
 Object.assign(S,{theme:'Default',hudPos:'Bottom',palette:'Ember',face:'Round face',label:'Title case',cancelled:'Pulse X',empty:'Flatline',preview:'Transcribing',holiday:true,delay:300,target:'Starting app',send:'Return',fast:true,level:'Balanced',repeat:'Single words',vocab:true,british:true,undo:true,restarts:true,figures:'All time',icons:'Full emblem',speed:50,snippets:[['Review this','Check for regressions and flag anything that changes behaviour.']]})
 const sw=(k,t,n='',dis=false)=>({k,t,n,c:'sw',dis})
 const pick=(k,t,values,n='',seg=false)=>({k,t,n,c:'pop',seg,wide:!seg,opts:values.map(x=>Array.isArray(x)?o(...x):o(x,x))})
@@ -320,9 +321,9 @@ function settings(){
  const blocked=!clean?'Turn up the cleanup level.':S.smart?'Paused while Smart cleanup is on.':S.developer?'Paused in Developer mode.':S.provider!=='parakeet'?'Requires Parakeet in Transcription.':S.lang!=='en'?'Requires English. Choose English before switching to Parakeet.':''
  return {
  recording:[
- section('Microphone',pick('mic','Input device',[['default','System Default (MacBook Pro Microphone)'],['mac','MacBook Pro Microphone']])),
+ section('Microphone',pick('mic','Microphone input',[['default','System Default (MacBook Pro Microphone)'],['mac','MacBook Pro Microphone']])),
  section('Shortcuts',capture('hotkey','Dictation shortcut','Press to start and stop. Control–Escape cancels.'),capture('hold','Hold to talk','Release to finish.'),S.hold&&sw('doubleTap','Double-tap to lock'),capture('pasteLast','Paste last dictation','Paste again without sending.'),capture('cancel','Cancel recording')),
- section('While recording',choose('ducking','Other audio',[['off','Off'],['duck','Duck to 20%'],['mute','Mute']]),sw('silence','Skip silent takes'),sw('awake','Keep Mac awake')),
+ section('While recording',choose('ducking','Other audio while recording',[['off','Off'],['duck','Lower to 20%'],['mute','Mute']]),sw('silence','Skip silent takes'),sw('awake','Keep Mac awake')),
  section('Related settings',link('On-screen indicator','Indicator'),link('Keep microphone ready','Labs'))],
  transcription:[
  section('Dictation model',{t:'Model',choice:true,opts:[['parakeet','Parakeet'+(S.fast?' Ultra':' v3'),'On this Mac'],['cohere','Cohere Nano'+(S.fast&&S.lang==='en'?' Fast':''),'On this Mac'],['elevenlabs','ElevenLabs Scribe v2','Uploads new and recovered dictation to ElevenLabs and uses credits.']].map(([v,name,d])=>({v,name,d}))},
@@ -334,23 +335,23 @@ function settings(){
  text:[
  section('Voice editing',sw('undo','Sentence undo','Pause around “Dictation undo” to remove the last sentence.'),sw('spoken','Spoken formatting','Say “new line” or “new paragraph”.')),
  section('Cleanup',sw('smart','Smart cleanup','Uses a local tagger for English dictation.'),S.smart&&action('Tagger model','Manage…','Installed on this Mac.'),choose('level','Cleanup level',['Off','Light','Balanced','Strong']),sw('restarts','Parakeet restarts',blocked||'Trim false starts such as “I, I think”.',!!blocked),sw('rSent','Repeated sentences',clean?'Keep one copy of a repeated sentence.':'Requires cleanup.',!clean),{...pick('repeat','Repeated words',['Keep','Single words','Words and short phrases']),dis:!clean}),
- section('Spelling & vocabulary',sw('british','British spelling'),sw('vocab','Vocabulary corrections'),action('Manage vocabulary','Vocabulary ›'),sw('hints','Use on-screen names as spelling hints','Reads the focused window locally with Accessibility access.'),sw('learn','Learn from corrections','Requires Accessibility and Auto-send off.',S.autosend),S.autosend&&link('Auto-send','Delivery')),
+ section('Spelling & vocabulary',sw('british','British spelling'),sw('vocab','Vocabulary corrections'),action('Manage vocabulary','Vocabulary ›'),sw('hints','Use on-screen names as spelling hints','Reads the focused window locally with Accessibility access.'),sw('learn','Learn from corrections','Requires Accessibility and Auto-send off.',S.autosend),S.autosend&&{...link('Auto-send','Delivery'),label:'Paste & send ›'}),
  section('Dictation tools',sw('scratch','Scratchpad','Draft before pasting.'),sw('developer','Developer mode','Say “camel case user profile” for userProfile.'))],
  delivery:[
- section('Paste & send',sw('autosend','Auto-send','Paste, then press your send key. App rules can override this.'),{k:'delay',t:'Send delay',wide:true,c:'delay',n:'Wait after pasting.'},pick('target','Paste target',['Frontmost app','Starting app','Where I started','T3 or starting app'],S.target.startsWith('T3')?'Experimental. Background send requires an empty, idle local T3 Code chat and Auto-send.':''),choose('send','Send key',['Return','Control–J','⌘ Return']),pick('pasteOnly','Paste without sending',[...Object.entries(MOD).map(([v,k])=>[v,v[0].toUpperCase()+v.slice(1)+' '+k]),['off','Off']])),
+ section('Delivery',sw('autosend','Auto-send','Paste, then press your send key. App rules can override this.'),{k:'delay',t:'Send delay',wide:true,c:'delay',n:'How long to wait between pasting and pressing the send key.'},pick('target','Paste target',['Frontmost app','Starting app','Where I started','T3 or starting app'],S.target.startsWith('T3')?'Experimental. Background send requires an empty, idle local T3 Code chat and Auto-send.':''),choose('send','Send key',['Return','Control–J','⌘ Return']),pick('pasteOnly','Paste without sending',[...Object.entries(MOD).map(([v,k])=>[v,v[0].toUpperCase()+v.slice(1)+' '+k]),['off','Off']])),
  section('Clipboard',sw('restore','Restore clipboard after pasting','Keep the original clipboard contents.')),
- section('App rules',...S.rules.map((r,i)=>({t:r.name,c:'override',wide:true,i})),{t:'Override defaults for an app',c:'app'})],
+ section('App rules',...S.rules.map((r,i)=>({t:r.name,c:'override',wide:true,i})),{t:'Add an app rule',c:'app'})],
  snippets:[section('Saved snippets',action('Spoken triggers','Add snippet…','Say a trigger to insert its saved text.','new'),...S.snippets.map(([t,n],i)=>action(t,'Edit…',n,'edit'+i)))],
  indicator:[
  section('Layout',sw('hud','Show on-screen indicator'),choose('hudPos','Position',['Bottom','Top','Left','Right']),sw('hudTimer','Show elapsed time')),
- section('Recording',pick('hudStyle','Animation',['Bars','Sine Wave','Oscilloscope','Yarn Cat','Hearth','Aurora','Snow Globe']),choose('palette','Indicator colour',['Ember','Monochrome']),sw('holiday','Holiday themes','Use seasonal animations on holidays.')),
+ section('Recording',pick('hudStyle','Recording animation',['Bars','Sine Wave','Oscilloscope','Yarn Cat','Hearth','Aurora','Snow Globe']),choose('palette','Indicator colour',['Ember','Monochrome']),sw('holiday','Holiday themes','Use seasonal animations on holidays.')),
  section('Transcribing',choose('face','Transcribing indicator',['Round face','Silhouette','Word'],vertical()?'Side positions use a diamond. Your choice applies at the top and bottom.':''),S.face==='Word'&&choose('label','Transcribing label',['Title case','All caps'])),
  section('Feedback',{t:'Sent',n:'An inward pulse ends in a '+(S.palette==='Ember'?'green':'silver')+' tick.',c:'btn',act:'sent',label:'Preview'},pick('cancelled','Cancelled',['Pulse X','Wipe','Cross strike','Word']),pick('empty','No speech',['Flatline','Ellipsis','Word']))],
- appearance:[section('Window',pick('theme','Window theme',['Default','Dracula','Catppuccin Mocha','Ivory'],'Default follows your Mac.')),section('Menu bar',choose('icons','Icon style',['Cursed speech','Full emblem']),choose('figures','Menu figures',['All time','Today']),sw('week','Show last 7 days in menu'))],
+ appearance:[section('Window',pick('theme','Window theme',['Default','Dracula','Catppuccin Mocha','Ivory'],'Default follows your Mac.')),section('Menu bar',choose('icons','Icon style',['Cursed speech','Full emblem']),choose('figures','Menu bar statistics',['All time','Today']),sw('week','Show last 7 days in menu'))],
  sounds:[section('Feedback',sw('sounds','Play sounds')),section('Events',...['Start','Processing','Stop','Cancel','Error'].map((t,i)=>({...pick('ev.'+Object.keys(S.ev)[i],t,[['default','Default'],['none','None'],['choose','Choose File…']]),dis:!S.sounds,c:'sound',wide:false}))),section('Custom sounds',action('Sounds folder','Show in Finder'))],
- general:[section('Startup',sw('login','Start at login'),sw('dock','Show app icon in Dock')),section('History',pick('hist','Keep history for',[[1,'1 day'],[7,'7 days'],[30,'30 days'],[90,'90 days'],[0,'Forever']]),pick('audio','Keep audio for',[[0,'Off'],[1,'1 day'],[2,'2 days'],[7,'7 days']].filter(([n])=>!S.hist||n<=S.hist),'Audio is never kept longer than history.'),link('Diagnostic logging','Advanced')),section('Stats',{t:'Typing speed',n:'Used to calculate time saved.',c:'speed'})],
- labs:[section('One-off recordings',action('Game mode','Record…','Imitate sounds, trim the clips and attach named WAVs to your prompt.','game'),action('Whole WAV','Record…','Attach the entire take as one WAV without transcribing it.','wav')),section('Microphone',sw('micReady','Keep microphone ready','The microphone stays active while Khuluma runs. Recording starts instantly.'))],
- advanced:[section('Diagnostics',sw('logging','Diagnostic logging','Keeps audio and debug files. Check how long recordings are kept in General.'),link('History & audio retention','General')),section('Files',action('Log','Open Log','Usage counts and durations.'),action('Configuration','Open Config'),action('Reload','Reload Settings','Read configuration and environment changes.'))]
+ general:[section('Startup',sw('login','Start at login'),sw('dock','Show app icon in Dock')),section('History',pick('hist','Keep transcripts for',[[1,'1 day'],[7,'7 days'],[30,'30 days'],[90,'90 days'],[0,'Forever']]),pick('audio','Keep recordings for',[[0,'Off'],[1,'1 day'],[2,'2 days'],[7,'7 days']].filter(([n])=>!S.hist||n<=S.hist),'Audio is never kept longer than history.'),link('Diagnostic logging','Diagnostics')),section('Stats',{t:'Typing speed',n:'Used to calculate time saved.',c:'speed'})],
+ labs:[section('One-off recordings',action('Game mode','Record…','Imitate sounds, trim the clips and attach named WAVs to your prompt.','game'),action('Whole recording as WAV','Record…','Attach the entire take as one WAV without transcribing it.','wav')),section('Microphone',sw('micReady','Keep microphone ready','The microphone stays active while Khuluma runs. Recording starts instantly.'))],
+ diagnostics:[section('Logging',sw('logging','Diagnostic logging','Keeps audio and debug files. Check how long recordings are kept in General.'),link('History & audio retention','General')),section('Files',action('App log','Open Log','View usage counts and durations.'),action('Configuration file','Open Config'),action('Reload settings','Reload','Apply changes to the configuration file and shell environment.'))]
  }
 }
 C.app=addApp
@@ -397,28 +398,75 @@ function paint(now){
 }
 requestAnimationFrame(paint)
 function sidebar(){
- $('#sb').innerHTML=Object.entries(groups).map(([name,list])=>'<strong>'+name+'</strong>'+list.map(t=>`<button class="sb ${S.page===t.toLowerCase()?'sel':''}" data-page="${t.toLowerCase()}" title="${t}" aria-label="${t}" aria-current="${S.page===t.toLowerCase()?'page':'false'}">${ring(t.toLowerCase())}<span>${t}</span></button>`).join('')).join('')
+ $('#sb').innerHTML=Object.entries(groups).map(([name,list])=>'<strong>'+name+'</strong>'+list.map(t=>`<button class="sb ${S.page===t.toLowerCase()?'sel':''}" data-page="${t.toLowerCase()}" title="${pageTitle(t.toLowerCase())}" aria-label="${pageTitle(t.toLowerCase())}" aria-current="${S.page===t.toLowerCase()?'page':'false'}">${ring(t.toLowerCase())}<span>${pageTitle(t.toLowerCase())}</span></button>`).join('')).join('')
+}
+// Index familiar terms as well as the labels. Hidden controls point to their prerequisite.
+const aliases={
+ mic:'mic microphone input source',hotkey:'hotkey keyboard shortcut key binding',hold:'push to talk double tap lock',
+ ducking:'ducking mute volume music',silence:'silence detection',provider:'speech recognition ASR nano fast parakeet ultra language',
+ fast:'accelerated speed',live:'live streaming',smart:'tagger model',level:'clean up fillers',
+ autosend:'send automatically',delay:'auto send milliseconds ms wait paste delay enter timing',
+ send:'enter return keyboard',target:'destination frontmost t3',pasteOnly:'paste only modifier',
+ hud:'pill HUD overlay status',hudStyle:'pill style waveform animation',palette:'color colour mono',hudTimer:'timer duration',
+ face:'speaking pill casing title case all caps',cancelled:'cancel cancelation',empty:'silence',
+ logging:'advanced debug troubleshooting logs tracking',hist:'keep history for retention',audio:'keep audio for retention wav',
+ theme:'dark light mode',figures:'menu figures stats',speed:'wpm words per minute',
+ micReady:'always on microphone instant start',game:'game mode sound clips',wav:'whole wav pure audio file',
+ 'ElevenLabs key':'api key cloud scribe credentials label sounds', 'App log':'logs log files debug troubleshooting',
+ 'Configuration file':'config settings json advanced', 'Spoken triggers':'shortcuts templates expansions'
+}
+function normal(value){
+ return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/autosend/g,'auto send').replace(/hot key/g,'hotkey').replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+}
+function results(all,query){
+ const words=query.split(' '),hits=[]
+ for(const [id,secs] of Object.entries(all)){
+  const page=pageTitle(id),category=normal(page+' '+id+(id==='diagnostics'?' advanced':''))
+  secs.forEach(({t,rows},i)=>{
+   const heading=normal(t)
+   const pageMatch=[id,normal(page),...(id==='diagnostics'?['advanced']:[])].includes(query)
+   if(pageMatch||heading===query)hits.push({id,i,title:t,score:pageMatch?14:7})
+   rows.forEach((r,j)=>{
+    if(r.act?.startsWith('go'))return
+    const label=normal(r.t),terms=normal([label,aliases[r.k]||aliases[r.act]||aliases[r.t],r.opts?.map(o=>o.name||o.l).join(' '),r.label].join(' '))
+    const full=[category,heading,terms,normal(r.n||'')].join(' ')
+    if(!words.every(w=>full.includes(w)))return
+    const direct=words.every(w=>terms.includes(w))
+    if(!direct&&(pageMatch||heading===query))return
+    const exactWords=words.every(w=>terms.split(' ').includes(w))
+    const labelWords=words.every(w=>label.split(' ').includes(w))
+    const score=aliases[r.k]?.startsWith(query+' ')?13:label===query?13:labelWords?12:label.startsWith(query)?11:exactWords?10:direct?9:words.some(w=>terms.includes(w))?6:2
+    hits.push({id,i,j,title:r.t,score})
+   })
+  })
+ }
+ return hits.sort((a,b)=>b.score-a.score).map(({id,i,j,title})=>{
+  const path=pageTitle(id)+(j===undefined?'':' › '+all[id][i].t)
+  return `<button class="hit" data-page="${id}" data-index="${i}" data-row="${j??''}">${esc(title)}<small>${esc(path)}</small></button>`
+ }).join('')
 }
 function render(reset=false,focus=''){
- const query=search.value.trim().toLowerCase().replace(/auto[ -]?send/g,'auto-send'),all=settings(),top=sc.scrollTop
- $('h1').textContent=query?'Search':pages.find(t=>t.toLowerCase()===S.page)
+ const query=normal(search.value),all=settings(),top=sc.scrollTop
+ $('h1').textContent=query?'Search':pageTitle(S.page)
  if(query){
- let html=''
- for(const [id,secs] of Object.entries(all))secs.forEach(({t,rows},i)=>{
- const names=rows.filter(r=>[r.t,r.n,r.k==='delay'?'auto-send delay milliseconds':r.k==='mic'?'microphone':r.k==='face'?'speech style':r.k==='hudStyle'?'indicator style pill':r.k==='smart'?'tagger model':'',r.opts?.map(o=>o.name||o.l).join(' ')].join(' ').toLowerCase().includes(query)).map(r=>r.t)
- if(names.length||(id+' '+t).toLowerCase().includes(query))html+=`<button class="hit" data-page="${id}" data-index="${i}">${esc(names.join(' · ')||t)}<small>${pages.find(p=>p.toLowerCase()===id)} › ${t}</small></button>`
- })
- sc.innerHTML=html||'<p class="intro">No settings found.</p>';sc.scrollTop=0;return
+  sc.innerHTML=results(all,query)||'<p class="intro" role="status">No settings found. Try a shorter search.</p>'
+  sc.scrollTop=0;return
  }
  sc.innerHTML=(S.page==='indicator'?preview():S.page==='labs'?'<p class="intro">Experimental features may change. Adding a WAV to a draft can upload it immediately, even before you send.</p>':'')+all[S.page].map(({t,rows})=>`<section class="card"><h2>${t}</h2>${rows.map(row).join('')}</section>`).join('')
  sc.scrollTop=reset?0:top
  if(focus)sc.querySelector('[data-k="'+focus+'"]:is([aria-checked=true],select,input,[role=switch])')?.focus({preventScroll:true})
 }
-function go(id,index){
+function go(id,index,rowIndex){
  S.page=id;search.value='';cap=null;sidebar();render(true)
  $('.sb.sel').scrollIntoView({block:'nearest'})
  const section=sc.querySelectorAll('section')[index]
- if(section){sc.scrollTop+=section.getBoundingClientRect().top-sc.getBoundingClientRect().top-($('.preview')?.offsetHeight||0)-6;section.classList.add('highlight');setTimeout(()=>section.classList.remove('highlight'),1400)}
+ if(section){
+  const target=rowIndex ? section.children[Number(rowIndex)+1] : section
+  const offset=$('.preview')?.offsetHeight||0
+  sc.scrollTop+=target.getBoundingClientRect().top-sc.getBoundingClientRect().top-offset-42
+  target.tabIndex=-1;target.focus({preventScroll:true});target.classList.add('highlight')
+  setTimeout(()=>target.classList.remove('highlight'),1400)
+ }
 }
 function change(k,v){
  put(k,typeof get(k)==='number'?Number(v):v)
@@ -437,7 +485,7 @@ search.oninput=()=>render()
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return
  const {page,index,preview,act,k,v}=b.dataset
- if(page)return go(page,index)
+ if(page)return go(page,index,b.dataset.row)
  if(preview){S.preview=preview;start=performance.now();render();return}
  if(!act)return
  if(act.startsWith('go'))return go(act.slice(2).toLowerCase())
@@ -466,14 +514,20 @@ document.addEventListener('keydown',e=>{
  if(cap){e.preventDefault();if(['Shift','Control','Alt','Meta'].includes(e.key))return
  const k=cap;cap=null;if(e.key==='Escape')return render();return change(k,(e.ctrlKey?'⌃':'')+(e.altKey?'⌥':'')+(e.metaKey?'⌘':'')+(e.shiftKey?'⇧':'')+(e.code==='Space'?'Space':e.key.toUpperCase()))}
  if(e.target===search&&e.key==='Escape'){search.value='';render(true)}
- if(e.target===search&&e.key==='Enter')$('.hit')?.click()
- if(e.target.dataset.page&&e.target.classList.contains('sb')&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const p=pages[pages.indexOf(e.target.title)+(e.key==='ArrowUp'?-1:1)];if(p){go(p.toLowerCase());$('.sb.sel').focus()}}
+ if(e.target===search&&e.key==='Enter'){e.preventDefault();$('.hit')?.click()}
+ if((e.target===search||e.target.classList.contains('hit'))&&['ArrowUp','ArrowDown'].includes(e.key)&&$('.hit')){
+  e.preventDefault()
+  const list=[search,...sc.querySelectorAll('.hit')]
+  list[list.indexOf(e.target)+(e.key==='ArrowUp'?-1:1)]?.focus()
+ }
+ if(e.target.classList.contains('hit')&&e.key==='Escape'){search.value='';render(true);search.focus()}
+ if(e.target.dataset.page&&e.target.classList.contains('sb')&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const p=pages[pages.findIndex(p=>p.toLowerCase()===e.target.dataset.page)+(e.key==='ArrowUp'?-1:1)];if(p){go(p.toLowerCase());$('.sb.sel').focus()}}
  if(e.target.role==='radio'&&e.key.startsWith('Arrow')){e.preventDefault();const next=/Right|Down/.test(e.key)?e.target.nextElementSibling:e.target.previousElementSibling;next?.click()}
 })
 const q=new URLSearchParams(location.search),system=()=>matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'
 setMode(q.get('mode')==='dark'?'dark':q.get('mode')==='light'?'light':system())
 setWidth(q.get('w')==='560'?560:660)
-go(pages.some(t=>t.toLowerCase()===q.get('page'))?q.get('page'):'indicator')
+go(q.get('page')==='advanced'?'diagnostics':pages.some(t=>t.toLowerCase()===q.get('page'))?q.get('page'):'indicator')
 </script>
 </body>
 </html>
