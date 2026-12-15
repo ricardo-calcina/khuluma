@@ -14,6 +14,7 @@ private struct OpticalFinish: View {
   let edge: Edge
   let tint: Color
   let light: Bool
+  let compact: Bool
   let intensity: Double
   private var inside: Double { intensity * (light ? 0.68 : 1) }
   private var outside: Double { intensity * (light ? 0.38 : 1) }
@@ -30,15 +31,15 @@ private struct OpticalFinish: View {
                                                   startPoint: .top, endPoint: .bottom), lineWidth: 0.75))
     case .halo:
       ZStack {
-        shape.fill(tint.opacity(0.20 * outside)).blur(radius: 9)
-        shape.fill(tint.opacity(0.30 * outside)).blur(radius: 4)
+        shape.fill(tint.opacity(0.20 * outside)).blur(radius: compact ? 7.5 : 9)
+        shape.fill(tint.opacity(0.30 * outside)).blur(radius: compact ? 3.6 : 4)
         shape.fill(matte).shadow(color: .black.opacity(light ? 0.16 : 0.24), radius: 5, y: 2)
         shape.strokeBorder(tint.opacity(0.30 * outside), lineWidth: 0.6)
       }
     case .pool:
       shape.fill(matte
-        .shadow(.inner(color: tint.opacity(0.28 * inside), radius: 7.5))
-        .shadow(.inner(color: tint.opacity(0.30 * inside), radius: 2.8)))
+        .shadow(.inner(color: tint.opacity(0.28 * inside), radius: compact ? 6.8 : 7.5))
+        .shadow(.inner(color: tint.opacity(0.30 * inside), radius: compact ? 2.6 : 2.8)))
         .overlay(shape.strokeBorder(tint.opacity(0.22 * inside), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.24), radius: 6, y: 2)
     case .well:
@@ -67,6 +68,7 @@ private struct OpticalFinish: View {
 }
 
 private struct Lighting: ViewModifier {
+  let compact: Bool
   let intensity: Double
   let edge: Edge
   let tint: Color
@@ -77,7 +79,7 @@ private struct Lighting: ViewModifier {
       content.modifier(DotMatrixPill())
     } else if edge.rawValue >= Edge.sheen.rawValue {
       content.fixedSize()
-        .background(OpticalFinish(edge: edge, tint: tint, light: light, intensity: intensity))
+        .background(OpticalFinish(edge: edge, tint: tint, light: light, compact: compact, intensity: intensity))
         .environment(\.colorScheme, .dark)
     } else {
       content.fixedSize()
@@ -205,20 +207,35 @@ private struct Sample {
     else if scene == "sent" { tint = Color(red: 0.37, green: 0.85, blue: 0.57) }
     else { tint = Color(red: 1, green: scene == "snow" ? 0.73 : 0.56, blue: scene == "snow" ? 0.45 : 0.3) }
     let intensity = palette == .monochrome ? 0.78 : scene == "sent" ? 0.88 : 1.0
+    // Rows 12–15 use the tighter spread. Colour scenes also get terracotta
+    // and two neutral reference renders for the Settings hex preview.
+    var rows = Edge.allCases.map { ($0, tint, false) }
+    let fixed = palette == .monochrome || scene == "sent"
+    let ember = Color(red: 1, green: 143/255, blue: 77/255)
+    let clay = Color(red: 232/255, green: 100/255, blue: 62/255)
+    for colour in fixed ? [tint] : [ember, clay, Color.black, Color.white] {
+      for edge in [Edge.sheen, .halo, .pool, .well] { rows.append((edge, colour, true)) }
+    }
+    // Holiday artwork stays in colour even with a silver border.
+    if scene == "snow" {
+      for edge in [Edge.sheen, .halo, .pool, .well] {
+        rows.append((edge, Color(red: 0.79, green: 0.84, blue: 0.9), true))
+      }
+    }
     let w = 326, h = 140
-    let sheet = CGContext(data: nil, width: w * frames.count, height: h * Edge.allCases.count,
+    let sheet = CGContext(data: nil, width: w * frames.count, height: h * rows.count,
                           bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     for (column, sample) in frames.enumerated() {
-      for edge in Edge.allCases {
+      for (row, (edge, colour, compact)) in rows.enumerated() {
         autoreleasepool {
-          let pill = sample.view(palette).modifier(Lighting(intensity: intensity, edge: edge, tint: tint, light: light)).padding(20)
+          let pill = sample.view(palette).modifier(Lighting(compact: compact, intensity: row >= 28 ? 0.78 : intensity, edge: edge, tint: colour, light: light)).padding(20)
           let renderer = ImageRenderer(content: pill)
           renderer.scale = 2
           guard let image = renderer.cgImage, image.width == w, image.height == h else {
             fatalError("Unexpected native dimensions for \(scene): \(String(describing: renderer.cgImage?.width))")
           }
-          sheet.draw(image, in: CGRect(x: column * w, y: (Edge.allCases.count - 1 - edge.rawValue) * h, width: w, height: h))
+          sheet.draw(image, in: CGRect(x: column * w, y: (rows.count - 1 - row) * h, width: w, height: h))
         }
       }
     }

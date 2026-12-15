@@ -119,6 +119,11 @@ body[data-stage=dark] #contrast .stage{background:linear-gradient(#2c2c2c 12px,#
 #contrast[data-active-scene=snow] .pillcell[data-palette=monochrome]{display:none}
 #contrast[data-active-scene=snow] .pillcell[data-palette=ember]{display:flex}
 #contrast .pillcell{width:100%}
+#contrast.silverSnow .clay{display:none!important}
+#contrast.silverSnow .finishLabel{font-size:0}
+#contrast.silverSnow .finishLabel::after{content:"Silver";font-size:11px}
+#contrast .finishLabel{font:11px var(--mono);color:var(--stage-ink);margin:-10px 0 7px}
+#contrast:not([data-version=tight]) :is(.clay,.finishLabel),#contrast[data-active-scene=sent] :is(.clay,.finishLabel){display:none!important}
 #contrast canvas{display:block;width:calc(163px * var(--s));max-width:100%;height:auto}
 #contrast .ctl{margin:12px 0 16px;flex-wrap:wrap}
 #contrast .seg{flex-wrap:wrap}
@@ -173,8 +178,8 @@ body[data-stage=dark] #contrast .stage{background:linear-gradient(#2c2c2c 12px,#
 
 <main class="wrap">
 <section id="contrast">
-  <h2>Round 11 · Border lighting</h2>
-  <p class="round">Compare at 1×. The Neon review version spreads the glow further and shades the upper edge of the recess. The current app stays fixed.</p>
+  <h2>Round 12 · Border colour</h2>
+  <p class="round">Compare the tighter glows at 1×. Only the border changes between Ember and Terracotta. The first column repeats the current app for reference.</p>
   <div class="ctl"><span class="ctl-label">Scene</span>
     <div class="seg" id="scene" aria-label="Preview scene" role="group">
       <button data-scene="snow" aria-pressed="true">Snow Globe</button>
@@ -186,7 +191,8 @@ body[data-stage=dark] #contrast .stage{background:linear-gradient(#2c2c2c 12px,#
     <div class="seg" id="lighting" role="group" aria-label="Border lighting">
       <button data-version="original" aria-pressed="false">Original</button>
       <button data-version="refined" aria-pressed="false">Refined</button>
-      <button data-version="neon" aria-pressed="true">Neon review</button>
+      <button data-version="neon" aria-pressed="false">Neon review</button>
+      <button data-version="tight" aria-pressed="true">Tighter glow</button>
     </div>
     <label class="scrub"><span class="ctl-label">Frame</span><input id="scrub" type="range" min="0" max="9" value="3" aria-label="Frame, pauses playback"><output id="frameIndex" for="scrub">4 / 10</output></label>
   </div>
@@ -649,16 +655,29 @@ const edges=[
  ['inner','Inner glow','Light fades towards the centre, leaving the desktop clear.'],
  ['recess','Recessed','A shadow above and a lit lower lip set the pill into the surface.']
 ]
-let scene='snow',version='neon'
+let scene='snow',version='tight'
 el('lighting').onclick=e=>{
  if(!e.target.dataset.version)return
  version=e.target.dataset.version
+ el('contrast').dataset.version=version
  for(const b of el('lighting').children)b.setAttribute('aria-pressed',b===e.target)
  contrastFrame(performance.now())
 }
 el('contrast').dataset.activeScene=scene
 const holidayNote=el('scene-note').textContent
 el('edges').innerHTML=edges.map(([id,title,desc])=>`<figure class="spec"><div class="stage" data-edge="${id}">${['ember','monochrome'].map(p=>`<div class="pillcell" data-palette="${p}"><canvas width="326" height="140" aria-label="${title} · ${p}"></canvas></div>`).join('')}</div><figcaption><span class="sname">${title}</span><span class="dims">${desc}</span></figcaption></figure>`).join('')
+el('contrast').dataset.version=version
+for(const cell of el('edges').querySelectorAll('.pillcell')){
+ const mono=cell.dataset.palette==='monochrome'
+ cell.insertAdjacentHTML('beforeend','<span class="finishLabel">'+(mono?'Silver':'Ember')+'</span>')
+ if(!mono){
+  const clay=cell.cloneNode(true)
+  clay.classList.add('clay')
+  clay.querySelector('span').textContent='Terracotta'
+  clay.querySelector('canvas').ariaLabel+=' · Terracotta'
+  cell.after(clay)
+ }
+}
 const specimens=[...el('edges').querySelectorAll('canvas')]
 if(!location.hash)window.addEventListener('pageshow',e=>{if(!e.persisted)scrollTo(0,0)})
 // One lossless sheet per scene, palette and lighting condition. A crop
@@ -680,7 +699,7 @@ el('scene').onclick=e=>{
  if(!e.target.dataset.scene)return
  scene=e.target.dataset.scene
  el('contrast').dataset.activeScene=scene
- el('scene-note').textContent=scene==='snow'?holidayNote:'Ember uses warm light and turns green for Sent. Monochrome uses silver. With Both selected, Ember sits above Monochrome.'
+ el('scene-note').textContent=scene==='snow'?holidayNote:'Ember uses warm light and turns green for Sent. Monochrome uses silver. The Sent tick stays green in Ember and silver in Mono.'
  for(const b of el('scene').children)b.setAttribute('aria-pressed',b.dataset.scene===scene)
  contrastFrame(performance.now())
 }
@@ -695,19 +714,23 @@ function contrastFrame(now){
  if(rect.bottom<0||rect.top>innerHeight)return
  const {motion,stage}=document.body.dataset
  if(motion==='live')sample=Math.floor((now-epoch)/100+10)%10
- const key=[scene,stage,sample,version].join('/')
+ const key=[scene,stage,sample,version,document.body.dataset.palette].join('/')
  if(key===lastKey)return
  lastKey=key
  el('scrub').value=sample
  el('frameIndex').value=(sample+1)+' / 10'
+  const silverSnow=scene==='snow'&&document.body.dataset.palette==='monochrome'&&version==='tight'
+  el('contrast').classList.toggle('silverSnow',silverSnow)
  for(const [i,c] of specimens.entries()){
   const palette=c.parentElement.dataset.palette
   const ctx=c.getContext('2d')
   ctx.clearRect(0,0,326,140)
   if(scene==='snow'&&palette==='monochrome')continue
   const asset=sheet(scene+'-'+palette+'-'+(stage==='light'?'light':'dark'))
-  const edge=Math.floor(i/2)
-  const row=version==='neon'&&edge>0?edge+7:version==='refined'&&edge>=2?edge+3:edge
+  const edge=Math.floor(i/3)
+  const clay=i%3===1
+  if(clay&&(version!=='tight'||scene==='sent'))continue
+  const row=silverSnow&&edge>0?edge+27:version==='tight'&&edge>0?edge+(clay?15:11):version==='neon'&&edge>0?edge+7:version==='refined'&&edge>=2?edge+3:edge
   if(asset.naturalWidth)ctx.drawImage(asset,sample*326,row*140,326,140,0,0,326,140)
  }
 }

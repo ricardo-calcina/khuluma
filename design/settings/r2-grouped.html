@@ -155,6 +155,11 @@ section{scroll-margin:8px}
 .screen{display:flex;background:linear-gradient(135deg,#484441,#292725);align-items:center;justify-content:center;min-height:80px;position:relative;overflow:hidden;border-radius:10px}
 .screen canvas{display:block;border-radius:99px;background:#0a0909;box-shadow:0 3px 8px #0006;width:123px;height:30px}
 /* Fallback for poses outside the native study. */
+.tints{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tints button{width:19px;height:19px;border-radius:5px;cursor:pointer;border:1px solid #fff3}
+.tints button[aria-pressed=true]{outline:1.5px solid var(--ink);outline-offset:2px}
+.tints input.key{font:12px ui-monospace,monospace;width:78px;flex:none;margin-left:3px}
+.tints input[aria-invalid=true]{outline:1px solid #ee634a}
 .screen{--tone:255 144 77;background:#171717}
 .screen[data-colour=Monochrome]{--tone:199 212 226}
 .screen[data-border="Solid edge"] canvas{outline:1px solid rgb(var(--tone) / .66)}
@@ -255,6 +260,11 @@ const C={
   sound:r=>{const v=get(r.k);return `<span class="hstack">${C.pop(r)}<button class="icon play" data-act="noop" ${r.dis||v==='none'?'disabled':''} aria-label="Play ${esc(r.t)} sound">${ICO.play}</button></span>`},
   key:r=>`<span class="hstack"><input class="key" id="key" type="password" placeholder="API key" aria-label="ElevenLabs API key" autocomplete="off"><button class="btn" data-act="savekey">Save</button>${S.keySource?'<button class="btn" data-act="removekey">Remove</button>':''}</span>`,
   rule:r=>{const x=S.rules[r.i];return `<span class="hstack">${C.pop({k:'rules.'+r.i+'.send',t:x.name,opts:[o('true','Send'),o('false','Don’t send')]})}<button class="icon" data-act="unrule" data-i="${r.i}" aria-label="Remove rule for ${esc(x.name)}">${ICO.minus}</button></span>`},
+  tint:()=>{
+    if(S.palette==='Monochrome')return '<span class="n">Silver · follows Monochrome</span>'
+    const tiles=Object.entries(tints).map(([name,hex])=>`<button type="button" style="background:${hex}" data-act="pick" data-k="tint" data-v="${hex}" aria-label="${name}" title="${name}" aria-pressed="${hex===S.tint}"></button>`).join('')
+    return `<div class="tints">${tiles}<input id="hex" class="key" aria-label="Border hex colour" value="${S.tint}" spellcheck="false" autocomplete="off" autocapitalize="characters"></div>`
+  },
   vocab:r=>`<button class="icon" data-act="noop" aria-label="Manage Vocabulary" style="color:var(--flame)">${ICO.arrow}</button>`
 };
 const ctl=r=>C[r.c](r);
@@ -321,7 +331,9 @@ document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>setWidth(+b.datas
 const groups={Dictation:['Recording','Transcription','Text','Delivery','Snippets'],Personalisation:['Indicator','Appearance','Sounds'],System:['General','Labs','Diagnostics']}
 const pages=Object.values(groups).flat()
 const pageTitle=id=>id==='delivery'?'Paste & send':pages.find(t=>t.toLowerCase()===id)
-Object.assign(S,{border:'Inner glow',theme:'Default',hudPos:'Bottom',palette:'Ember',face:'Round face',label:'Title case',cancelled:'Pulse X',empty:'Flatline',preview:'Transcribing',holiday:true,delay:300,target:'Starting app',send:'Return',fast:true,level:'Balanced',repeat:'Single words',vocab:true,british:true,undo:true,restarts:true,figures:'All time',icons:'Full emblem',speed:50,snippets:[['Review this','Check for regressions and flag anything that changes behaviour.']]})
+const tints={'Ember':'#FF8F4D','Terracotta':'#E8643E','Rose':'#D97791','Iris':'#A699FA','Lagoon':'#54C8BC'}
+const channels=hex=>hex.slice(1).match(/../g).map(v=>parseInt(v,16))
+Object.assign(S,{tint:tints.Terracotta,border:'Inner glow',theme:'Default',hudPos:'Bottom',palette:'Ember',face:'Round face',label:'Title case',cancelled:'Pulse X',empty:'Flatline',preview:'Transcribing',holiday:true,delay:300,target:'Starting app',send:'Return',fast:true,level:'Balanced',repeat:'Single words',vocab:true,british:true,undo:true,restarts:true,figures:'All time',icons:'Full emblem',speed:50,snippets:[['Review this','Check for regressions and flag anything that changes behaviour.']]})
 const sw=(k,t,n='',dis=false)=>({k,t,n,c:'sw',dis})
 const pick=(k,t,values,n='',seg=false)=>({k,t,n,c:'pop',seg,wide:!seg,opts:values.map(x=>Array.isArray(x)?o(...x):o(x,x))})
 const choose=(...args)=>({...pick(...args),seg:true})
@@ -374,7 +386,7 @@ function settings(){
  snippets:[section('Saved snippets',action('Spoken triggers','Add snippet…','Say a trigger to insert its saved text.','new'),...S.snippets.map(([t,n],i)=>action(t,'Edit…',n,'edit'+i)))],
  indicator:[
  section('Layout',sw('hud','Show on-screen indicator'),choose('hudPos','Position',['Bottom','Top','Left','Right']),sw('hudTimer','Show elapsed time')),
- section('Style',pick('border','Border',['Solid edge','Outer glow','Inner glow','Recessed']),choose('palette','Indicator colour',['Ember','Monochrome'],'Holiday scenes keep their own colours.')),
+ section('Style',pick('border','Border',['Solid edge','Outer glow','Inner glow','Recessed']),{c:'tint',k:'tint',t:'Border colour',n:S.palette==='Monochrome'?'':'Choose a preset or enter a hex code. Sent stays green.',wide:S.palette!=='Monochrome'},choose('palette','Indicator colour',['Ember','Monochrome'],'Holiday scenes keep their own colours.')),
  section('Recording',pick('hudStyle','Recording animation',['Bars','Sine Wave','Oscilloscope','Yarn Cat','Hearth','Aurora','Snow Globe']),sw('holiday','Holiday themes','Use seasonal animations on holidays.')),
  section('Transcribing',choose('face','Transcribing indicator',['Round face','Silhouette','Word'],vertical()?'Side positions use a diamond. Your choice applies at the top and bottom.':''),S.face==='Word'&&choose('label','Transcribing label',['Title case','All caps'])),
  section('Feedback',{t:'Sent',n:'An inward pulse ends in a '+(S.palette==='Ember'?'green':'silver')+' tick.',c:'btn',act:'sent',label:'Preview'},pick('cancelled','Cancelled',['Pulse X','Wipe','Cross strike','Word']),pick('empty','No speech',['Flatline','Ellipsis','Word']))],
@@ -395,10 +407,10 @@ C.delay=()=>`<div class="delay"><input type="range" aria-label="Send delay" min=
 C.override=({i})=>['Auto-send','Spoken formatting'].map((t,j)=>`<label class="n">${t} ${C.pop(pick('rules.'+i+'.'+(j?'spoken':'send'),t,[['default','Default'],['true','On'],['false','Off']]))}</label> `).join('')+`<button class="icon" style="display:inline" aria-label="Remove app rule" data-act="remove${i}">${ICO.minus}</button>`
 const sc=$('#scroll'),search=$('#search'),dialog=$('dialog')
 function preview(){
- return `<div class="preview"><div class="screen ${S.hudPos.toLowerCase()}" data-border="${S.border}" data-colour="${S.palette}"><small>${S.hud?'Preview':'Preview · Indicator off'}</small><canvas aria-label="${S.preview} preview" data-kind="${S.face==='Round face'?'face':'person'}" width="246" height="60"></canvas></div><div class="states">${states.map(t=>`<button data-preview="${t}" aria-pressed="${S.preview===t}">${t}</button>`).join('')}</div></div>`
+ return `<div class="preview"><div class="screen ${S.hudPos.toLowerCase()}" style="--tone:${S.palette==='Monochrome'?'199 212 226':channels(S.preview==='Sent'?'#5ED991':S.tint).join(' ')}" data-border="${S.border}" data-colour="${S.palette}"><small>${S.hud?'Preview':'Preview · Indicator off'}</small><canvas aria-label="${S.preview} preview" data-kind="${S.face==='Round face'?'face':'person'}" width="246" height="60"></canvas></div><div class="states">${states.map(t=>`<button data-preview="${t}" aria-pressed="${S.preview===t}">${t}</button>`).join('')}</div></div>`
 }
 let start=0
-const borders={'Solid edge':8,'Outer glow':9,'Inner glow':10,'Recessed':11}
+const borders={'Solid edge':12,'Outer glow':13,'Inner glow':14,'Recessed':15}
 const nativeImages=new Map()
 function showCapture(c,scene,now){
  const key=scene+'-'+(scene==='snow'?'ember':S.palette.toLowerCase())
@@ -409,13 +421,31 @@ function showCapture(c,scene,now){
   nativeImages.set(key,img)
  }
  const img=nativeImages.get(key)
- if(img.naturalHeight!==1680)return false
+ const fixed=S.palette==='Monochrome'||scene==='sent'
+ if(img.naturalHeight<(fixed?16:28)*140)return false
  const frame=matchMedia('(prefers-reduced-motion: reduce)').matches?3:Math.floor((now-start)/100)%10
- const id=key+S.border+frame
+ const id=key+S.border+S.tint+frame
  if(c.dataset.capture===id)return true
  c.dataset.capture=id;c.classList.add('native')
  c.width=326;c.height=140;c.style.width='163px';c.style.height='70px'
- c.getContext('2d').drawImage(img,326*frame,140*borders[S.border],326,140,0,0,326,140)
+ const ctx=c.getContext('2d')
+ const crop=offset=>ctx.drawImage(img,326*frame,140*(borders[S.border]+offset),326,140,0,0,326,140)
+ if(scene==='snow'&&fixed)crop(16)
+ else if(fixed||S.tint===tints.Ember)crop(0)
+ else if(S.tint===tints.Terracotta)crop(4)
+ else {
+  // Estimate arbitrary colours from black and white SwiftUI reference renders.
+  // Both include the same dots, shadows and alpha at the same animation time.
+  crop(8)
+  const base=ctx.getImageData(0,0,326,140)
+  ctx.clearRect(0,0,326,140)
+  crop(12)
+  const white=ctx.getImageData(0,0,326,140).data
+  const rgb=channels(S.tint)
+  for(let i=0;i<white.length;i+=4)for(let j=0;j<3;j++)
+    base.data[i+j]+=(white[i+j]-base.data[i+j])*rgb[j]/255
+  ctx.putImageData(base,0,0)
+ }
  return true
 }
 const images={}
@@ -458,7 +488,7 @@ function sidebar(){
 }
 // Index familiar terms as well as the labels. Hidden controls point to their prerequisite.
 const aliases={
- border:'outline lighting rim glow inset edge pill',
+ tint:'color hex terracotta ember rose iris lagoon swatch preset',border:'outline lighting rim glow inset edge pill',
  mic:'mic microphone input source',hotkey:'hotkey keyboard shortcut key binding',hold:'push to talk double tap lock',
  ducking:'ducking mute volume music',silence:'silence detection',provider:'speech recognition ASR nano fast parakeet ultra language',
  fast:'accelerated speed',live:'live streaming',smart:'tagger model',level:'clean up fillers',
@@ -567,6 +597,24 @@ document.addEventListener('click',e=>{
  $('#accept').onclick=e=>{let a=$('#trigger').value.trim(),n=$('#saved').value.trim();if(!a||!n)return e.preventDefault();S.snippets[i]=[a,n];render()};return
  }
  modal(b.closest('.row')?.querySelector('.t')?.textContent||'Preview','<p>'+({game:'Review the transcript and trim named sound clips before attaching them.',wav:'Review the entire recording before attaching it as a WAV.'}[act]||'This action opens in the Mac app.')+' The prototype uses sample data only.</p>')
+})
+document.addEventListener('input',e=>{
+ const field=e.target
+ if(field.id!=='hex')return
+ const hex=field.value.trim().replace(/^#/,'').toUpperCase()
+ const valid=/^[0-9A-F]{6}$/.test(hex)
+ field.setAttribute('aria-invalid',!valid)
+ if(!valid)return
+ S.tint='#'+hex
+ for(const tile of sc.querySelectorAll('.tints button'))tile.ariaPressed=tile.dataset.v===S.tint?'true':'false'
+ if(S.preview!=='Sent')$('.screen').style.setProperty('--tone',channels(S.tint).join(' '))
+ paint(performance.now())
+})
+document.addEventListener('focusout',e=>{
+ if(e.target.id==='hex'){e.target.value=S.tint;e.target.removeAttribute('aria-invalid')}
+})
+document.addEventListener('keydown',e=>{
+ if(e.target.id==='hex'&&e.key==='Enter')e.target.blur()
 })
 document.addEventListener('input',e=>{if(e.target.type==='range')$('output').textContent=e.target.value+' ms'})
 document.addEventListener('change',e=>{
