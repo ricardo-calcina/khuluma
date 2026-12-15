@@ -1,6 +1,7 @@
 import AppKit
 import Testing
-@testable import KhulumaLab
+import KhulumaCore
+@testable import KhulumaAudioLab
 
 @MainActor
 struct GameDeliveryTests {
@@ -46,7 +47,7 @@ struct GameDeliveryTests {
     _ = game.add(10..<300, base: "jump", at: game.prompt.endIndex)
     _ = game.add(400..<700, base: "land", at: game.prompt.endIndex)
     let folder = try game.export(audio: audio, to: FileManager.default.temporaryDirectory, includePrompt: false)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    defer { try? FileManager.default.trashItem(at: folder, resultingItemURL: nil) }
     let urls = game.clips.map { folder.appendingPathComponent($0.name + ".wav") }
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 2)
     try await GameDelivery.deliver(prompt: game.prompt, urls: urls, to: box, autoSend: submit, board: box.board)

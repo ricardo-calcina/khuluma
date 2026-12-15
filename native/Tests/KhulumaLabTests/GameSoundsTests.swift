@@ -1,7 +1,6 @@
 import Foundation
 import KhulumaCore
 import Testing
-@testable import KhulumaLab
 
 struct GameSoundsTests {
   @Test func threeSoundsWithDuplicateNames() throws {
@@ -35,6 +34,39 @@ struct GameSoundsTests {
     game.remove(game.clips[0])
     #expect(!game.prompt.contains("boing"))
     #expect(game.problem == nil)
+  }
+
+  @Test func nanoUsesOnlyUnambiguousPairsAndAllowsManualMarks() {
+    var audio = [Float](repeating: 0, count: 32_000)
+    for start in [0, 480, 1_000, 1_480] {
+      for i in 0..<3200 { audio[start * 16 + i] = 0.2 }
+    }
+    let nano = GameSounds(pass: .init(text: "Jump, land."), audio: audio, marks: [])
+    #expect(nano.clips.map(\.name) == ["jump", "land"])
+    #expect(nano.clips.map(\.span) == [440..<740, 1440..<1740])
+    #expect(nano.prompt == "Jump [jump.wav], land [land.wav].")
+    let ambiguous = GameSounds(pass: .init(text: "Jump now."), audio: audio, marks: [])
+    #expect(ambiguous.clips.isEmpty)
+    let marked = GameSounds(pass: .init(text: "Jump now."), audio: audio, marks: [444..<777])
+    #expect(marked.clips.map(\.span) == [444..<777])
+    #expect(marked.prompt == "Jump now. [sound.wav]")
+    var silent = GameSounds(pass: .init(text: ""), audio: audio, marks: [340..<710])
+    #expect(silent.problem != nil)
+    silent.prompt = "Make it go [sound.wav]."
+    #expect(silent.problem == nil)
+  }
+
+  @Test func parakeetUsesWordTimingsWhenThereIsMoreSpeechThanCues() {
+    var audio = [Float](repeating: 0, count: 32_000)
+    for start in [0, 500, 1300] {
+      for i in 0..<3200 { audio[start * 16 + i] = 0.2 }
+    }
+    let game = GameSounds(pass: .init(text: "Hit now", wordSpansMs: [[0, 180], [1_300, 1_500]]),
+                          audio: audio, marks: [])
+    #expect(game.clips.map(\.span) == [460..<760])
+    let corrupt = GameSounds(pass: .init(text: "Hit now", wordSpansMs: [[-1, 50], [0, 180]]),
+                             audio: audio, marks: [])
+    #expect(corrupt.clips.isEmpty)
   }
 
   @Test func marksOverrideSilenceDetection() {

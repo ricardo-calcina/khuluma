@@ -90,15 +90,21 @@ let package = Package(
       path: "Sources/khuluma-live-sim"
     ),
     .target(name: "KhulumaTestSupport", path: "Tests/KhulumaTestSupport"),
+    // Only the two macOS UIs share the explicit audio review and T3 handoff.
+    .target(
+      name: "KhulumaAudioLab",
+      dependencies: ["KhulumaCore"],
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
     .executableTarget(
       name: "KhulumaLab",
-      dependencies: ["KhulumaCore", "KhulumaDaemonKit"],
+      dependencies: ["KhulumaCore", "KhulumaAudioLab", "KhulumaDaemonKit"],
       path: "Sources/KhulumaLab",
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .testTarget(
       name: "KhulumaLabTests",
-      dependencies: ["KhulumaLab", "KhulumaCore", "KhulumaDaemonKit", "KhulumaTestSupport"],
+      dependencies: ["KhulumaLab", "KhulumaAudioLab", "KhulumaCore", "KhulumaDaemonKit", "KhulumaTestSupport"],
       path: "Tests/KhulumaLabTests"
     ),
     .testTarget(
@@ -122,7 +128,7 @@ let package = Package(
       name: "Khuluma",
       // FluidAudio only for the first-run model download and its cache path;
       // transcription itself runs in the bundled khulumad.
-      dependencies: ["KhulumaCore", .product(name: "FluidAudio", package: "FluidAudio")],
+      dependencies: ["KhulumaCore", "KhulumaAudioLab", .product(name: "FluidAudio", package: "FluidAudio")],
       path: "Sources/Khuluma",
       // AppKit/Carbon/AVAudioEngine callbacks predate strict concurrency;
       // the app shell uses Swift 5 mode, the core stays in Swift 6 mode.

@@ -1,22 +1,8 @@
+import KhulumaAudioLab
 import AppKit
 import KhulumaCore
 import KhulumaDaemonKit
 import SwiftUI
-
-enum LabPalette {
-  static let accent = Color(nsColor: NSColor(name: nil) { look in
-    look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-      ? NSColor(srgbRed: 0.96, green: 0.59, blue: 0.34, alpha: 1)
-      : NSColor(srgbRed: 0.72, green: 0.25, blue: 0.10, alpha: 1)
-  })
-  static let flame = Color(red: 0.89, green: 0.34, blue: 0.12)
-  static let canvas = Color(nsColor: NSColor(name: nil) { look in
-    look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .windowBackgroundColor : .white
-  })
-  static let well = Color.primary.opacity(0.045)
-  static let rule = Color.primary.opacity(0.11)
-  static let mainButton = Color(red: 0.73, green: 0.25, blue: 0.09)
-}
 
 private func stamp(_ seconds: Double) -> String {
   let n = max(0, Int(seconds))
@@ -62,7 +48,9 @@ struct PromptView: View {
     .background(LabPalette.canvas)
     .tint(LabPalette.accent)
     .sheet(isPresented: $lab.showGame) {
-      if let game = lab.game { GameSoundView(lab: lab, project: game) }
+      if let game = lab.game {
+        GameSoundView(audio: ReviewAudio(lab.samples), project: game, edited: { lab.game = $0 })
+      }
     }
     .sheet(isPresented: $lab.showComparison) { ComparisonView(lab: lab) }
     .sheet(isPresented: $lab.showSpellings) { spellings }

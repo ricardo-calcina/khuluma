@@ -1,25 +1,26 @@
 import AppKit
+import KhulumaCore
 import SwiftUI
 
-struct GameSoundView: View {
-  @ObservedObject var lab: LabSession
+package struct GameSoundView: View {
+  @StateObject private var lab: ReviewAudio
+  private let done: (() -> Void)?
+  private let edited: (GameSounds) -> Void
   private final class Editor: ObservableObject {
     @Published var project: GameSounds
     @Published var current: UUID?
     @Published var span = 0..<100
     @Published var name = ""
-    @Published var message = ""
-    @Published var busy = false
-    @Published var waiting = false
-    var delivery: Task<Void, Never>?
-
     init(_ project: GameSounds) { self.project = project }
   }
 
   @StateObject private var editor: Editor
 
-  init(lab: LabSession, project: GameSounds) {
-    self.lab = lab
+  package init(audio: ReviewAudio, project: GameSounds, done: (() -> Void)? = nil,
+               edited: @escaping (GameSounds) -> Void = { _ in }) {
+    _lab = StateObject(wrappedValue: audio)
+    self.done = done
+    self.edited = edited
     _editor = StateObject(wrappedValue: Editor(project))
   }
 
@@ -29,13 +30,13 @@ struct GameSoundView: View {
   private var duration: Int { editor.project.length }
   private func time(_ ms: Int) -> String { String(format: "%.2f s", Double(ms) / 1000) }
 
-  var body: some View {
+  package var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack {
         Label("Game sounds", systemImage: "gamecontroller").font(.system(size: 20, weight: .semibold, design: .rounded))
         Spacer()
         Button(lab.playing ? "Stop" : "Play take") { lab.playing ? lab.stopPlaying() : lab.play() }
-        Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+        Button("Done") { if let done { done() } else { dismiss() } }.keyboardShortcut(.cancelAction)
       }
       Text("Check each suggested sound for stray speech. Drag across the waveform to adjust a cut.")
         .foregroundStyle(.secondary)
@@ -91,7 +92,7 @@ struct GameSoundView: View {
             HStack {
               TextField("Sound name", text: $editor.name).textFieldStyle(.roundedBorder)
               Button("Rename") {
-                editor.message = editor.project.rename(selected.id, to: editor.name) ? "" : "Use a unique name with 1–40 lowercase letters, digits, underscores or hyphens."
+                lab.message = editor.project.rename(selected.id, to: editor.name) ? "" : "Use a unique name with 1–40 lowercase letters, digits, underscores or hyphens."
               }.disabled(editor.name == selected.name)
             }
           }
@@ -103,44 +104,35 @@ struct GameSoundView: View {
             Button("Copy prompt") {
               let board = NSPasteboard.general
               board.clearContents()
-              editor.message = board.setString(editor.project.prompt, forType: .string) ? "Copied text only. Attach the WAV files separately." : "Couldn’t copy the prompt."
+              lab.message = board.setString(editor.project.prompt, forType: .string) ? "Copied text only. Attach the WAV files separately." : "Couldn’t copy the prompt."
             }.disabled(editor.project.problem != nil)
           }
           TextEditor(text: $editor.project.prompt).font(.system(size: 15)).padding(8)
             .scrollContentBackground(.hidden).background(LabPalette.well, in: RoundedRectangle(cornerRadius: 8))
-          Text("Move the tags as needed. Your original prompt stays unchanged.").font(.callout).foregroundStyle(.secondary)
+          Text("Move the WAV tags to where the sounds belong.").font(.callout).foregroundStyle(.secondary)
         }
       }.frame(height: 198)
       Divider()
-      Text(editor.project.problem ?? (editor.message.isEmpty
-        ? "Paste into an empty T3 Code chat. Only Paste & Send submits the message." : editor.message))
+      Text("Pasting may upload audio immediately, even in a draft.").font(.callout.weight(.medium))
+      Text(editor.project.problem ?? (lab.message.isEmpty
+        ? "Choose Paste, then click an empty T3 Code message box." : lab.message))
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
         Button("Save files…") { save() }
         Button("Copy WAVs") { deliver(.copy) }
           .help("Copy the selected audio files to paste into another app.")
         Spacer()
-        Button("Paste to T3") { deliver(.draft) }
-        Button("Paste & Send") { deliver(.send) }
+        Button("Paste to T3") { deliver(.draft) }.disabled(lab.handedOff)
+        Button("Paste & Send") { deliver(.send) }.disabled(lab.handedOff)
           .help("Click an empty T3 Code composer to paste and submit the prompt and all sound clips.")
           .buttonStyle(.borderedProminent).tint(LabPalette.mainButton)
       }.disabled(editor.project.problem != nil)
     }
     .padding(22).frame(width: 698).background(LabPalette.canvas)
-    .disabled(editor.busy).interactiveDismissDisabled(editor.busy)
-    .overlay {
-      if editor.waiting {
-        VStack(spacing: 12) {
-          Text(editor.message).font(.headline).multilineTextAlignment(.center)
-          Button("Cancel") { editor.delivery?.cancel() }.keyboardShortcut(.cancelAction)
-        }
-        .padding(22).frame(maxWidth: 410).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .shadow(color: .black.opacity(0.15), radius: 10)
-      }
-    }
+    .modifier(ReviewGuard(audio: lab))
     .onAppear { choose(editor.project.clips.first) }
-    .onDisappear { editor.delivery?.cancel(); lab.stopPlaying(); lab.game = editor.project }
-    .onChange(of: editor.project.prompt) { editor.message = "" }
+    .onDisappear { edited(editor.project) }
+    .onChange(of: editor.project.prompt) { lab.message = "" }
   }
 
   private var waveform: some View {
@@ -155,17 +147,7 @@ struct GameSoundView: View {
         }
         Rectangle().fill(LabPalette.accent.opacity(0.21)).border(LabPalette.accent)
           .frame(width: max(1, CGFloat(editor.span.count) * scale)).offset(x: CGFloat(editor.span.lowerBound) * scale)
-        Canvas { context, size in
-          let step = size.width / CGFloat(max(1, lab.waveform.count))
-          for (i, value) in lab.waveform.enumerated() {
-            let h = max(2, CGFloat(value) * size.height * 0.86)
-            context.fill(Path(CGRect(x: CGFloat(i) * step, y: (size.height - h) / 2, width: step * 0.62, height: h)),
-                         with: .color(.primary.opacity(0.65)))
-          }
-        }
-        if lab.playing {
-          Rectangle().fill(LabPalette.flame).frame(width: 2).offset(x: lab.position * 1000 * scale)
-        }
+        ReviewWave(audio: lab)
       }.clipShape(RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 2).onChanged { drag in
           let a = Int(drag.startLocation.x / scale), b = Int(drag.location.x / scale)
@@ -180,58 +162,18 @@ struct GameSoundView: View {
     editor.current = clip?.id
     editor.name = clip?.name ?? ""
     editor.span = clip?.span ?? (0..<min(500, duration))
-    editor.message = clip == nil ? "Drag to select a new sound, then click Add sound." : ""
+    lab.message = clip == nil ? "Drag to select a new sound, then click Add sound." : ""
   }
 
   private func setSpan(_ value: Range<Int>) {
     if lab.playing { lab.stopPlaying() }
     editor.span = value
-    editor.message = ""
+    lab.message = ""
     if let i = editor.project.clips.firstIndex(where: { $0.id == editor.current }) { editor.project.clips[i].span = value }
   }
 
-  private enum Mode { case copy, draft, send }
-
-  private func deliver(_ mode: Mode) {
-    guard !editor.busy, editor.project.problem == nil else { return }
-    lab.stopPlaying()
-    let audio = lab.samples, project = editor.project
-    editor.busy = true
-    editor.delivery = Task { @MainActor in
-      defer { editor.busy = false; editor.waiting = false; editor.delivery = nil }
-      do {
-        var destination: GameComposer?
-        defer { destination?.finish() }
-        if mode != .copy {
-          guard GameComposer.requestAccess() else {
-            editor.message = "Allow this Lab in System Settings → Privacy & Security → Accessibility, then try again."
-            return
-          }
-          editor.message = mode == .send
-            ? "Click an empty T3 Code message box within 20 seconds to send the prompt and \(project.clips.count) WAVs."
-            : "Click an empty T3 Code message box within 20 seconds to paste a draft."
-          editor.waiting = true
-          destination = try await GameComposer.waitForClick()
-          editor.message = "Attaching sounds in T3 Code…"
-        }
-        let urls = try await Task.detached {
-          let folder = try project.export(audio: audio, to: FileManager.default.temporaryDirectory, includePrompt: false)
-          return project.clips.map { folder.appendingPathComponent($0.name + ".wav") }
-        }.value
-        try Task.checkCancellation()
-        if let destination {
-          try await GameDelivery.deliver(prompt: project.prompt, urls: urls, to: destination,
-                                         autoSend: mode == .send, board: .general)
-          editor.message = mode == .send ? "Pressed Send in T3 Code. Check the conversation for delivery."
-            : "Prompt and \(urls.count) WAVs attached in T3 Code. Review the draft before sending."
-        } else {
-          _ = try GameDelivery.writeFiles(urls, board: .general)
-          editor.message = "Copied \(urls.count) WAVs. Paste them before copying the prompt."
-        }
-      } catch is CancellationError {
-        editor.message = "Cancelled. Check T3 for a partial draft."
-      } catch { editor.message = error.localizedDescription }
-    }
+  private func deliver(_ mode: ReviewAudio.Mode) {
+    lab.deliver(mode, project: editor.project)
   }
 
   private func save() {
@@ -242,15 +184,15 @@ struct GameSoundView: View {
     panel.canCreateDirectories = true
     panel.prompt = "Save here"
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    editor.busy = true
+    lab.busy = true
     let audio = lab.samples, snapshot = editor.project
     Task {
-      defer { editor.busy = false }
+      defer { lab.busy = false }
       do {
         let folder = try await Task.detached { try snapshot.export(audio: audio, to: url) }.value
         NSWorkspace.shared.activateFileViewerSelecting(snapshot.clips.map { folder.appendingPathComponent($0.name + ".wav") })
-        editor.message = "Saved \(folder.lastPathComponent). Drag the selected WAVs into your agent."
-      } catch { editor.message = "Couldn’t save files. " + error.localizedDescription }
+        lab.message = "Saved \(folder.lastPathComponent). Drag the selected WAVs into your agent."
+      } catch { lab.message = "Couldn’t save files. " + error.localizedDescription }
     }
   }
 }

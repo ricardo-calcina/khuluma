@@ -3,7 +3,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 import KhulumaCore
 
-/// Only Game Lab's explicit delivery actions use this path. A file paste and
+/// Only explicit audio review actions use this path. A file paste and
 /// a text paste are separate events in T3. Never send on elapsed time alone.
 @MainActor
 enum GameDelivery {
@@ -52,39 +52,51 @@ enum GameDelivery {
   }
 
   static func deliver(prompt: String, urls: [URL], to target: any Target, autoSend: Bool,
-                      board: NSPasteboard, attempts: Int = 45) async throws {
+                      board: NSPasteboard, attempts: Int = 45, sendDelayMs: Int = 300) async throws {
     let expected = urls.map(\.lastPathComponent).sorted()
+    guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          (1...12).contains(expected.count), Set(expected).count == expected.count,
+          urls.allSatisfy({ $0.isFileURL && $0.pathExtension == "wav" }) else { throw Failure.files }
+    try Task.checkCancellation()
     let initial = try target.read()
-    guard !prompt.isEmpty, !expected.isEmpty, initial.matches(""), initial.names.isEmpty, !initial.pending else { throw Failure.target }
+    guard initial.matches(""), initial.names.isEmpty, !initial.pending else { throw Failure.target }
+    var generation = board.changeCount
+    func waitFor(_ failure: Failure, _ accept: (Snapshot) throws -> Bool) async throws {
+      for _ in 0..<attempts {
+        try await Task.sleep(for: .milliseconds(120))
+        guard board.changeCount == generation else { throw Failure.clipboard }
+        let view = try target.read()
+        guard board.changeCount == generation else { throw Failure.clipboard }
+        if try accept(view) { return }
+      }
+      throw failure
+    }
     try Task.checkCancellation()
     let item = NSPasteboardItem()
     item.setString(prompt, forType: .string)
     item.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
     board.clearContents()
     guard board.writeObjects([item]) else { throw Failure.clipboard }
-    var generation = board.changeCount
+    generation = board.changeCount
     try target.paste()
-    func waitFor(_ failure: Failure, _ accept: (Snapshot) -> Bool) async throws {
-      for _ in 0..<attempts {
-        try await Task.sleep(for: .milliseconds(120))
-        guard board.changeCount == generation else { throw Failure.clipboard }
-        let view = try target.read()
-        guard board.changeCount == generation else { throw Failure.clipboard }
-        if accept(view) { return }
-      }
-      throw failure
-    }
     try await waitFor(.text) { $0.matches(prompt) && $0.names.isEmpty && !$0.pending }
+    try Task.checkCancellation()
     generation = try writeFiles(urls, board: board)
     try target.paste()
-    func complete(_ view: Snapshot) -> Bool {
-      view.matches(prompt) && view.names.sorted() == expected && !view.pending
+    func complete(_ view: Snapshot) throws -> Bool {
+      guard view.matches(prompt) else { throw Failure.text }
+      guard Set(view.names).isSubset(of: expected), Set(view.names).count == view.names.count else { throw Failure.files }
+      return view.names.sorted() == expected && !view.pending
     }
     try await waitFor(.files, complete)
     guard autoSend else { return }
-    try await Task.sleep(for: .milliseconds(300))
-    try await waitFor(.send) { complete($0) && $0.ready }
+    try await Task.sleep(for: .milliseconds(max(300, sendDelayMs)))
+    try await waitFor(.send) { view in
+      guard try complete(view) else { throw Failure.files }
+      return view.ready
+    }
     try Task.checkCancellation()
+    guard board.changeCount == generation else { throw Failure.clipboard }
     try target.send()
   }
 }
@@ -201,8 +213,17 @@ final class GameComposer: GameDelivery.Target {
          ["uploading", "attach again", "remove to send", "upload failed"].contains(where: { label.lowercased().hasPrefix($0) }) {
         pending = true
       }
-      if let children = Self.value(node, kAXChildrenAttribute) as? [AXUIElement] {
+      // A timeout reading part of the composer could hide extra uploads.
+      var raw: CFTypeRef?
+      switch AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &raw) {
+      case .success:
+        guard let children = raw as? [AXUIElement], children.count <= budget else { throw Failure.target }
         stack.append(contentsOf: children)
+      case .attributeUnsupported, .noValue:
+        guard [kAXButtonRole, kAXImageRole, kAXStaticTextRole, kAXProgressIndicatorRole].contains(role) else {
+          throw Failure.target
+        }
+      default: throw Failure.target
       }
     }
     sendButton = buttons.count == 1 ? buttons.first : nil
@@ -224,7 +245,9 @@ final class GameComposer: GameDelivery.Target {
 
   func send() throws {
     try check()
-    guard let sendButton, Self.ancestor(sendButton, matching: { CFEqual($0, surface) }) != nil else { throw Failure.send }
+    guard let sendButton, Self.value(sendButton, kAXEnabledAttribute) as? Bool == true,
+          Self.ancestor(sendButton, matching: { CFEqual($0, surface) }) != nil else { throw Failure.send }
+    try check()
     guard AXUIElementPerformAction(sendButton, kAXPressAction as CFString) == .success else { throw Failure.uncertain }
   }
 }

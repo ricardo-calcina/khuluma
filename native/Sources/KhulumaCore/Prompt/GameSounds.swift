@@ -1,21 +1,35 @@
 import Foundation
-import KhulumaCore
 
 /// A separate editable copy. Positions are milliseconds in the unpadded 16 kHz take.
-struct GameSounds {
-  struct Clip: Identifiable, Equatable {
-    let id = UUID()
-    var name: String
-    var span: Range<Int>
-    var tag: String { "[\(name).wav]" }
+package struct GameSounds: Sendable {
+  package struct Clip: Identifiable, Equatable, Sendable {
+    package let id = UUID()
+    package var name: String
+    package var span: Range<Int>
+    package var tag: String { "[\(name).wav]" }
   }
 
-  var prompt: String
-  var clips: [Clip] = []
-  let length: Int
+  package var prompt: String
+  package var clips: [Clip] = []
+  package let length: Int
   static let actions = Set("block hit kick jump land dash dodge punch swing throw bounce crash zap growl roar explode shoot click pickup collect sound like".split(separator: " ").map(String.init))
 
-  init(_ text: String, words: [PromptComparison.TimedWord], audio: [Float], marks: [Range<Int>] = []) {
+  /// The local daemon returns timings for Parakeet only. Never assign a
+  /// timestamp to a different word after token splitting or text cleanup.
+  package init(pass: NativeTranscriber.Pass, audio: [Float], marks: [Range<Int>]) {
+    let text = pass.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let tokens = text.split(whereSeparator: { $0.isWhitespace }).filter { part in
+      part.unicodeScalars.contains(where: CharacterSet.alphanumerics.contains)
+    }
+    var timed = [PromptComparison.TimedWord]()
+    if let spans = pass.wordSpansMs, spans.count == tokens.count,
+       let valid = NativeTranscriber.spans(spans, withinMs: audio.count / 16), valid.count == tokens.count {
+      timed = zip(tokens, valid).map { .init(text: String($0), startMs: $1[0], endMs: $1[1]) }
+    }
+    self.init(text, words: timed, audio: audio, marks: marks)
+  }
+
+  package init(_ text: String, words: [PromptComparison.TimedWord], audio: [Float], marks: [Range<Int>] = []) {
     prompt = text
     length = audio.count / 16
     if !marks.isEmpty {
@@ -41,7 +55,13 @@ struct GameSounds {
     let bursts = Self.bursts(audio)
     // Long imitations can pull the last word timestamp into the effect.
     // Use alternating speech / sound groups only when all cues fit that rhythm.
-    let cueCount = words.filter {
+    // Nano has no word timings. An exact sequence of cue / imitation pairs
+    // can still be suggested. Don't invent an alignment for ambiguous takes.
+    let untimed = words.isEmpty
+    let cues = untimed ? text.split(whereSeparator: { $0.isWhitespace }).map {
+      PromptComparison.TimedWord(text: String($0), startMs: 0, endMs: 0)
+    } : words
+    let cueCount = cues.filter {
       Self.actions.contains($0.text.lowercased().trimmingCharacters(in: .alphanumerics.inverted))
     }.count
     let alternating = cueCount > 0 && bursts.count == cueCount * 2
@@ -49,9 +69,10 @@ struct GameSounds {
         let gap = bursts[$0 + 1].lowerBound - bursts[$0].upperBound
         return (140...1300).contains(gap) && bursts[$0 + 1].count <= 6000
       }
+    if untimed && !alternating { return }
     var cueIndex = 0
     var cursor = prompt.startIndex
-    for word in words {
+    for word in cues {
       let name = word.text.lowercased().trimmingCharacters(in: .alphanumerics.inverted)
       guard Self.actions.contains(name) else { continue }
       defer { cueIndex += 1 }
@@ -61,7 +82,7 @@ struct GameSounds {
       // A short pause after a cue and before more speech. A guess, never an automatic send.
       let candidate = alternating ? bursts[cueIndex * 2 + 1] : bursts.first { $0.lowerBound >= word.endMs - 65 }
       guard let burst = candidate,
-            burst.lowerBound <= word.endMs + 1300, burst.count <= 6000,
+            (untimed || burst.lowerBound <= word.endMs + 1300), burst.count <= 6000,
             burst.lowerBound >= (clips.last?.span.upperBound ?? 0) else { continue }
       let distance = prompt.distance(from: prompt.startIndex, to: cursor)
       let clip = add(burst, base: name == "like" ? "sound" : name, at: cursor)
@@ -70,7 +91,7 @@ struct GameSounds {
     }
   }
 
-  static func bursts(_ samples: [Float]) -> [Range<Int>] {
+  package static func bursts(_ samples: [Float]) -> [Range<Int>] {
     let powers: [Float] = stride(from: 0, to: samples.count, by: 160).map { i in
       let part = samples[i..<min(i + 160, samples.count)]
       return part.reduce(Float.zero) { $0 + $1 * $1 } / Float(part.count)
@@ -92,7 +113,7 @@ struct GameSounds {
   }
 
   @discardableResult
-  mutating func add(_ span: Range<Int>, base: String = "sound", at index: String.Index? = nil) -> Clip {
+  package mutating func add(_ span: Range<Int>, base: String = "sound", at index: String.Index? = nil) -> Clip {
     var clip = Clip(name: base, span: span)
     var n = 1
     while clips.contains(where: { $0.name == clip.name }) || prompt.contains(clip.tag) {
@@ -104,7 +125,7 @@ struct GameSounds {
     return clip
   }
 
-  mutating func rename(_ id: UUID, to name: String) -> Bool {
+  package mutating func rename(_ id: UUID, to name: String) -> Bool {
     guard let i = clips.firstIndex(where: { $0.id == id }),
           Self.valid(name), !clips.contains(where: { $0.id != id && $0.name == name }) else { return false }
     let tag = clips[i].tag
@@ -113,30 +134,33 @@ struct GameSounds {
     return true
   }
 
-  mutating func remove(_ clip: Clip) {
+  package mutating func remove(_ clip: Clip) {
     clips.removeAll { $0.id == clip.id }
     prompt = prompt.replacingOccurrences(of: " " + clip.tag, with: "").replacingOccurrences(of: clip.tag, with: "")
   }
 
-  static func valid(_ name: String) -> Bool {
+  package static func valid(_ name: String) -> Bool {
     name.wholeMatch(of: #/[a-z0-9][a-z0-9_-]{0,39}/#) != nil
   }
 
-  var problem: String? {
-    if clips.isEmpty { return "Drag across the waveform to select a sound." }
+  package var problem: String? {
+    if clips.isEmpty { return "Drag across the waveform, then choose Add sound." }
+    var prose = prompt
     for clip in clips {
       if !Self.valid(clip.name) || clip.span.isEmpty || clip.span.lowerBound < 0 || clip.span.upperBound > length {
         return "Check the clip name and selection."
       }
+      prose = prose.replacingOccurrences(of: clip.tag, with: "")
       if !prompt.contains(clip.tag) { return "Add \(clip.tag) to your prompt or remove the clip." }
     }
+    if prose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write a prompt to go with your sounds." }
     for match in prompt.matches(of: #/\[[^\[\]\n]+\.wav\]/#) where !clips.contains(where: { $0.tag == match.output }) {
       return "No clip matches \(match.output)."
     }
     return nil
   }
 
-  func export(audio: [Float], to parent: URL, includePrompt: Bool = true) throws -> URL {
+  package func export(audio: [Float], to parent: URL, includePrompt: Bool = true) throws -> URL {
     guard problem == nil, length == audio.count / 16 else { throw CocoaError(.fileWriteInvalidFileName) }
     let folder = parent.appendingPathComponent("Game sounds " + UUID().uuidString.prefix(8), isDirectory: true)
     let fm = FileManager.default
