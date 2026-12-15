@@ -95,6 +95,7 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Advanced", "Files", "Configuration", hint: "Configuration file for advanced settings"),
     .init("Advanced", "Files", "Reload", hint: "Reload settings"),
     .init("Advanced", "Labs", "Game mode", hint: "Experimental sound effects and WAV attachments for T3 Code"),
+    .init("Advanced", "Labs", "Whole WAV", hint: "Experimental audio only, no transcript, paste a recording into T3 Code"),
     .init("Advanced", "Experiments", "Keep microphone ready", hint: "Labs, instant recording")
   ]
 

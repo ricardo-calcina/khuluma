@@ -34,6 +34,10 @@ enum StatsSnapshot {
       markers: SoundMarks(), stop: {}, cancel: {}).tint(LabPalette.accent)), width: 458)
     save("lab-game-review", view: AnyView(GameSoundView(audio: ReviewAudio(audio), project: game)
       .tint(LabPalette.accent)), width: 698)
+    save("lab-wav-capture", view: AnyView(ExperimentCapture(kind: .whole, elapsed: { 5_600 },
+      markers: SoundMarks(), stop: {}, cancel: {}).tint(LabPalette.accent)), width: 458)
+    save("lab-wav-review", view: AnyView(WholeWAVView(audio: ReviewAudio(audio), done: {})
+      .tint(LabPalette.accent)), width: 570)
     save("stats-history-apps", view: AnyView(
       HistoryInsightsView(updatedAt: updated, fixture: true, chartHeight: 240, previewApps: true).padding(20).background(Surface.canvas)
     ), width: 560)

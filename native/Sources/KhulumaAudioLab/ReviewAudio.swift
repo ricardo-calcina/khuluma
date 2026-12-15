@@ -71,8 +71,9 @@ package final class ReviewAudio: ObservableObject {
 
   enum Mode { case copy, draft, send }
 
-  func deliver(_ mode: Mode, project: GameSounds) {
-    guard !busy, project.problem == nil, mode == .copy || !handedOff else { return }
+  func deliver(_ mode: Mode, attachment: AudioAttachment) {
+    guard !busy, mode == .copy || !handedOff else { return }
+    if case .sounds(let project) = attachment, project.problem != nil { return }
     stopPlaying()
     busy = true
     delivery = Task { @MainActor in
@@ -94,12 +95,11 @@ package final class ReviewAudio: ObservableObject {
         }
         let audio = samples
         let urls = try await Task.detached {
-          let folder = try project.export(audio: audio, to: AppRuntimePaths.temporary, includePrompt: false)
-          return project.clips.map { folder.appendingPathComponent($0.name + ".wav") }
+          try attachment.export(samples: audio, to: AppRuntimePaths.temporary)
         }.value
         try Task.checkCancellation()
         if let destination {
-          try await GameDelivery.deliver(prompt: project.prompt, urls: urls, to: destination,
+          try await GameDelivery.deliver(prompt: attachment.prompt, urls: urls, to: destination,
                                          autoSend: mode == .send, board: .general, sendDelayMs: sendDelayMs)
           handedOff = true
           message = mode == .send ? "Pressed Send once. Check T3 Code for delivery."

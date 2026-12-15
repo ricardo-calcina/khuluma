@@ -51,11 +51,13 @@ enum GameDelivery {
     return board.changeCount
   }
 
-  static func deliver(prompt: String, urls: [URL], to target: any Target, autoSend: Bool,
+  static func deliver(prompt: String?, urls: [URL], to target: any Target, autoSend: Bool,
                       board: NSPasteboard, attempts: Int = 45, sendDelayMs: Int = 300) async throws {
     let expected = urls.map(\.lastPathComponent).sorted()
-    guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-          (1...12).contains(expected.count), Set(expected).count == expected.count,
+    if let prompt {
+      guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.text }
+    } else if expected.count != 1 { throw Failure.files }
+    guard (1...12).contains(expected.count), Set(expected).count == expected.count,
           urls.allSatisfy({ $0.isFileURL && $0.pathExtension == "wav" }) else { throw Failure.files }
     try Task.checkCancellation()
     let initial = try target.read()
@@ -71,20 +73,28 @@ enum GameDelivery {
       }
       throw failure
     }
-    try Task.checkCancellation()
-    let item = NSPasteboardItem()
-    item.setString(prompt, forType: .string)
-    item.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
-    board.clearContents()
-    guard board.writeObjects([item]) else { throw Failure.clipboard }
-    generation = board.changeCount
-    try target.paste()
-    try await waitFor(.text) { $0.matches(prompt) && $0.names.isEmpty && !$0.pending }
+    // Only explicit Copy keeps WAV URLs on the clipboard. Never clear a
+    // clipboard another app changed while we waited for T3.
+    var staged = false
+    defer { if staged, board.changeCount == generation { board.clearContents() } }
+    if let prompt {
+      try Task.checkCancellation()
+      let item = NSPasteboardItem()
+      item.setString(prompt, forType: .string)
+      item.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
+      board.clearContents()
+      guard board.writeObjects([item]) else { throw Failure.clipboard }
+      generation = board.changeCount
+      staged = true
+      try target.paste()
+      try await waitFor(.text) { $0.matches(prompt) && $0.names.isEmpty && !$0.pending }
+    }
     try Task.checkCancellation()
     generation = try writeFiles(urls, board: board)
+    staged = true
     try target.paste()
     func complete(_ view: Snapshot) throws -> Bool {
-      guard view.matches(prompt) else { throw Failure.text }
+      guard view.matches(prompt ?? "") else { throw Failure.text }
       guard Set(view.names).isSubset(of: expected), Set(view.names).count == view.names.count else { throw Failure.files }
       return view.names.sorted() == expected && !view.pending
     }

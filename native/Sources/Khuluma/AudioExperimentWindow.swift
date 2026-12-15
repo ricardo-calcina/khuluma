@@ -4,10 +4,6 @@ import KhulumaCore
 import SwiftUI
 import os
 
-enum AudioExperiment: String, CaseIterable {
-  case game = "Game mode"
-}
-
 /// One explicit recording. No ordinary Take, live spool, History write,
 /// clipboard action or remembered delivery target at record/stop time.
 @MainActor
@@ -67,7 +63,7 @@ final class AudioExperimentWindow: NSWindowController, NSWindowDelegate {
     if markers.start != nil { markers.toggle(samples.count / 16) }
     let incomplete = interrupted || recorder.lastStopConversionFailed
     stopped()
-    guard !incomplete, samples.count >= 1600 else {
+    guard !incomplete, samples.count >= (kind == .game ? 1600 : 1) else {
       display(VStack(spacing: 14) {
         Text(incomplete ? "Recording interrupted. Please record again." : "No audio captured. Please record again.")
         Button("Close") { [weak self] in self?.close() }
@@ -76,16 +72,22 @@ final class AudioExperimentWindow: NSWindowController, NSWindowDelegate {
     }
     let audio = ReviewAudio(samples, sendDelayMs: config?.inline.sendDelayMs ?? 300)
     review = audio
-    display(ProgressView("Preparing your sounds on this Mac…").padding(30).frame(width: 440))
-    let job = Task.detached(priority: .userInitiated) { [marks = markers.marks, config] in
-      let pass = Self.readGame(samples, config: config)
-      return GameSounds(pass: pass, audio: samples, marks: marks)
+    if kind == .game {
+      display(ProgressView("Preparing your sounds on this Mac…").padding(30).frame(width: 440))
+    }
+    let job = Task.detached(priority: .userInitiated) { [kind, marks = markers.marks, config] in
+      kind.prepare(samples: samples, marks: marks) { Self.readGame(samples, config: config) }
     }
     preparing = Task { [weak self] in
-      let game = await job.value
+      let attachment = await job.value
       guard !Task.isCancelled, let self else { return }
       self.preparing = nil
-      self.display(GameSoundView(audio: audio, project: game, done: { [weak self] in self?.close() }))
+      switch attachment {
+      case .whole:
+        self.display(WholeWAVView(audio: audio, done: { [weak self] in self?.close() }))
+      case .sounds(let game):
+        self.display(GameSoundView(audio: audio, project: game, done: { [weak self] in self?.close() }))
+      }
     }
   }
 
@@ -164,16 +166,20 @@ struct ExperimentCapture: View {
           Text(String(format: "%d:%02d", seconds / 60, seconds % 60)).monospacedDigit()
         }
       }
-      Text("Say “when I jump”, pause, then imitate the sound. For exact cuts, mark each sound as you record.")
+      Text(kind == .game
+        ? "Say “when I jump”, pause, then imitate the sound. For exact cuts, mark each sound as you record."
+        : "The entire recording becomes one WAV. Khuluma skips transcription and sound detection.")
         .fixedSize(horizontal: false, vertical: true)
       Text("Review before pasting. Close this window to return to dictation.")
         .foregroundStyle(.secondary).font(.callout)
       HStack {
         Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
         Spacer()
-        Button(markers.start != nil ? "End sound" : "Mark sound") {
-          markers.toggle(elapsed())
-        }.disabled(markers.marks.count == 12)
+        if kind == .game {
+          Button(markers.start != nil ? "End sound" : "Mark sound") {
+            markers.toggle(elapsed())
+          }.disabled(markers.marks.count == 12)
+        }
         Button("Stop & Review", action: stop).buttonStyle(.borderedProminent)
       }
     }

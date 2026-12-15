@@ -31,6 +31,10 @@ extension SettingsView {
         Button("Record…") { model.onAudioExperiment(.game) }.disabled(model.recording || model.saving)
           .accessibilityLabel("Record game sounds")
       }
+      SettingsRow("Whole WAV", note: "Record and review a single audio file. Skip transcription and sound detection.") {
+        Button("Record…") { model.onAudioExperiment(.whole) }.disabled(model.recording || model.saving)
+          .accessibilityLabel("Record whole WAV")
+      }
     }
     SettingsCard("Experiments") {
       SettingsRow("Keep microphone ready",

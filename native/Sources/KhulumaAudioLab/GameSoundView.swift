@@ -173,7 +173,7 @@ package struct GameSoundView: View {
   }
 
   private func deliver(_ mode: ReviewAudio.Mode) {
-    lab.deliver(mode, project: editor.project)
+    lab.deliver(mode, attachment: .sounds(editor.project))
   }
 
   private func save() {
