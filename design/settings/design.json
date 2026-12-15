@@ -28,6 +28,19 @@
           "width": 660
         }
       ]
+    },
+    {
+      "round": 2,
+      "date": "2026-12-15",
+      "note": "Group eleven pages under Dictation, Personalisation and System.",
+      "variants": [
+        {
+          "file": "r2-grouped.html",
+          "name": "Grouped settings",
+          "note": "Dedicated Indicator and Labs pages, searchable settings and a live pill preview.",
+          "width": 660
+        }
+      ]
     }
   ]
 }
