@@ -109,7 +109,7 @@ Press the hotkey to start, speak after the chime, press it again to stop. Ctrl+E
 
 **Trying audio in T3 Code**
 
-Open **Labs** in the menu bar or **Settings → Advanced → Labs**. Each Record action starts one take. Close the review window to resume ordinary dictation.
+Open **Settings → Advanced → Labs**. Each Record action starts one take. Close the review window to resume ordinary dictation.
 
 - **Record Game mode…** Say “when I jump”, pause, imitate the sound and pause again. For precise boundaries, use **Mark sound** and **End sound** during recording. Choose **Stop & Review**, play and trim each cut, and check that the names and WAV tags in the prompt match. Suggestions can include speech. With cloud transcription selected or local recognition unavailable, type the prompt and add the cuts by hand.
 - **Record Whole WAV…** Record speech, silence or a sound. Choose **Stop & Review** and play back the entire recording. This action creates a single WAV without a text prompt.
