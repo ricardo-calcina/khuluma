@@ -7,7 +7,11 @@ cd "$ROOT"
 LAB="Khuluma Lab"
 PARENT="$ROOT/handoff/prompt-lab"
 ID=com.ricardo-nth.khuluma.lab
-if [[ "${1:-}" == "--game" ]]; then
+if [[ "${1:-}" == "--send-preview" ]]; then
+  LAB="Khuluma Sound Send"
+  ID="$ID.sound-send"
+  shift
+elif [[ "${1:-}" == "--game" ]]; then
   LAB="Khuluma Game Lab"
   ID="$ID.game"
   shift
@@ -15,7 +19,7 @@ fi
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 IDENTITY="Khuluma Local Code Signing"
 if [[ $# != 0 && ( $# != 1 || "${1:-}" != "--include-examples" ) ]]; then
-  echo "usage: $0 [--game] [--include-examples]" >&2
+  echo "usage: $0 [--game|--send-preview] [--include-examples]" >&2
   exit 2
 fi
 [[ ! -L "$ROOT/handoff" && ! -L "$PARENT" ]] || { echo "Choose a checkout without symlinked handoff folders." >&2; exit 2; }
@@ -92,7 +96,7 @@ info = dict(
     CFBundleIconFile="Khuluma.icns", CFBundleInfoDictionaryVersion="6.0",
     CFBundleShortVersionString="0.1", CFBundleVersion=build, KhulumaGitCommit=revision,
     LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
-    NSMicrophoneUsageDescription="Record a prompt for local comparison. Khuluma Lab keeps this recording in memory until you clear it, replace it or quit.",
+    NSMicrophoneUsageDescription="Record a prompt for local comparison. Game sounds can export or share clips when you choose.",
 )
 with open(path, "xb") as dest:
     plistlib.dump(info, dest)

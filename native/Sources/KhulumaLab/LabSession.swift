@@ -30,7 +30,7 @@ enum LabExample: String, CaseIterable {
 }
 
 /// One take, one in-memory audio buffer, one loaded recogniser at a time.
-/// There is deliberately no paste, send, global shortcut or recording history.
+/// The Game sounds sheet owns explicit handoffs. Recording alone never sends.
 @MainActor final class LabSession: ObservableObject {
   enum Phase: Equatable {
     case ready, asking, listening, opening, finishing, comparing, measuring

@@ -69,7 +69,7 @@ struct PromptView: View {
     .confirmationDialog("Discard this recording and prompt?", isPresented: $lab.showDiscard) {
       Button("Discard recording", role: .destructive) { lab.clear() }
       Button("Cancel", role: .cancel) {}
-    } message: { Text("Khuluma Lab keeps this take in memory only.") }
+    } message: { Text("Clearing the take leaves any exported or shared clips in place.") }
     .alert("Replace the edits to this prompt?", isPresented: $lab.showReplacement) {
       Button("Cancel", role: .cancel) { lab.confirmReplacement(false) }
       Button("Replace edits", role: .destructive) { lab.confirmReplacement(true) }
@@ -380,7 +380,7 @@ struct PromptView: View {
         }
       }
       .foregroundStyle(.secondary).lineLimit(2).monospacedDigit()
-      .help("English speech stays on this Mac. No pasting or sending.")
+      .help("Recognition runs on this Mac. Game sounds can share selected clips.")
       Spacer()
       if lab.hasTake && !lab.recording {
         Button("Clear…") { lab.showDiscard = true }.disabled(!lab.idle)
@@ -395,7 +395,7 @@ struct PromptView: View {
         .disabled(!lab.copyable)
         .help("Copy exactly what is in the editor to this Mac’s clipboard")
       } else if lab.idle {
-        Text("No automatic paste or send").foregroundStyle(.secondary)
+        Text("Review before sharing").foregroundStyle(.secondary)
       }
     }
     .controlSize(.large).padding(.horizontal, 22).frame(minHeight: 62)

@@ -10,6 +10,8 @@ struct GameSoundView: View {
     @Published var name = ""
     @Published var message = ""
     @Published var busy = false
+    @Published var waiting = false
+    var delivery: Task<Void, Never>?
 
     init(_ project: GameSounds) { self.project = project }
   }
@@ -110,18 +112,34 @@ struct GameSoundView: View {
         }
       }.frame(height: 198)
       Divider()
+      Text(editor.project.problem ?? (editor.message.isEmpty
+        ? "Paste into an empty T3 Code chat. Only Paste & Send submits the message." : editor.message))
+        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
-        Text(editor.project.problem ?? (editor.message.isEmpty ? "Save Prompt.txt and the WAVs together, then drag them from Finder." : editor.message))
-          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Button("Save files…") { save() }
+        Button("Copy WAVs") { deliver(.copy) }
+          .help("Copy the selected audio files to paste into another app.")
         Spacer()
-        Button(editor.busy ? "Saving…" : "Save files…") { save() }
-          .buttonStyle(.borderedProminent).tint(LabPalette.mainButton).disabled(editor.project.problem != nil)
-      }
+        Button("Paste to T3") { deliver(.draft) }
+        Button("Paste & Send") { deliver(.send) }
+          .help("Click an empty T3 Code composer to paste and submit the prompt and all sound clips.")
+          .buttonStyle(.borderedProminent).tint(LabPalette.mainButton)
+      }.disabled(editor.project.problem != nil)
     }
     .padding(22).frame(width: 698).background(LabPalette.canvas)
     .disabled(editor.busy).interactiveDismissDisabled(editor.busy)
+    .overlay {
+      if editor.waiting {
+        VStack(spacing: 12) {
+          Text(editor.message).font(.headline).multilineTextAlignment(.center)
+          Button("Cancel") { editor.delivery?.cancel() }.keyboardShortcut(.cancelAction)
+        }
+        .padding(22).frame(maxWidth: 410).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .shadow(color: .black.opacity(0.15), radius: 10)
+      }
+    }
     .onAppear { choose(editor.project.clips.first) }
-    .onDisappear { lab.stopPlaying(); lab.game = editor.project }
+    .onDisappear { editor.delivery?.cancel(); lab.stopPlaying(); lab.game = editor.project }
     .onChange(of: editor.project.prompt) { editor.message = "" }
   }
 
@@ -170,6 +188,50 @@ struct GameSoundView: View {
     editor.span = value
     editor.message = ""
     if let i = editor.project.clips.firstIndex(where: { $0.id == editor.current }) { editor.project.clips[i].span = value }
+  }
+
+  private enum Mode { case copy, draft, send }
+
+  private func deliver(_ mode: Mode) {
+    guard !editor.busy, editor.project.problem == nil else { return }
+    lab.stopPlaying()
+    let audio = lab.samples, project = editor.project
+    editor.busy = true
+    editor.delivery = Task { @MainActor in
+      defer { editor.busy = false; editor.waiting = false; editor.delivery = nil }
+      do {
+        var destination: GameComposer?
+        defer { destination?.finish() }
+        if mode != .copy {
+          guard GameComposer.requestAccess() else {
+            editor.message = "Allow this Lab in System Settings → Privacy & Security → Accessibility, then try again."
+            return
+          }
+          editor.message = mode == .send
+            ? "Click an empty T3 Code message box within 20 seconds to send the prompt and \(project.clips.count) WAVs."
+            : "Click an empty T3 Code message box within 20 seconds to paste a draft."
+          editor.waiting = true
+          destination = try await GameComposer.waitForClick()
+          editor.message = "Attaching sounds in T3 Code…"
+        }
+        let urls = try await Task.detached {
+          let folder = try project.export(audio: audio, to: FileManager.default.temporaryDirectory, includePrompt: false)
+          return project.clips.map { folder.appendingPathComponent($0.name + ".wav") }
+        }.value
+        try Task.checkCancellation()
+        if let destination {
+          try await GameDelivery.deliver(prompt: project.prompt, urls: urls, to: destination,
+                                         autoSend: mode == .send, board: .general)
+          editor.message = mode == .send ? "Pressed Send in T3 Code. Check the conversation for delivery."
+            : "Prompt and \(urls.count) WAVs attached in T3 Code. Review the draft before sending."
+        } else {
+          _ = try GameDelivery.writeFiles(urls, board: .general)
+          editor.message = "Copied \(urls.count) WAVs. Paste them before copying the prompt."
+        }
+      } catch is CancellationError {
+        editor.message = "Cancelled. Check T3 for a partial draft."
+      } catch { editor.message = error.localizedDescription }
+    }
   }
 
   private func save() {

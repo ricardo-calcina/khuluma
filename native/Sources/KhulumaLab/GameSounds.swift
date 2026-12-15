@@ -136,7 +136,7 @@ struct GameSounds {
     return nil
   }
 
-  func export(audio: [Float], to parent: URL) throws -> URL {
+  func export(audio: [Float], to parent: URL, includePrompt: Bool = true) throws -> URL {
     guard problem == nil, length == audio.count / 16 else { throw CocoaError(.fileWriteInvalidFileName) }
     let folder = parent.appendingPathComponent("Game sounds " + UUID().uuidString.prefix(8), isDirectory: true)
     let fm = FileManager.default
@@ -147,7 +147,9 @@ struct GameSounds {
         try WAVEncoder.encode(samples: Array(audio[range]))
           .write(to: folder.appendingPathComponent(clip.name + ".wav"), options: .withoutOverwriting)
       }
-      try Data(prompt.utf8).write(to: folder.appendingPathComponent("Prompt.txt"), options: .withoutOverwriting)
+      if includePrompt {
+        try Data(prompt.utf8).write(to: folder.appendingPathComponent("Prompt.txt"), options: .withoutOverwriting)
+      }
       return folder
     } catch {
       try? fm.trashItem(at: folder, resultingItemURL: nil)
