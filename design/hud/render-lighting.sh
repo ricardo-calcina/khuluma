@@ -16,9 +16,12 @@ swiftc -parse-as-library -module-name LightingStudy \
   "$out/Painter.swift" design/hud/LightingStudy.swift -o "$out/render"
 "$out/render" "$PWD/handoff/hud-lighting"
 # Safari only permits file URLs below the HTML file's directory.
-mkdir -p design/hud/captures
+mkdir -p design/hud/captures design/settings/hud-captures
 for sheet in handoff/hud-lighting/*.png; do
   ln -f "$sheet" "design/hud/captures/${sheet##*/}"
+  if [[ "$sheet" == *-dark.png ]]; then
+    ln -f "$sheet" "design/settings/hud-captures/${sheet##*/}"
+  fi
 done
 # A portable review copy also works outside the checkout.
 python3 - <<'PY'

@@ -5,6 +5,7 @@ import AppKit
 // Keep the production modifier as the control, including its real shadow.
 private enum Edge: Int, CaseIterable {
   case current, solid, outer, inner, recessed
+  case diffuseOuter, diffuseInner, insetLip
 }
 
 private struct Lighting: ViewModifier {
@@ -21,8 +22,8 @@ private struct Lighting: ViewModifier {
           let strength = light ? 0.42 : 1.0
           let shape = Capsule()
           shape.fill(Color(red: 0.06, green: 0.06, blue: 0.07).opacity(0.96))
-            .shadow(color: .black.opacity(edge == .recessed ? 0.15 : 0.3),
-                    radius: edge == .recessed ? 2 : 9, y: edge == .recessed ? -1 : 3)
+            .shadow(color: .black.opacity(edge == .recessed || edge == .insetLip ? 0.15 : 0.3),
+                    radius: edge == .recessed || edge == .insetLip ? 2 : 9, y: edge == .recessed || edge == .insetLip ? -1 : 3)
           switch edge {
           case .solid:
             shape.strokeBorder(tint.opacity(0.66 * strength), lineWidth: 1)
@@ -44,6 +45,33 @@ private struct Lighting: ViewModifier {
               shape.stroke(tint.opacity(0.88 * strength), lineWidth: 1.6)
                 .offset(y: -0.5).blur(radius: 0.7)
               shape.stroke(.black.opacity(0.9), lineWidth: 3).offset(y: 1).blur(radius: 1.2)
+                .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
+            }.clipShape(shape)
+          case .diffuseOuter:
+            // Three independent passes prevent each blur from amplifying the others.
+            ZStack {
+              shape.stroke(tint.opacity(0.33 * strength), lineWidth: 4.5).blur(radius: 5.5)
+              shape.stroke(tint.opacity(0.46 * strength), lineWidth: 2).blur(radius: 1.9)
+              shape.stroke(tint.opacity(0.48 * strength), lineWidth: 0.75).blur(radius: 0.45)
+            }
+            .mask(Rectangle().padding(-18).overlay(shape.fill(.black).blendMode(.destinationOut)).compositingGroup())
+          case .diffuseInner:
+            ZStack {
+              shape.stroke(tint.opacity(0.19 * strength), lineWidth: 6).blur(radius: 4.2)
+              shape.stroke(tint.opacity(0.41 * strength), lineWidth: 3).blur(radius: 1.9)
+              shape.stroke(tint.opacity(0.55 * strength), lineWidth: 1.1).blur(radius: 0.65)
+            }.clipShape(shape)
+          case .insetLip:
+            // Top occlusion, a reflected lower edge and a narrow desktop highlight.
+            shape.stroke(.white.opacity(light ? 0.32 : 0.25), lineWidth: 0.8)
+              .offset(y: 0.85).blur(radius: 0.35)
+              .mask(LinearGradient(colors: [.clear, .white], startPoint: .center, endPoint: .bottom))
+            ZStack {
+              shape.stroke(.black.opacity(0.95), lineWidth: 4).offset(y: 1.5).blur(radius: 1.8)
+              shape.stroke(tint.opacity(0.4 * strength), lineWidth: 3.5).blur(radius: 2.6)
+              shape.stroke(tint.opacity(0.76 * strength), lineWidth: 1.5).blur(radius: 0.65)
+                .mask(LinearGradient(colors: [.clear, .white.opacity(0.35), .white], startPoint: .top, endPoint: .bottom))
+              shape.stroke(.black.opacity(0.94), lineWidth: 3).offset(y: 1).blur(radius: 1.5)
                 .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
             }.clipShape(shape)
           case .current:

@@ -173,14 +173,19 @@ body[data-stage=dark] #contrast .stage{background:linear-gradient(#2c2c2c 12px,#
 
 <main class="wrap">
 <section id="contrast">
-  <h2>Round 9 · Native SwiftUI captures</h2>
-  <p class="round">Compare the current pill with four lighting treatments. Each frame includes the native dots, capsule and shadows at 2× Retina resolution.</p>
+  <h2>Round 10 · Border lighting</h2>
+  <p class="round">Compare the same native SwiftUI captures at 1×. Refined softens both glows and reshapes the recessed edge. The current app and solid edge stay fixed.</p>
   <div class="ctl"><span class="ctl-label">Scene</span>
     <div class="seg" id="scene" aria-label="Preview scene" role="group">
       <button data-scene="snow" aria-pressed="true">Snow Globe</button>
       <button data-scene="osc" aria-pressed="false">Waveform</button>
       <button data-scene="speech" aria-pressed="false">Transcribing</button>
       <button data-scene="sent" aria-pressed="false">Sent</button>
+    </div>
+    <span class="ctl-label">Lighting</span>
+    <div class="seg" id="lighting" role="group" aria-label="Border lighting">
+      <button data-version="original" aria-pressed="false">Original</button>
+      <button data-version="refined" aria-pressed="true">Refined</button>
     </div>
     <label class="scrub"><span class="ctl-label">Frame</span><input id="scrub" type="range" min="0" max="9" value="3" aria-label="Frame, pauses playback"><output id="frameIndex" for="scrub">4 / 10</output></label>
   </div>
@@ -643,7 +648,13 @@ const edges=[
  ['inner','Inner glow','Light fades towards the centre, leaving the desktop clear.'],
  ['recess','Recessed','A shadow above and a lit lower lip set the pill into the surface.']
 ]
-let scene='snow'
+let scene='snow',refined=true
+el('lighting').onclick=e=>{
+ if(!e.target.dataset.version)return
+ refined=e.target.dataset.version==='refined'
+ for(const b of el('lighting').children)b.setAttribute('aria-pressed',b===e.target)
+ contrastFrame(performance.now())
+}
 el('contrast').dataset.activeScene=scene
 const holidayNote=el('scene-note').textContent
 el('edges').innerHTML=edges.map(([id,title,desc])=>`<figure class="spec"><div class="stage" data-edge="${id}">${['ember','monochrome'].map(p=>`<div class="pillcell" data-palette="${p}"><canvas width="326" height="140" aria-label="${title} · ${p}"></canvas></div>`).join('')}</div><figcaption><span class="sname">${title}</span><span class="dims">${desc}</span></figcaption></figure>`).join('')
@@ -683,7 +694,7 @@ function contrastFrame(now){
  if(rect.bottom<0||rect.top>innerHeight)return
  const {motion,stage}=document.body.dataset
  if(motion==='live')sample=Math.floor((now-epoch)/100+10)%10
- const key=[scene,stage,sample].join('/')
+ const key=[scene,stage,sample,refined].join('/')
  if(key===lastKey)return
  lastKey=key
  el('scrub').value=sample
@@ -694,7 +705,9 @@ function contrastFrame(now){
   ctx.clearRect(0,0,326,140)
   if(scene==='snow'&&palette==='monochrome')continue
   const asset=sheet(scene+'-'+palette+'-'+(stage==='light'?'light':'dark'))
-  if(asset.naturalWidth)ctx.drawImage(asset,sample*326,Math.floor(i/2)*140,326,140,0,0,326,140)
+  const edge=Math.floor(i/2)
+  const row=refined&&edge>=2?edge+3:edge
+  if(asset.naturalWidth)ctx.drawImage(asset,sample*326,row*140,326,140,0,0,326,140)
  }
 }
 function dot(ctx,x,y,r,color,a=1){
