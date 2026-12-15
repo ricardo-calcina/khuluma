@@ -366,6 +366,7 @@ final class TakePipeline {
     let target: String?
     var waits = 0
     var posts = DeliveryPosts()
+    var submitted = false
     do {
       if take.capturePolicy != nil || StartingRoute.needsCapture(delivery.pasteTarget) {
         guard take.capturePolicy == delivery.pasteTarget else { throw StartingTarget.unavailableError }
@@ -390,7 +391,8 @@ final class TakePipeline {
       case .exact:
         guard let anchor = take.startingTarget else { throw StartingTarget.unavailableError }
         CorrectionLearner.cancel()
-        target = try anchor.deliver(text, autoSend: delivery.autosend, foreground: paste)
+        target = try anchor.deliver(text, autoSend: delivery.autosend,
+                                    onSubmitted: { submitted = true }, foreground: paste)
       case .restoreApp:
         guard let app = take.originalApp, !app.isTerminated else { throw StartingTarget.unavailableError }
         target = try paste()
@@ -421,7 +423,7 @@ final class TakePipeline {
       line.add("target", target ?? "-")
       if let rule = destination.rule { line.add("rule", rule) }
     }
-    return .delivered(recorded: persister.persist(record))
+    return .delivered(recorded: persister.persist(record), sent: posts.didSend || submitted)
   }
 
   /// A fixed error category for the take log: never the message.

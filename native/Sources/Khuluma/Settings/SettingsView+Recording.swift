@@ -153,13 +153,23 @@ extension SettingsView {
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
           }
-          SettingsRow("Transcribing label", child: true, stacked: true) {
-            KhulumaSegments(label: "Transcribing label",
-                            options: HUDTranscribingCasing.allCases.map { (value: $0, title: $0.title) },
-                            selection: Binding(get: { model.hud.transcribingCasing },
-                                               set: { model.save("hud.transcribing_casing", $0.rawValue) }),
+          SettingsRow("Transcribing indicator", note: "Side positions use a diamond.", child: true, stacked: true) {
+            KhulumaSegments(label: "Transcribing indicator",
+                            options: HUDTranscribingStyle.allCases.map { (value: $0, title: $0.title) },
+                            selection: Binding(get: { model.hud.transcribingStyle },
+                                               set: { model.save("hud.transcribing_style", $0.rawValue) }),
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
+          }
+          if model.hud.transcribingStyle == .word {
+            SettingsRow("Transcribing label", child: true, stacked: true) {
+              KhulumaSegments(label: "Transcribing label",
+                              options: HUDTranscribingCasing.allCases.map { (value: $0, title: $0.title) },
+                              selection: Binding(get: { model.hud.transcribingCasing },
+                                                 set: { model.save("hud.transcribing_casing", $0.rawValue) }),
+                              compact: true, maxWidth: Self.controlWidth)
+                .disabled(!model.editable)
+            }
           }
         }
       }

@@ -691,13 +691,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     case .result(.drafted):
       sounds.play(.stop)
       finishProcessing(error: nil, note: "Added to Scratchpad")
-    case .result(.delivered):
+    case .result(.delivered(_, let sent)):
       sounds.play(.stop)
       menu.clearPermission(.keyboard)
       // A dictation just landed, so a "Recovered N into history" notice has
       // been superseded (and this take's own error clears below).
       menu.clearRecoveredNotice()
       finishProcessing(error: nil)
+      if sent, status.phase == .ready { hud.showOutcome(.sent) }
     case .result(.noSpeech):
       finishProcessing(error: nil, note: "No speech detected")
       // The indicator says so itself (a settling flatline, an ellipsis or the
@@ -771,6 +772,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                enabled: settingsModel.showRecordingHUD && audioWindow == nil,
                position: settingsModel.hud.position, showTimer: settingsModel.hud.showTimer,
                style: recordingStyle(settingsModel.hud), palette: settingsModel.hud.palette,
+               transcribingStyle: settingsModel.hud.transcribingStyle,
                transcribingCasing: settingsModel.hud.transcribingCasing,
                cancelStyle: settingsModel.hud.cancelStyle,
                noSpeechStyle: settingsModel.hud.noSpeechStyle,
@@ -829,6 +831,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     if hudChanged {
       hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
                     style: recordingStyle(settings.hud), palette: settings.hud.palette,
+                    transcribingStyle: settings.hud.transcribingStyle,
                     transcribingCasing: settings.hud.transcribingCasing,
                     cancelStyle: settings.hud.cancelStyle,
                     noSpeechStyle: settings.hud.noSpeechStyle)
@@ -860,6 +863,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     if hudChanged {
       hud.configure(position: settings.hud.position, showTimer: settings.hud.showTimer,
                     style: recordingStyle(settings.hud), palette: settings.hud.palette,
+                    transcribingStyle: settings.hud.transcribingStyle,
                     transcribingCasing: settings.hud.transcribingCasing,
                     cancelStyle: settings.hud.cancelStyle,
                     noSpeechStyle: settings.hud.noSpeechStyle)

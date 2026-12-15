@@ -1,7 +1,7 @@
 import KhulumaCore
 import SwiftUI
 
-/// The transcribing pill: a matte-black stadium capsule with the word
+/// The transcribing pill: a matte-black stadium capsule with a speaker or the word
 /// `Transcribing` (or `TRANSCRIBING`) breathing across it (bottom/top), or a
 /// breathing dot-matrix diamond (left/right), matching the recording dot-matrix
 /// pill's exact size.
@@ -14,6 +14,7 @@ import SwiftUI
 struct RecordingHUDTranscribingView: View {
   let position: HUDPosition
   let palette: HUDPalette
+  var style: HUDTranscribingStyle = .roundFace
   var casing: HUDTranscribingCasing = .title
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,10 +24,8 @@ struct RecordingHUDTranscribingView: View {
     TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
       Canvas { canvas, size in
         // Reduce Motion: one crisp, bright pose that never changes.
-        let frame = reduceMotion
-          ? HUDTranscribing.stillFrame(position: position, casing: casing)
-          : HUDTranscribing.frame(at: context.date.timeIntervalSinceReferenceDate,
-                                  position: position, casing: casing)
+        let frame = style.frame(at: context.date.timeIntervalSinceReferenceDate,
+                                position: position, casing: casing, reduceMotion: reduceMotion)
         DotMatrixPainter.draw(frame, palette: palette, in: &canvas, size: size,
                               pitch: CGFloat(layout.pitch),
                               dotScale: position.isVertical

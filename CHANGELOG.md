@@ -6,6 +6,9 @@
 
 ## Unreleased
 
+- Choose Round face, Silhouette or Word under Recording for the horizontal transcribing indicator. A green tick (silver in Monochrome) pulses inward after sending.
+- Adjust the Auto-send delay in Delivery from 150 to 1,000 ms. Reset returns to 300 ms.
+
 - Try **Game mode** in Labs to pair a prompt with named WAV clips. Play and adjust each cut before pasting.
 - Use **Whole WAV** in Labs to attach one recording with no transcript. Both experiments are off until you start a take. Pasting into T3 Code can upload the audio immediately, even without sending.
 - Settings → Transcription offers Faster local models on Macs with the local files installed. Nano Fast verifies English drafts with Cohere Nano. Parakeet Ultra uses shorter encoders for brief phrases with quiet endings. Turn the switch off to return to the standard models.

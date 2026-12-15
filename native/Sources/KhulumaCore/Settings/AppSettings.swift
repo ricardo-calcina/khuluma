@@ -248,11 +248,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var holidayThemes = false
     public var style: HUDStyle = .bars
     public var palette: HUDPalette = .ember
+    public var transcribingStyle: HUDTranscribingStyle = .roundFace
     public var transcribingCasing: HUDTranscribingCasing = .title
     public var cancelStyle: HUDCancelStyle = .pulseX
     public var noSpeechStyle: HUDNoSpeechStyle = .flatline
     public init(position: HUDPosition = .bottom, showTimer: Bool = true,
                 holidayThemes: Bool = false, style: HUDStyle = .bars, palette: HUDPalette = .ember,
+                transcribingStyle: HUDTranscribingStyle = .roundFace,
                 transcribingCasing: HUDTranscribingCasing = .title,
                 cancelStyle: HUDCancelStyle = .pulseX,
                 noSpeechStyle: HUDNoSpeechStyle = .flatline) {
@@ -261,6 +263,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
       self.holidayThemes = holidayThemes
       self.style = style
       self.palette = palette
+      self.transcribingStyle = transcribingStyle
       self.transcribingCasing = transcribingCasing
       self.cancelStyle = cancelStyle
       self.noSpeechStyle = noSpeechStyle
@@ -272,6 +275,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
       case holidayThemes = "holiday_themes"
       case style
       case palette
+      case transcribingStyle = "transcribing_style"
       case transcribingCasing = "transcribing_casing"
       case cancelStyle = "cancel_style"
       case noSpeechStyle = "no_speech_style"
@@ -288,7 +292,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
       style = storedStyle.flatMap(HUDStyle.init(rawValue:)) ?? .bars
       let storedPalette = (try? c.decodeIfPresent(String.self, forKey: .palette)) ?? nil
       palette = storedPalette.flatMap(HUDPalette.init(rawValue:)) ?? .ember
+      let storedTranscribingStyle = (try? c.decodeIfPresent(String.self, forKey: .transcribingStyle)) ?? nil
       let storedCasing = (try? c.decodeIfPresent(String.self, forKey: .transcribingCasing)) ?? nil
+      transcribingStyle = storedTranscribingStyle.flatMap(HUDTranscribingStyle.init(rawValue:)) ?? .roundFace
       transcribingCasing = storedCasing.flatMap(HUDTranscribingCasing.init(rawValue:)) ?? .title
       let storedCancel = (try? c.decodeIfPresent(String.self, forKey: .cancelStyle)) ?? nil
       cancelStyle = storedCancel.flatMap(HUDCancelStyle.init(rawValue:)) ?? .pulseX

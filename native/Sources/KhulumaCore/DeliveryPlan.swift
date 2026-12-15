@@ -22,6 +22,7 @@ public enum DeliveryStep: Equatable, Sendable {
 public struct DeliveryPosts: Sendable {
   private var paste: Double?
   private var send: Double?
+  public var didSend: Bool { send != nil }
 
   public init() {}
 

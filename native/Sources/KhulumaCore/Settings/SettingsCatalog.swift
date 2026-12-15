@@ -54,6 +54,7 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Recording", "On-screen indicator", "Indicator colour", "hud.palette", HUDPalette.allCases.map(\.rawValue), in: "Appearance and position", hint: "Color"),
     .init("Recording", "On-screen indicator", "Cancelled indicator", "hud.cancel_style", HUDCancelStyle.allCases.map(\.rawValue), in: "Appearance and position"),
     .init("Recording", "On-screen indicator", "No speech indicator", "hud.no_speech_style", HUDNoSpeechStyle.allCases.map(\.rawValue), in: "Appearance and position"),
+    .init("Recording", "On-screen indicator", "Transcribing indicator", "hud.transcribing_style", HUDTranscribingStyle.allCases.map(\.rawValue), in: "Appearance and position"),
     .init("Recording", "On-screen indicator", "Transcribing label", "hud.transcribing_casing", HUDTranscribingCasing.allCases.map(\.rawValue), in: "Appearance and position"),
     .init("Recording", "On-screen indicator", "Show elapsed time", "hud.show_timer", in: "Appearance and position"),
     .init("Transcription", "Dictation model", "Dictation model", hint: "Cohere, Parakeet or ElevenLabs Scribe"),

@@ -302,6 +302,11 @@ public struct SettingsStore: Sendable {
         throw InvalidSetting("indicator colour must be ember or monochrome")
       }
       return { $0.hud.palette = palette }
+    case "hud.transcribing_style":
+      guard let style = HUDTranscribingStyle(rawValue: value) else {
+        throw InvalidSetting("Transcribing indicator must be round_face, silhouette or word")
+      }
+      return { $0.hud.transcribingStyle = style }
     case "hud.transcribing_casing":
       guard let casing = HUDTranscribingCasing(rawValue: value) else {
         throw InvalidSetting("transcribing label must be title or uppercase")

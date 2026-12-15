@@ -100,16 +100,26 @@ tr:last-child td{border-bottom:0}
 
 footer{border-top:1px solid var(--rule);padding:22px 0 44px;color:var(--ink3);font-size:12.5px}
 footer code{font:11.5px var(--mono)}
+#speech-study{scroll-margin-top:110px}
+#speech-study canvas{width:calc(123px * var(--s));max-width:100%;height:auto;background:#080808;border-radius:999px;box-shadow:0 3px 9px #0004,inset 0 0 0 .5px #ffffff24}
+#speech-study .stage{padding:20px min(5%,20px);gap:12px}
+#speech-study .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--study-width,175px)),1fr))}
+body[data-scale="2"] #speech-study{--study-width:290px}
+body[data-scale="3"] #speech-study{--study-width:410px}
+#speech-study input{accent-color:var(--acc)}
+#speech-study output{min-width:64px;font:13px var(--mono)}
+#speech-study button:disabled{opacity:.45;cursor:default}
+#speech-study .ctl{flex-wrap:wrap}
 </style>
 </head>
 <body data-stage="dark" data-scale="1" data-palette="both">
 <header class="top wrap">
   <p class="eyebrow">Khuluma · on-screen indicator</p>
   <h1>Every HUD pill, one board</h1>
-  <p class="lede">Each pill below is <b>the app's own Swift code</b> — <code>HUDDotMatrix</code>, <code>HUDYarnCat</code>, <code>HUDBars</code>, <code>HUDTranscribing</code>, <code>DotMatrixPainter</code> and the real capsule and timer composition from <code>RecordingHUD.swift</code> — rendered offscreen at 2× on transparency, shadow and all, and composited over the stage you pick.</p>
+  <p class="lede">The shipped pills below the design studies use <b>the app's own Swift code</b> — <code>HUDDotMatrix</code>, <code>HUDYarnCat</code>, <code>HUDBars</code>, <code>HUDTranscribing</code>, <code>DotMatrixPainter</code> and the real capsule and timer composition from <code>RecordingHUD.swift</code> — rendered offscreen at 2× on transparency, shadow and all, and composited over the stage you pick.</p>
   <p class="lede"><b>Stage</b> is the desktop behind the pill, so you can judge the matte capsule, its hairline and its drop shadow on a light and a dark macOS look. <b>Scale</b> starts at true size: 1× is the exact point width and height macOS draws. <b>Palette</b> is the Settings › Recording › Indicator colour choice.</p>
   <p class="lede">Two polish changes are in this board. The elapsed timer now takes <b>the palette’s own colour</b> — warm amber in Ember, a neutral silver-white in Monochrome — at about two-thirds opacity, instead of a glaring 92% white. And an upright dot-matrix timer now holds a 20.5 pt column inside the 30 pt capsule, 4.75 pt clear either side, so <code>10:00</code> breathes instead of touching the caps.</p>
-  <p class="lede">Settings › Recording › <b>Transcribing label</b> sets the transcribing word to <b>Transcribing</b> (Title case, the default) or <b>TRANSCRIBING</b> (All caps, optional). Both are shown at 123 × 30 pt, both spelling every glyph dot at <code>capsuleMask</code> 1.0.</p>
+  <p class="lede">With Word selected, Settings › Recording › <b>Transcribing label</b> sets the transcribing word to <b>Transcribing</b> (Title case, the default) or <b>TRANSCRIBING</b> (All caps, optional). Both are shown at 123 × 30 pt, both spelling every glyph dot at <code>capsuleMask</code> 1.0.</p>
 </header>
 
 <div class="bar">
@@ -135,11 +145,56 @@ footer code{font:11.5px var(--mono)}
         <button data-value="monochrome" aria-pressed="false">Monochrome</button>
       </div>
     </div>
+    <div class="ctl"><span class="ctl-label">Motion</span>
+      <div class="seg" data-key="motion">
+        <button data-value="live">Live</button><button data-value="still">Still</button>
+      </div>
+    </div>
     <span class="barhint">Timer text is 12.5 pt horizontal, 10 pt upright bars, 9.5 pt upright dots, painted from the palette ramp.</span>
   </div></div>
 </div>
 
 <main class="wrap">
+<section id="speech-study">
+  <h2>Transcribing and sent</h2>
+  <p class="round">Round 6 · Round face is the default. The speaker sends a pulse towards the screen. The tick (green in Ember, silver in Mono) gathers the dots inward after sending.</p>
+  <div class="barin">
+    <label class="ctl"><input id="auto" type="checkbox" checked> Auto-send</label>
+    <label class="ctl" for="delay">Send delay <input id="delay" type="range" min="150" max="1000" step="25" value="300"><output id="ms" for="delay">300 ms</output></label>
+    <div class="seg"><button id="reset" disabled>Reset</button><button id="play">Try send</button></div>
+    <span class="barhint" id="phase" role="status">Preview only · Nothing is sent</span>
+  </div>
+  <div class="grid">
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><canvas width="738" height="180" data-kind="face" aria-label="Speaking · Round face, Ember"></canvas><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><canvas width="738" height="180" data-kind="face" aria-label="Speaking · Round face, Mono"></canvas><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Speaking · Round face</span><code class="dims">123 × 30 pt</code></figcaption>
+    </figure>
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><canvas width="738" height="180" data-kind="person" aria-label="Speaking · Silhouette, Ember"></canvas><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><canvas width="738" height="180" data-kind="person" aria-label="Speaking · Silhouette, Mono"></canvas><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Speaking · Silhouette</span><code class="dims">123 × 30 pt</code></figcaption>
+    </figure>
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><canvas width="738" height="180" data-kind="sent" aria-label="Sent · Inward pulse, Ember"></canvas><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><canvas width="738" height="180" data-kind="sent" aria-label="Sent · Inward pulse, Mono"></canvas><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Sent · Inward pulse</span><code class="dims">123 × 30 pt</code></figcaption>
+    </figure>
+    <figure class="spec">
+      <div class="stage">
+        <div class="pillcell" data-palette="ember"><canvas width="738" height="180" data-kind="cancel" aria-label="Cancelled · Existing pulse, Ember"></canvas><span class="ptag">Ember</span></div>
+        <div class="pillcell" data-palette="monochrome"><canvas width="738" height="180" data-kind="cancel" aria-label="Cancelled · Existing pulse, Mono"></canvas><span class="ptag">Mono</span></div>
+      </div>
+      <figcaption><span class="sname">Cancelled · Existing pulse</span><code class="dims">123 × 30 pt</code></figcaption>
+    </figure>
+  </div>
+</section>
 
 <section>
   <h2>Oscilloscope</h2>
@@ -508,16 +563,17 @@ footer code{font:11.5px var(--mono)}
 
   // The board controls: stage, scale, palette. Also settable from the URL, so a
   // headless screenshot can capture any combination.
-  var state = { stage: 'dark', scale: '1', palette: 'both' };
+  var state = { stage: 'dark', scale: '1', palette: 'both', motion: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'still' : 'live' };
   var params = new URLSearchParams(location.search);
-  ['stage', 'scale', 'palette'].forEach(function (key) {
+  ['stage', 'scale', 'palette', 'motion'].forEach(function (key) {
     if (params.get(key)) { state[key] = params.get(key); }
   });
   function apply() {
     body.dataset.stage = state.stage;
     body.dataset.scale = state.scale;
     body.dataset.palette = state.palette;
-    document.querySelectorAll('.seg').forEach(function (seg) {
+    body.dataset.motion = state.motion;
+    document.querySelectorAll('.seg[data-key]').forEach(function (seg) {
       var key = seg.getAttribute('data-key');
       seg.querySelectorAll('button').forEach(function (button) {
         button.setAttribute('aria-pressed',
@@ -525,7 +581,7 @@ footer code{font:11.5px var(--mono)}
       });
     });
   }
-  document.querySelectorAll('.seg').forEach(function (seg) {
+  document.querySelectorAll('.seg[data-key]').forEach(function (seg) {
     var key = seg.getAttribute('data-key');
     seg.addEventListener('click', function (event) {
       var button = event.target.closest('button[data-value]');
@@ -536,6 +592,94 @@ footer code{font:11.5px var(--mono)}
   });
   apply();
 })();
+</script>
+<script>
+(()=>{
+const el=id=>document.getElementById(id), delay=el('delay'), auto=el('auto')
+const canvases=document.querySelectorAll('#speech-study canvas')
+function dot(ctx,x,y,r,color,a=1){
+ ctx.globalAlpha=a;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()
+}
+function draw(canvas,mode,t){
+ const ctx=canvas.getContext('2d'),s=canvas.width/123
+ ctx.setTransform(s,0,0,s,0,0);ctx.clearRect(0,0,123,30)
+ const mono=canvas.parentElement.dataset.palette==='monochrome',bright=mono?'#fff':'#ffcb70',warm=mono?'#ccc':'#f28c38',dim=mono?'#999':'#ea5f2a'
+ if(mode==='empty')return
+ const outcome=mode==='sent'||mode==='cancel'
+ const pitch=outcome?3:2
+ for(let y=3;y<=27;y+=pitch)for(let x=1.5+pitch/2;x<122;x+=pitch)
+ if(Math.hypot(Math.max(0,Math.abs(x-61.5)-46.5),y-15)<13.8)dot(ctx,x,y,.59,dim,.12)
+ if(outcome){
+ const f=Math.min(1,t/1000),radius=2.6+5.2*(mode==='sent'?1-f:f)
+ for(let r=-4;r<=4;r++)for(let c=-9.5;c<10;c++){
+ const on=mode==='cancel'?Math.abs(c)<=2.1&&Math.abs(Math.abs(c)-Math.abs(r))<.62:
+ Math.abs(r-(c< -1?c+3:1-c))<=.51&&c>=-3.5&&c<=3.5
+ if(on)dot(ctx,61.5+c*3,15+r*3,1.09,mode==='sent'&&!mono?'#51ed8a':bright)
+ else if(Math.abs(Math.hypot(r,c)-radius)<.72)dot(ctx,61.5+c*3,15+r*3,.87,mode==='sent'&&!mono?'#34ce76':warm,.68*(1-.8*f))
+ }return}
+ function pixel(x,y,col=bright,a=1){dot(ctx,2.5+x*2,3+y*2,.83,col,a)}
+ function stamp(x,y,rows,col){rows.forEach((line,j)=>[...line].forEach((v,i)=>{if(v==='#')pixel(x+i,y+j,col)}))}
+ const p=t%960/960
+ const open=p<.55
+ // Keep the expression legible on the 13-row field.
+ switch(canvas.dataset.kind){
+ case 'face':
+   stamp(5,0,['....#####....','..##.....##..','.#.........#.','.#.........#.','#....#...#..#','#....#...#..#','#...........#','#....#####..#',open?'#.....###...#':'#...........#',open?'.#.....#...#.':'.#.........#.','.#.........#.','..##.....##..','....#####....'],bright)
+   break
+ case 'person':
+   stamp(6,0,['...#####...','..#######..','.#########.','.#########.','.######.##.','.##########','.##########','..######...',open?'..#######..':'..########.','...#######.','...######..','..####.....','.######....'],bright)
+ }
+ stamp(40,1,['#############','#...........#','#...........#','#...........#','#...........#','#...........#','#...........#','#...........#','#############','......#......','....#####....'],bright)
+ if(mode==='wait'){
+ for(let i=0;i<13;i++)pixel(43+i%7,3+Math.floor(i/7)*3,warm)
+ }
+ if(mode==='wait')return
+ for(let k=0;k<5;k++){
+ const h=k+1,a=.24+.76*Math.exp(-(((k-p*6+1)/1.3)**2))
+ for(let j=-h;j<=h;j++)pixel(20+k*4-Math.round(j*j/(h*1.9)),6+j,k<2?warm:bright,a)
+ }
+ stamp(43,3,['#......','.#.....','..#....','.#.....','#..###.'],warm)
+}
+
+let demo=null
+function update(){
+  demo=null
+  el('ms').value=delay.value+' ms'
+  delay.setAttribute('aria-valuetext',delay.value+' milliseconds')
+  delay.disabled=!auto.checked
+  el('reset').disabled=!auto.checked||delay.value==='300'
+  el('play').textContent=auto.checked?'Try send':'Try paste'
+}
+auto.oninput=delay.oninput=update
+el('reset').onclick=()=>{delay.value=300;update()}
+el('play').onclick=()=>{demo=performance.now()}
+let previous=-100
+function frame(now){
+  requestAnimationFrame(frame)
+  if(now-previous<40)return
+  previous=now
+  const still=document.body.dataset.motion==='still'
+  const bounds=el('speech-study').getBoundingClientRect()
+  if(bounds.bottom<0||bounds.top>innerHeight)return
+  const elapsed=now-demo,wait=auto.checked?Number(delay.value):0
+  if(demo!==null&&elapsed>=960+wait+1000)demo=null
+  const phase=demo===null?'speech':elapsed<960?'transcribing':!auto.checked||elapsed<960+wait?'wait':'sent'
+  const label={speech:'Preview only · Nothing is sent',transcribing:'Transcribing',wait:'Pasted',sent:'Sent · Simulation'}[phase]
+  if(el('phase').textContent!==label)el('phase').textContent=label
+  for(const canvas of canvases){
+    const scale=Number(document.body.dataset.scale)*Math.max(2,devicePixelRatio)
+    if(canvas.width!==Math.round(123*scale)){
+      canvas.width=Math.round(123*scale)
+      canvas.height=Math.round(30*scale)
+    }
+    const kind=canvas.dataset.kind,reference=kind==='sent'||kind==='cancel'
+    const t=reference?now%1200:phase==='sent'?elapsed-960-wait:demo===null?now:elapsed
+    draw(canvas,reference?kind:phase,still?360:t)
+  }
+}
+update()
+requestAnimationFrame(frame)
+})()
 </script>
 </body>
 </html>

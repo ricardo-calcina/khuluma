@@ -40,6 +40,7 @@ final class RecordingHUD {
     /// How the transcribing pill sets its word (Settings › Recording ›
     /// Transcribing label): `Transcribing` or `TRANSCRIBING`. Only the glyphs
     /// change; the capsule never resizes.
+    @Published var transcribingStyle: HUDTranscribingStyle = .roundFace
     @Published var transcribingCasing: HUDTranscribingCasing = .title
     /// How a discarded take says goodbye (Settings › Recording › Cancelled
     /// indicator).
@@ -96,6 +97,7 @@ final class RecordingHUD {
   func update(phase: ActivityStatus.Phase, recordingStartedAt: Double?, enabled: Bool,
               position: HUDPosition = .bottom, showTimer: Bool = true,
               style: HUDStyle = .bars, palette: HUDPalette = .ember,
+              transcribingStyle: HUDTranscribingStyle = .roundFace,
               transcribingCasing: HUDTranscribingCasing = .title,
               cancelStyle: HUDCancelStyle = .pulseX,
               noSpeechStyle: HUDNoSpeechStyle = .flatline, locked: Bool = false) {
@@ -106,6 +108,7 @@ final class RecordingHUD {
     let lockChanged = model.locked != locked
     if lockChanged { model.locked = locked }
     configure(position: position, showTimer: showTimer, style: style, palette: palette,
+              transcribingStyle: transcribingStyle,
               transcribingCasing: transcribingCasing, cancelStyle: cancelStyle,
               noSpeechStyle: noSpeechStyle)
     guard enabled else { endOutcome(); hide(); return }
@@ -203,11 +206,13 @@ final class RecordingHUD {
   /// on a settings reload.
   func configure(position: HUDPosition, showTimer: Bool, style: HUDStyle = .bars,
                  palette: HUDPalette = .ember,
+                 transcribingStyle: HUDTranscribingStyle = .roundFace,
                  transcribingCasing: HUDTranscribingCasing = .title,
                  cancelStyle: HUDCancelStyle = .pulseX,
                  noSpeechStyle: HUDNoSpeechStyle = .flatline) {
     guard model.position != position || model.showTimer != showTimer || model.style != style
             || model.palette != palette
+            || model.transcribingStyle != transcribingStyle
             || model.transcribingCasing != transcribingCasing
             || model.cancelStyle != cancelStyle
             || model.noSpeechStyle != noSpeechStyle else {
@@ -220,6 +225,7 @@ final class RecordingHUD {
     model.showTimer = showTimer
     model.style = style
     model.palette = palette
+    model.transcribingStyle = transcribingStyle
     model.transcribingCasing = transcribingCasing
     model.cancelStyle = cancelStyle
     model.noSpeechStyle = noSpeechStyle
@@ -546,7 +552,7 @@ struct RecordingHUDView: View {
   /// capsule in the palette and casing chosen in settings.
   private var processing: some View {
     RecordingHUDTranscribingView(position: model.position, palette: model.palette,
-                                 casing: model.transcribingCasing)
+                                 style: model.transcribingStyle, casing: model.transcribingCasing)
       .accessibilityLabel("Transcribing")
   }
 

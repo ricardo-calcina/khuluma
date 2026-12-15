@@ -40,7 +40,7 @@ enum StartingTarget {
   }
 
   /// Only the foreground path can use the clipboard or post keys.
-  func deliver(_ text: String, autoSend: Bool, foreground: () throws -> String?) throws -> String? {
+  func deliver(_ text: String, autoSend: Bool, onSubmitted: () -> Void, foreground: () throws -> String?) throws -> String? {
     let destination = DispatchQueue.main.sync { route(autoSend: autoSend, afterPaste: false) }
     switch destination {
     case .foreground:
@@ -50,6 +50,7 @@ enum StartingTarget {
       try T3Sender.send(text, to: target.address) {
         DispatchQueue.main.sync { route(autoSend: autoSend, afterPaste: false) == .submitThread }
       }
+      onSubmitted()
       return "T3 Code"
     case .insertText:
       guard case .field(let field) = self else { throw Self.unavailableError }

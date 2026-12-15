@@ -8,6 +8,7 @@ import Foundation
 public enum HUDTransientKind: String, CaseIterable, Hashable, Sendable {
   /// The recording was discarded (a cancel hotkey, the menu's Cancel).
   case cancelled
+  case sent
   /// The take held no speech: the silence gate skipped it, or the transcriber
   /// heard nothing.
   case noSpeech
@@ -15,6 +16,7 @@ public enum HUDTransientKind: String, CaseIterable, Hashable, Sendable {
   /// What the capsule announces to VoiceOver.
   public var title: String {
     switch self {
+    case .sent: return "Sent"
     case .cancelled: return "Cancelled"
     case .noSpeech: return "No Speech"
     }
@@ -120,6 +122,7 @@ public struct HUDOutcomeGlyph: Equatable, Sendable {
   public static func isWord(cancelStyle: HUDCancelStyle, noSpeechStyle: HUDNoSpeechStyle,
                             kind: HUDTransientKind) -> Bool {
     switch kind {
+    case .sent: return false
     case .cancelled: return cancelStyle == .word
     case .noSpeech: return noSpeechStyle == .word
     }
@@ -128,6 +131,7 @@ public struct HUDOutcomeGlyph: Equatable, Sendable {
   /// The word a word style spells: Title case, capital S.
   public var word: String {
     switch kind {
+    case .sent: return "Sent"
     case .cancelled: return "Cancelled"
     case .noSpeech: return "No Speech"
     }
@@ -140,6 +144,8 @@ public struct HUDOutcomeGlyph: Equatable, Sendable {
   public func frame(at elapsed: Double, reduceMotion: Bool = false) -> HUDDotFrame {
     let time = elapsed.isFinite ? max(elapsed, 0) : 0
     switch (kind, cancelStyle, noSpeechStyle) {
+    case (.sent, _, _):
+      return Self.sentTick(grid: grid, at: time, still: reduceMotion)
     case (.cancelled, .pulseX, _):
       return Self.pulseX(grid: grid, at: time, still: reduceMotion)
     case (.cancelled, .wipe, _):
@@ -164,6 +170,24 @@ extension HUDOutcomeGlyph {
   /// A glyph's live dot: bright and hot, so the answer reads at a glance.
   static let glyphHeat: Float = 0.84
   static let glyphIntensity: Float = 0.98
+
+  /// The inverse of Cancelled. Keep the tick upright on all four edges.
+  static func sentTick(grid: HUDDotGrid, at time: Double, still: Bool) -> HUDDotFrame {
+    let phase = still ? 0.36 : min(time, 1)
+    let radius = 7.8 - 5.2 * phase
+    return glyphFrame(grid) { along, across, mask in
+      let long = Double(along) - 19.5
+      let short = Double(across) - 4
+      let (x, y) = grid.isWide ? (long, short) : (short, long)
+      if abs(x) <= 3.5, abs(y - (x < -1 ? x + 3 : 1 - x)) <= 0.51 {
+        return HUDDot(glyphIntensity * mask, tint: .mint, heat: 0.7)
+      }
+      if abs(hypot(x, y) - radius) < 0.72 {
+        return HUDDot(Float(0.68 * (1 - 0.8 * phase)) * mask, tint: .mint)
+      }
+      return HUDDot(backdrop * mask, tint: .ember)
+    }
+  }
 
   /// Glyph A: a bright centred X with a clearly visible expanding ripple. The
   /// ring's radius travels out from the cross and fades as it goes, so the

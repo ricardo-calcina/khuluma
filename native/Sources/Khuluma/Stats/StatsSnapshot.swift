@@ -290,10 +290,18 @@ enum StatsSnapshot {
       save("hud-recording", view: AnyView(RecordingHUDView(model: hudRecording).padding(20)), width: 200)
       let hudProcessing = RecordingHUD.Model()
       hudProcessing.state = .processing
-      // The transcribing pill spells a wider word than the recording one: 234 pt
-      // of capsule inside the 20 pt padding, so its frame leaves room for the
-      // whole capsule and its shadow.
-      save("hud-processing", view: AnyView(RecordingHUDView(model: hudProcessing).padding(20)), width: 280)
+      save("hud-processing", view: AnyView(RecordingHUDView(model: hudProcessing).padding(20)), width: 200)
+      let profile = RecordingHUD.Model()
+      profile.transcribingStyle = .silhouette
+      profile.state = .processing
+      save("hud-silhouette", view: AnyView(RecordingHUDView(model: profile).padding(20)), width: 200)
+      for palette in [HUDPalette.ember, .monochrome] {
+        let sent = RecordingHUD.Model()
+        sent.palette = palette
+        sent.state = .outcome(.sent)
+        sent.outcomeScene.start(.sent)
+        save("hud-sent-\(palette.rawValue)", view: AnyView(RecordingHUDView(model: sent).padding(20)), width: 200)
+      }
       // A long message truncates instead of stretching the capsule.
       let hudError = RecordingHUD.Model()
       hudError.state = .error("Couldn't save 2 recordings for quitting; Quit retries, or use Discard unsaved recordings")
@@ -519,7 +527,10 @@ private struct UISettingsFixture {
       .flatMap(HUDNoSpeechStyle.init(rawValue:)) ?? .flatline
     return AppSettings.HUD(position: position, showTimer: object["show_timer"] as? Bool ?? true,
                            holidayThemes: object["holiday_themes"] as? Bool ?? false,
-                           style: style, palette: palette, transcribingCasing: casing,
+                           style: style, palette: palette,
+                           transcribingStyle: (object["transcribing_style"] as? String)
+                             .flatMap(HUDTranscribingStyle.init(rawValue:)) ?? .roundFace,
+                           transcribingCasing: casing,
                            cancelStyle: cancel, noSpeechStyle: noSpeech)
   }
 
@@ -575,6 +586,7 @@ private struct UISettingsFixture {
     case "hud.palette":
       guard HUDPalette(rawValue: value) != nil else { return }
       set("hud", key: "palette", value: value)
+    case "hud.transcribing_style": set("hud", key: "transcribing_style", value: value)
     case "hud.transcribing_casing":
       guard HUDTranscribingCasing(rawValue: value) != nil else { return }
       set("hud", key: "transcribing_casing", value: value)

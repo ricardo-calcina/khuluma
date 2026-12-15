@@ -464,6 +464,11 @@ import Testing
   @Test func hudSettingValidation() throws {
     let root = try Root(); defer { root.cleanup() }
     let store = SettingsStore(folder: root.url.appendingPathComponent("app"))
+    #expect(store.load().settings.hud.transcribingStyle == .roundFace)
+    for style in HUDTranscribingStyle.allCases {
+      try store.set("hud.transcribing_style", value: style.rawValue)
+      #expect(store.load().settings.hud.transcribingStyle == style)
+    }
     for position in HUDPosition.allCases {
       #expect(throws: Never.self) { try store.set("hud.position", value: position.rawValue) }
       #expect(store.load().settings.hud.position == position)

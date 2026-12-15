@@ -75,6 +75,7 @@ public enum AgentEditCommand {
       "hud.holiday_themes": s.hud.holidayThemes,
       "hud.cancel_style": s.hud.cancelStyle.rawValue,
       "hud.no_speech_style": s.hud.noSpeechStyle.rawValue,
+      "hud.transcribing_style": s.hud.transcribingStyle.rawValue,
       "hud.transcribing_casing": s.hud.transcribingCasing.rawValue,
     ]
     for event in AppSettings.soundEvents {
