@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Khuluma · HUD states</title>
+<title>Khuluma · HUD contrast</title>
+<script>if(!location.hash)history.scrollRestoration='manual'</script>
 <meta name="claude:search" content="Every on-screen recording pill Khuluma can draw — Oscilloscope, Yarn Cat, Bars, Transcribing and the error capsule — rendered from the app's real Swift HUD code as transparent Retina PNGs, in Ember and Monochrome, over Dark, Mid and Light stages, and the shipped Transcribing pill in both of its labels.">
 <style>
 /* VOICE   a design review board: quiet paper, the pills do the talking
@@ -110,16 +111,38 @@ body[data-scale="3"] #speech-study{--study-width:410px}
 #speech-study output{min-width:64px;font:13px var(--mono)}
 #speech-study button:disabled{opacity:.45;cursor:default}
 #speech-study .ctl{flex-wrap:wrap}
+/* Round 7. The outline sits outside the dots at every scale. */
+#contrast{scroll-margin-top:90px;padding-top:22px}
+#contrast .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(150px * var(--s) + 38px)),1fr))}
+#contrast .stage{--rim:#ffffff12;--thickness:.5px;gap:calc(18px * var(--s));padding:calc(24px * var(--s)) 5px;overflow:hidden}
+body[data-stage=dark] #contrast .stage{background:linear-gradient(#2c2c2c 12px,#424242 13px,#101010 14px,#151515 38px)}
+#contrast .stage[data-edge=silver]{--rim:#929294;--thickness:1px}
+#contrast .stage[data-edge=ember]{--rim:#ed7138;--thickness:1px}
+#contrast .stage[data-edge=soft]{--rim:#b87b58;--thickness:1px}
+#contrast .pillcell[data-palette=monochrome]{--mono-edge:#bfc0c4}
+#contrast [data-edge=ember] .pillcell[data-palette=monochrome]{--rim:var(--mono-edge)}
+#contrast [data-edge=soft] .pillcell[data-palette=monochrome]{--rim:#818184}
+#contrast .pill{border-radius:999px;background:#100f0f;box-shadow:0 5px 12px #0004;isolation:isolate}
+#contrast .pill:after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:0 0 0 calc(var(--thickness) * var(--s)) var(--rim)}
+#contrast .pill canvas{display:block;width:100%;height:100%;border-radius:inherit}
+#contrast .pillcell{max-width:100%}
+#contrast .pill{max-width:100%;height:auto;aspect-ratio:123/30}
+#contrast .ctl{margin:12px 0 16px;flex-wrap:wrap}
+#contrast .seg{flex-wrap:wrap}
+#contrast .dims{white-space:normal;color:var(--ink2)}
+#contrast .sname{font-size:14px;font-weight:600}
+#contrast .sname em{color:var(--acc);font:500 12px -apple-system,system-ui;margin-left:6px}
+#contrast .round{max-width:100ch}
+#contrast .stage[data-edge=soft] .pill:after{box-shadow:0 0 0 calc(var(--thickness) * var(--s)) var(--rim),0 0 0 calc(2px * var(--s)) #0004}
+body[data-stage=light] #contrast .stage[data-edge=soft] .pill:after{box-shadow:0 0 0 calc(.5px * var(--s)) #0003}
+@media(max-width:500px){#contrast .grid{grid-template-columns:1fr 1fr;gap:16px 8px}body:not([data-scale="1"]) #contrast .grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body data-stage="dark" data-scale="1" data-palette="both">
 <header class="top wrap">
   <p class="eyebrow">Khuluma · on-screen indicator</p>
-  <h1>Every HUD pill, one board</h1>
-  <p class="lede">The shipped pills below the design studies use <b>the app's own Swift code</b> — <code>HUDDotMatrix</code>, <code>HUDYarnCat</code>, <code>HUDBars</code>, <code>HUDTranscribing</code>, <code>DotMatrixPainter</code> and the real capsule and timer composition from <code>RecordingHUD.swift</code> — rendered offscreen at 2× on transparency, shadow and all, and composited over the stage you pick.</p>
-  <p class="lede"><b>Stage</b> is the desktop behind the pill, so you can judge the matte capsule, its hairline and its drop shadow on a light and a dark macOS look. <b>Scale</b> starts at true size: 1× is the exact point width and height macOS draws. <b>Palette</b> is the Settings › Recording › Indicator colour choice.</p>
-  <p class="lede">Two polish changes are in this board. The elapsed timer now takes <b>the palette’s own colour</b> — warm amber in Ember, a neutral silver-white in Monochrome — at about two-thirds opacity, instead of a glaring 92% white. And an upright dot-matrix timer now holds a 20.5 pt column inside the 30 pt capsule, 4.75 pt clear either side, so <code>10:00</code> breathes instead of touching the caps.</p>
-  <p class="lede">With Word selected, Settings › Recording › <b>Transcribing label</b> sets the transcribing word to <b>Transcribing</b> (Title case, the default) or <b>TRANSCRIBING</b> (All caps, optional). Both are shown at 123 × 30 pt, both spelling every glyph dot at <code>capsuleMask</code> 1.0.</p>
+  <h1>On-screen indicator</h1>
+
 </header>
 
 <div class="bar">
@@ -150,11 +173,25 @@ body[data-scale="3"] #speech-study{--study-width:410px}
         <button data-value="live">Live</button><button data-value="still">Still</button>
       </div>
     </div>
-    <span class="barhint">Timer text is 12.5 pt horizontal, 10 pt upright bars, 9.5 pt upright dots, painted from the palette ramp.</span>
+    <span class="barhint">1× matches the size on your Mac.</span>
   </div></div>
 </div>
 
 <main class="wrap">
+<section id="contrast">
+  <h2>Round 7 · Finding the pill on a dark desktop</h2>
+  <p class="round">The capsule stays dark. Compare the edges at 1×, then switch Stage to Light to see which ones still draw your eye.</p>
+  <div class="ctl"><span class="ctl-label">Scene</span>
+    <div class="seg" id="scene" aria-label="Preview scene" role="group">
+      <button data-scene="snow" aria-pressed="true">Snow Globe</button>
+      <button data-scene="osc" aria-pressed="false">Waveform</button>
+      <button data-scene="speech" aria-pressed="false">Transcribing</button>
+      <button data-scene="sent" aria-pressed="false">Sent</button>
+    </div>
+  </div>
+  <div class="grid" id="edges"></div>
+  <p class="round" style="margin-top:16px">With Both selected, Ember sits above Monochrome. Snow Globe is a sketch of the holiday scene. The waveform uses the app’s rendered frame.</p>
+</section>
 <section id="speech-study">
   <h2>Transcribing and sent</h2>
   <p class="round">Round 6 · Round face is the default. The speaker sends a pulse towards the screen. The tick (green in Ember, silver in Mono) gathers the dots inward after sending.</p>
@@ -523,6 +560,12 @@ body[data-scale="3"] #speech-study{--study-width:410px}
 </main>
 
 <footer class="wrap">
+<details><summary>About the renders</summary>
+  <p class="lede">The shipped pills below the design studies use <b>the app's own Swift code</b> — <code>HUDDotMatrix</code>, <code>HUDYarnCat</code>, <code>HUDBars</code>, <code>HUDTranscribing</code>, <code>DotMatrixPainter</code> and the real capsule and timer composition from <code>RecordingHUD.swift</code> — rendered offscreen at 2× on transparency, shadow and all, and composited over the stage you pick.</p>
+  <p class="lede"><b>Stage</b> is the desktop behind the pill, so you can judge the matte capsule, its hairline and its drop shadow on a light and a dark macOS look. <b>Scale</b> starts at true size: 1× is the exact point width and height macOS draws. <b>Palette</b> is the Settings › Recording › Indicator colour choice.</p>
+  <p class="lede">Two polish changes are in this board. The elapsed timer now takes <b>the palette’s own colour</b> — warm amber in Ember, a neutral silver-white in Monochrome — at about two-thirds opacity, instead of a glaring 92% white. And an upright dot-matrix timer now holds a 20.5 pt column inside the 30 pt capsule, 4.75 pt clear either side, so <code>10:00</code> breathes instead of touching the caps.</p>
+  <p class="lede">With Word selected, Settings › Recording › <b>Transcribing label</b> sets the transcribing word to <b>Transcribing</b> (Title case, the default) or <b>TRANSCRIBING</b> (All caps, optional). Both are shown at 123 × 30 pt, both spelling every glyph dot at <code>capsuleMask</code> 1.0.</p>
+</details>
   <p>Rendered from Khuluma <code>main</code> with the app's own Swift HUD sources; 69 transparent PNGs at 2×, embedded inline. No external requests, no web fonts, no scripts beyond the two here. Every pill, both casings and both timer colours come out of the same <code>native/</code> code the app ships.</p>
 </footer>
 
@@ -597,6 +640,60 @@ body[data-scale="3"] #speech-study{--study-width:410px}
 (()=>{
 const el=id=>document.getElementById(id), delay=el('delay'), auto=el('auto')
 const canvases=document.querySelectorAll('#speech-study canvas')
+const assets=JSON.parse(el('hud-assets').textContent)
+const edges=[
+ ['current','Current','Faint hairline on every desktop.'],
+ ['silver','Silver','Neutral 1 pt outline in both palettes.'],
+ ['ember','Ember','Orange in Ember, bright silver in Mono.'],
+ ['soft','Adaptive','Muted copper or grey on dark and mid stages. A quiet shadow on light.']
+]
+let scene='snow'
+el('edges').innerHTML=edges.map(([id,title,desc])=>`<figure class="spec"><div class="stage" data-edge="${id}">${['ember','monochrome'].map(p=>`<div class="pillcell" data-palette="${p}"><div class="pill" data-palette="${p}" style="--w:123;--h:30"><canvas width="738" height="180" data-kind="face" aria-label="${title} · ${p}"></canvas></div></div>`).join('')}</div><figcaption><span class="sname">${title}${id==='soft'?'<em>Suggested</em>':''}</span><span class="dims">${desc}</span></figcaption></figure>`).join('')
+const specimens=[...el('edges').querySelectorAll('canvas')]
+if(!location.hash)window.addEventListener('pageshow',e=>{if(!e.persisted)scrollTo(0,0)})
+const waves={}
+for(const palette of ['ember','monochrome']){
+ const image=waves[palette]=new Image()
+ image.onload=()=>contrastFrame(performance.now())
+ image.src=assets['osc-active-'+palette].src
+}
+el('scene').onclick=e=>{
+ if(!e.target.dataset.scene)return
+ scene=e.target.dataset.scene
+ contrastFrame(performance.now())
+ for(const b of el('scene').children)b.setAttribute('aria-pressed',b.dataset.scene===scene)
+}
+function globe(ctx,mono,t){
+ const ink=(x,y,col,a=1)=>dot(ctx,3+2*x,3+2*y,.85,mono?'#e1e5ec':col,a)
+ for(let y=0;y<13;y++)for(let x=0;x<59;x++)ink(x,y,'#c2cbd3',.14)
+ for(let i=0;i<42;i++){
+  const y=Math.floor((i*7.37+t*.001*(1+i%3))%13)
+  ink(Math.round(3+i*17.31%52+Math.sin(i+y*.45)),y,'#deeeff',.38+.18*(i%4))
+ }
+ for(let x=2;x<57;x++)ink(x,12-Math.round(Math.abs(Math.sin(x*.23))*.8),'#b3d7ee',.66)
+ for(const [x,y,size] of [[10,4,7],[47,4,7],[53,6,5],[32,1,10]]){
+  for(let i=0;i<size;i++)for(let dx=-Math.floor(i*.48);dx<=Math.floor(i*.48);dx++){
+   const light=(dx*3+i*7)%11===0
+   ink(x+dx,y+i,light?'#ff9357':'#47a48e',light?.98:.48+.25*(i%2))
+  }
+  ink(x,y-1,'#ffd178',.97);ink(x,11,'#c68e63')
+ }
+ for(let i=0;i<5;i++)for(let j=0;j<3;j++)ink(17+i,9+j,'#ffbb69',.65)
+ for(let i=-4;i<=4;i++)ink(19+i,6+Math.abs(i),'#dff1ff')
+}
+function contrastFrame(now){
+ const rect=el('contrast').getBoundingClientRect()
+ if(document.body.dataset.motion!=='still'&&(rect.bottom<0||rect.top>innerHeight))return
+ const t=document.body.dataset.motion==='still'?360:now
+ for(const c of specimens){
+  const palette=c.parentElement.dataset.palette
+  if(scene==='speech'||scene==='sent'){draw(c,scene,t%1500);continue}
+  const ctx=c.getContext('2d')
+  ctx.setTransform(6,0,0,6,0,0);ctx.globalAlpha=1;ctx.clearRect(0,0,123,30)
+  if(scene==='snow')globe(ctx,palette==='monochrome',t)
+  else if(waves[palette].naturalWidth)ctx.drawImage(waves[palette],-20,-20,163,70)
+ }
+}
 function dot(ctx,x,y,r,color,a=1){
  ctx.globalAlpha=a;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()
 }
@@ -659,6 +756,7 @@ function frame(now){
   if(now-previous<40)return
   previous=now
   const still=document.body.dataset.motion==='still'
+  if(!still)contrastFrame(now)
   const bounds=el('speech-study').getBoundingClientRect()
   if(bounds.bottom<0||bounds.top>innerHeight)return
   const elapsed=now-demo,wait=auto.checked?Number(delay.value):0
@@ -677,6 +775,9 @@ function frame(now){
     draw(canvas,reference?kind:phase,still?360:t)
   }
 }
+document.querySelector('.bar').addEventListener('click',()=>contrastFrame(performance.now()))
+window.addEventListener('resize',()=>contrastFrame(performance.now()))
+contrastFrame(performance.now())
 update()
 requestAnimationFrame(frame)
 })()
