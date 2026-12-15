@@ -112,7 +112,8 @@ public enum DictationHistory {
   /// capture order, then any others alphabetically. Distinct, never blank.
   public static func availableModels(in items: [Item]) -> [String] {
     let present = Set(items.compactMap(\.modelDisplayName))
-    let known = ["Parakeet v3", "Parakeet v2", "Parakeet", "Cohere 2.0 Nano", "Scribe v2", "Scribe"]
+    let known = ["Parakeet Ultra", "Parakeet v3", "Parakeet v2", "Parakeet",
+                 "Cohere Nano Fast", "Cohere 2.0 Nano", "Scribe v2", "Scribe"]
     let ordered = known.filter { present.contains($0) }
     let others = present.subtracting(ordered).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     return ordered + others
@@ -122,9 +123,10 @@ public enum DictationHistory {
   public static func modelDisplayName(_ model: String?) -> String? {
     guard let trimmed = model?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
     let lower = trimmed.lowercased()
-    if lower.contains("cohere") { return "Cohere 2.0 Nano" }
+    if lower.contains("cohere") { return lower.contains("nano-fast") ? "Cohere Nano Fast" : "Cohere 2.0 Nano" }
     if lower.contains("scribe") { return lower.contains("v2") ? "Scribe v2" : "Scribe" }
     if lower.contains("parakeet") {
+      if lower.contains("ultra") { return "Parakeet Ultra" }
       if lower.contains("v3") { return "Parakeet v3" }
       return lower.contains("v2") ? "Parakeet v2" : "Parakeet"
     }

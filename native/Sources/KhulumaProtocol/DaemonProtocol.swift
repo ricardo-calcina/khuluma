@@ -14,12 +14,20 @@ public enum DaemonInfo {
   public static let cohereEngineName = "swift_cohere"
   /// The model version that selects Cohere Transcribe 2.0 Nano (`q8/`).
   public static let cohereModelVersion = "cohere-2-nano"
+  /// Optional local, checksum-pinned models. A fast request still supplies
+  /// the standard Nano path so the daemon can retry without a second client.
+  public static let fastNanoVersion = "cohere-2-nano-fast"
+  public static let fastNanoName = "cohere-transcribe-2.0-nano-fast"
+  public static let ultraVersion = "ultra"
+  public static let speechPack = "Speech-v1"
+  public static let ultraFolder = "Parakeet-Ultra"
   /// What Cohere's model is called in output: its cache folder is only `q8`.
   public static let cohereModelName = "cohere-transcribe-2.0-nano"
 
   /// Whether a request's model version names Cohere Transcribe 2.0 Nano.
   static func isCohere(_ version: String?) -> Bool {
-    version?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cohereModelVersion
+    let label = version?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return label == cohereModelVersion || label == fastNanoVersion
   }
 
   /// The engine name a model version runs on (Parakeet unless it is Cohere's).
@@ -30,7 +38,8 @@ public enum DaemonInfo {
   /// The model name output reports: Cohere's own name (its folder is `q8`),
   /// else the model folder's name.
   public static func modelName(forModelVersion version: String?, path: String) -> String {
-    isCohere(version) ? cohereModelName : (path as NSString).lastPathComponent
+    if version?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == fastNanoVersion { return fastNanoName }
+    return isCohere(version) ? cohereModelName : (path as NSString).lastPathComponent
   }
 }
 

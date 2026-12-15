@@ -17,6 +17,7 @@ final class SettingsCoordinator {
   /// whether a folder holds a complete model) for both local models.
   let environment: SettingsEnvironment = {
     var environment = SettingsEnvironment.current()
+    environment.offersLocalSpeed = true
     environment.defaultModelPath = SpeechModel.defaultPath(version: "v3")
     environment.defaultCohereModelPath = SpeechModel.defaultPath(version: DaemonInfo.cohereModelVersion)
     environment.modelAvailable = { SpeechModel.isComplete($0, version: $1) }

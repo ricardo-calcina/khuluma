@@ -57,6 +57,7 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Recording", "On-screen indicator", "Transcribing label", "hud.transcribing_casing", HUDTranscribingCasing.allCases.map(\.rawValue), in: "Appearance and position"),
     .init("Recording", "On-screen indicator", "Show elapsed time", "hud.show_timer", in: "Appearance and position"),
     .init("Transcription", "Dictation model", "Dictation model", hint: "Cohere, Parakeet or ElevenLabs Scribe"),
+    .init("Transcription", "Dictation model", "Faster local models", hint: "Cohere Nano Fast and Parakeet Ultra when installed"),
     .init("Transcription", "Dictation", "Transcribe while recording", "transcription.live", preference: "liveTranscription", hint: "Faster transcription for long takes. Local models save audio to disk as you speak."),
     .init("Transcription", "Dictation", "Language", "transcription.language", [], hint: "auto or a two or three letter lowercase language code for Cohere or Scribe"),
     .init("Transcription", "Dictation", "Label sounds", hint: "Scribe audio events"),

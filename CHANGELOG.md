@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- Settings → Transcription offers Faster local models on Macs with the local files installed. Nano Fast verifies English drafts with Cohere Nano. Parakeet Ultra uses shorter encoders for brief phrases with quiet endings. Turn the switch off to return to the standard models.
 - In Settings → Text, turn on Parakeet restarts to tidy repeated starts such as “Can you, can you check?” and capitalise common English sentence openings. It runs locally without another model. Other repetition settings still apply.
 - Short Cohere Nano dictations can also use a smaller local encoder. It warms in the background while the original encoder handles dictation.
 - The local Cohere daemon can use a smaller decoder for short dictations and the final seconds of longer takes. It uses the full decoder for longer windows or if the optional model is unavailable.

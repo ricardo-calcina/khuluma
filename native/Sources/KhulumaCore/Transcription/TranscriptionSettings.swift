@@ -13,6 +13,13 @@ public struct TranscriptionSettings: Codable, Equatable, Sendable {
   public var modelPath: String?
   public var modelVersion: String?
   public var modelLabel: String
+  /// Present only in the daily app when at least one speed pack is installed.
+  public struct LocalSpeed: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var nano: Bool
+    public var ultra: Bool
+  }
+  public var localSpeed: LocalSpeed?
   public var language: String
   public var scribeTagAudioEvents: Bool
   /// `KHULUMA_TRANSCRIBE_TAIL_PAD_MS` (default "500").
@@ -55,6 +62,7 @@ public struct TranscriptionSettings: Codable, Equatable, Sendable {
     case modelPath = "model_path"
     case modelVersion = "model_version"
     case modelLabel = "model_label"
+    case localSpeed = "local_speed"
     case language
     case scribeTagAudioEvents = "scribe_tag_audio_events"
     case tailPadMs = "tail_pad_ms"
@@ -73,6 +81,7 @@ public struct TranscriptionSettings: Codable, Equatable, Sendable {
     modelPath = try values.decodeIfPresent(String.self, forKey: .modelPath)
     modelVersion = try values.decodeIfPresent(String.self, forKey: .modelVersion)
     modelLabel = try values.decode(String.self, forKey: .modelLabel)
+    localSpeed = try values.decodeIfPresent(LocalSpeed.self, forKey: .localSpeed)
     language = try values.decode(String.self, forKey: .language)
     scribeTagAudioEvents = try values.decodeIfPresent(Bool.self, forKey: .scribeTagAudioEvents) ?? true
     tailPadMs = try values.decode(String.self, forKey: .tailPadMs)
@@ -101,10 +110,12 @@ public struct TranscriptionSettings: Codable, Equatable, Sendable {
   /// This take's provider, see `isLocalProvider(_:)`.
   public var isLocalProvider: Bool { Self.isLocalProvider(provider) }
 
-  /// The model version the daemon loads for this provider. Cohere has one
-  /// model, whatever `model_version` says; Parakeet keeps its configured one.
+  /// The selected local model. A stored Parakeet version never applies to Cohere.
   public var localModelVersion: String {
-    provider == "cohere" ? DaemonInfo.cohereModelVersion : (modelVersion ?? "v3")
+    if provider == "cohere" {
+      return modelVersion == DaemonInfo.fastNanoVersion ? DaemonInfo.fastNanoVersion : DaemonInfo.cohereModelVersion
+    }
+    return modelVersion ?? "v3"
   }
 
   /// No usable model yet: the app downloads it on first run.

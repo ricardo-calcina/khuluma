@@ -171,6 +171,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// auto or an ISO 639 code.
     public var language = "en"
     public var scribeTagAudioEvents = true
+    /// Use prepared, local-only speech models in the persistent daemon.
+    public var fastLocalModels = false
     /// "" = FluidAudio's shared cache (downloaded on first run). Used only
     /// when this folder exists.
     public var modelPath = ""
@@ -182,6 +184,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
       case provider, language
       case scribeTagAudioEvents = "scribe_tag_audio_events"
+      case fastLocalModels = "fast_local_models"
       case modelPath = "model_path"
       case modelVersion = "model_version"
     }
@@ -194,6 +197,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
       }
       language = try c.decodeIfPresent(String.self, forKey: .language) ?? "en"
       scribeTagAudioEvents = try c.decodeIfPresent(Bool.self, forKey: .scribeTagAudioEvents) ?? true
+      fastLocalModels = try c.decodeIfPresent(Bool.self, forKey: .fastLocalModels) ?? false
       modelPath = try c.decodeIfPresent(String.self, forKey: .modelPath) ?? ""
       modelVersion = try c.decodeIfPresent(String.self, forKey: .modelVersion) ?? ""
     }
@@ -379,6 +383,9 @@ public struct SettingsEnvironment: Sendable {
   /// FluidAudio's default cache folder for Cohere Transcribe 2.0 Nano (the
   /// `q8/` folder; nil in tests unless set).
   public var defaultCohereModelPath: String?
+  /// Only the app's SettingsCoordinator opts into prepared models. Keep
+  /// file transcription and simulation on their standard model paths.
+  public var offersLocalSpeed = false
   /// Isolated runs: a configured model folder here is real data (e.g.
   /// FluidAudio's shared cache) and is ignored in favour of the isolated default.
   public var isForbiddenModelPath: @Sendable (String) -> Bool = { _ in false }
@@ -459,6 +466,22 @@ extension AppSettings {
     return env.fileExists(path) ? path : nil
   }
 
+  /// Eligible local accelerators. Preserve explicit custom models, even
+  /// when the settings screen is showing another provider.
+  func localSpeed(in env: SettingsEnvironment) -> TranscriptionSettings.LocalSpeed? {
+    guard env.offersLocalSpeed else { return nil }
+    let folder = env.appFolder.appendingPathComponent("models/" + DaemonInfo.speechPack)
+    let configured = env.expand(transcription.modelPath)
+    let standard = configured.isEmpty || configured == env.defaultModelPath
+    let nano = standard && env.fileExists(folder.appendingPathComponent("lean.bin").path)
+      && env.fileExists(folder.appendingPathComponent("verify-64-438.mlmodelc/model.mil").path)
+    let ultraPath = folder.appendingPathComponent(DaemonInfo.ultraFolder).path
+    let ultra = standard && transcription.modelVersion != "v2"
+      && env.directoryExists(ultraPath) && env.modelAvailable(ultraPath, DaemonInfo.ultraVersion)
+    guard nano || ultra else { return nil }
+    return .init(enabled: transcription.fastLocalModels, nano: nano, ultra: ultra)
+  }
+
   /// `resolve_swift_parakeet_model_path`.
   public func resolvedModelPath(in env: SettingsEnvironment) -> String? {
     resolvedModel(in: env)?.path
@@ -531,17 +554,29 @@ extension AppConfig {
                         appRules: s.inline.appRules)
     let cleanup = CleanupSettings(app: s, configDir: env.appFolder.path)
     let cloud = s.transcription.provider == "elevenlabs"
-    let model = s.resolvedModel(in: env)
+    var model = s.resolvedModel(in: env)
+    let speed = s.localSpeed(in: env)
+    if let speed, speed.enabled {
+      if speed.nano, s.transcription.provider == "cohere", s.transcription.language == "en",
+         let path = model?.path, path == env.defaultCohereModelPath {
+        model = (path, DaemonInfo.fastNanoVersion)
+      } else if speed.ultra, s.transcription.provider == "parakeet" {
+        let pack = env.appFolder.appendingPathComponent("models/" + DaemonInfo.speechPack)
+        model = (pack.appendingPathComponent(DaemonInfo.ultraFolder).path, DaemonInfo.ultraVersion)
+      }
+    }
     let modelPath = model?.path
     let label = cloud ? "scribe_v2" : AppConfig.modelLabel(provider: s.transcription.provider, modelPath: modelPath)
-    let transcription = TranscriptionSettings(
+    var transcription = TranscriptionSettings(
       socketPath: env.defaultSocketPath, modelPath: modelPath,
       modelVersion: model?.version,
-      modelLabel: label, language: s.transcription.language, tailPadMs: "500",
+      modelLabel: model?.version == DaemonInfo.fastNanoVersion ? DaemonInfo.fastNanoName : label,
+      language: s.transcription.language, tailPadMs: "500",
       tailRescue: s.transcription.provider != "cohere",
       tailRescueMs: "", tailRescueMinMs: "", keepLogs: s.debug.keepLogs,
       timeoutSeconds: "600", provider: s.transcription.provider,
       keyAvailable: env.keyCheck?() ?? env.keyAvailable, scribeTagAudioEvents: s.transcription.scribeTagAudioEvents)
+    transcription.localSpeed = speed
     self.init(schemaVersion: 1, hotkey: s.hotkey, sounds: sounds, soundsEnabled: s.sounds.enabled, inline: inline, cleanup: cleanup,
               transcription: transcription,
               config: status, usage: Usage(summaryPath: env.appFolder.appendingPathComponent("usage.json").path))

@@ -8,14 +8,22 @@ extension SettingsView {
     let detail: String
   }
 
+  private var localSpeed: TranscriptionSettings.LocalSpeed? { model.config?.transcription.localSpeed }
+  private var useUltra: Bool { localSpeed?.enabled == true && localSpeed?.ultra == true }
+  private var useNanoFast: Bool {
+    localSpeed?.enabled == true && localSpeed?.nano == true && model.config?.transcription.language == "en"
+  }
+
   /// The three models, each saying what choosing it does. Scribe names the
   /// upload before it is chosen.
   private var providers: [Provider] {
     [
       Provider(id: "parakeet", title: localModelTitle,
-               detail: "Fast local dictation on this Mac. 25 European languages, works offline."),
-      Provider(id: "cohere", title: "Cohere 2.0 Nano · Local",
-               detail: "Local clean dictation on this Mac. 14 languages, strong proper-noun accuracy."),
+               detail: useUltra ? "Fast offline dictation with a shorter pass for brief phrases."
+                 : "Fast local dictation on this Mac. 25 European languages, works offline."),
+      Provider(id: "cohere", title: useNanoFast ? "Cohere Nano Fast · Local" : "Cohere 2.0 Nano · Local",
+               detail: useNanoFast ? "Nano checks each word of a local draft. Uses standard Nano outside English."
+                 : "Local clean dictation on this Mac. 14 languages, strong proper-noun accuracy."),
       Provider(id: "elevenlabs", title: "ElevenLabs Scribe v2 · Cloud",
                detail: "Uploads new and recovered dictation to ElevenLabs and uses your credits."),
     ]
@@ -34,6 +42,14 @@ extension SettingsView {
       }
       .padding(.horizontal, 14)
       .padding(.vertical, 10)
+      if let localSpeed, model.isLocalProvider {
+        SettingsRow("Faster local models",
+                    note: "Use Nano Fast for English and Parakeet Ultra when installed. Turn off for the standard models.") {
+          Toggle("Faster local models", isOn: setting("transcription.fast_local_models", localSpeed.enabled))
+            .labelsHidden()
+            .disabled(!model.editable)
+        }
+      }
       if model.provider == "elevenlabs", model.config?.transcription.keyAvailable != true {
         SettingsRow("Scribe needs an ElevenLabs key.", warning: true) {
           Button("Open Cloud") { model.page = .cloud }
@@ -98,6 +114,7 @@ extension SettingsView {
   /// model_version reads `cohere-2-nano` while Cohere is selected, which has
   /// no place in this card.
   private var localModelTitle: String {
+    if useUltra { return "Parakeet Ultra · Local" }
     let stored = model.config?.transcription.modelVersion
     let version = (stored == "v2" || stored == "v3") ? stored! : "v3"
     return "Parakeet \(version) · Local"

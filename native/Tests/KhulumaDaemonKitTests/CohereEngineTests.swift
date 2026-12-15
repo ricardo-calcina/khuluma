@@ -8,13 +8,40 @@ import Testing
 /// carries. No model is loaded here: these are the pure decisions the engine
 /// makes before it touches FluidAudio.
 struct CohereEngineTests {
-  @Test func parsesTheThreeKnownModelVersions() throws {
+  @Test func parsesKnownModelVersions() throws {
     #expect(try ASREngine.parseModelVersion("v2") == .parakeet(.v2))
     #expect(try ASREngine.parseModelVersion("v3") == .parakeet(.v3))
     #expect(try ASREngine.parseModelVersion("cohere-2-nano") == .cohereNano)
     // Case and stray whitespace from a hand-written request don't matter.
     #expect(try ASREngine.parseModelVersion(" V3 ") == .parakeet(.v3))
     #expect(try ASREngine.parseModelVersion("Cohere-2-Nano") == .cohereNano)
+  }
+
+  @Test func fastEnglishHasAnExplicitMultilingualFallback() throws {
+    let fast = DaemonInfo.fastNanoVersion
+    #expect(try ASREngine.parseModelVersion(fast) == .cohereNano)
+    #expect(try ASREngine.parseModelVersion("ultra") == .parakeet(.ultra))
+    #expect(ASREngine.recognitionVersion(fast, language: " EN ") == fast)
+    for lang: String? in [nil, "auto", "fr", "zu", "", "english"] {
+      #expect(ASREngine.recognitionVersion(fast, language: lang) == DaemonInfo.cohereModelVersion)
+    }
+    #expect(ASREngine.recognitionVersion("v3", language: "en") == "v3")
+    #expect(DaemonInfo.engineName(forModelVersion: fast) == DaemonInfo.cohereEngineName)
+    #expect(DaemonInfo.modelName(forModelVersion: fast, path: "/q8") == DaemonInfo.fastNanoName)
+  }
+
+  @Test func ultraRequiresBothRealSilenceAndTheKnownPad() {
+    let speech = [Float](repeating: 0.25, count: 16_000)
+    let pad = [Float](repeating: 0, count: 8_000)
+    #expect(!ShortUltra.hasQuietEnding(speech))
+    #expect(!ShortUltra.hasQuietEnding(speech + pad))
+    #expect(!ShortUltra.hasQuietEnding(pad + pad))
+    #expect(!ShortUltra.hasQuietEnding(speech + [Float](repeating: 0, count: 320) + pad))
+    #expect(ShortUltra.hasQuietEnding(speech + [Float](repeating: 0, count: 1_280) + pad))
+    #expect(ShortUltra.bucket(samples: 76_000) == 63)
+    #expect(ShortUltra.bucket(samples: 76_001) == 126)
+    #expect(ShortUltra.bucket(samples: 156_000) == 126)
+    #expect(ShortUltra.bucket(samples: 156_001) == nil)
   }
 
   @Test func rejectsUnknownModelVersions() {

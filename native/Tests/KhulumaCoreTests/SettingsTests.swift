@@ -5,6 +5,60 @@ import Testing
 /// settings.json: resolution against golden AppConfig fixtures, fallback,
 /// validation, unknown and retired keys.
 @Suite struct SettingsTests {
+  @Test func preparedModelsOptInOnlyForDefaultDailyModels() throws {
+    let home = "/private/home"
+    var env = SettingsEnvironment(
+      appFolder: URL(fileURLWithPath: home), home: home,
+      defaultSocketPath: "/socket", keyAvailable: false,
+      fileExists: { _ in true }, directoryExists: { _ in true })
+    env.modelAvailable = { path, version in
+      version == "cohere-2-nano" ? path == "/q8" : path != "/q8"
+    }
+    env.defaultModelPath = "/v3"
+    env.defaultCohereModelPath = "/q8"
+    var settings = AppSettings()
+    settings.inline.sendDelayMs = 300
+    settings.transcription.modelPath = "/v3"
+    settings.transcription.modelVersion = "v3"
+    settings.transcription.provider = "cohere"
+    settings.transcription.language = "en"
+    func current() -> AppConfig { AppConfig(settings: settings, environment: env) }
+    #expect(!settings.transcription.fastLocalModels)
+    let enable = try SettingsStore.validate("transcription.fast_local_models", "true",
+                                            directoryExists: { _ in true }, home: home)
+    enable(&settings)
+    let restored = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+    #expect(restored.transcription.fastLocalModels)
+    #expect(current().transcription.localModelVersion == "cohere-2-nano")
+    env.offersLocalSpeed = true
+    #expect(current().transcription.localModelVersion == "cohere-2-nano-fast")
+    #expect(current().transcription.modelPath == "/q8")
+    #expect(current().inline.sendDelayMs == 300)
+    #expect(!current().transcription.tailRescue)
+    for language in ["auto", "fr", ""] {
+      settings.transcription.language = language
+      #expect(current().transcription.localModelVersion == "cohere-2-nano")
+    }
+    settings.transcription.provider = "parakeet"
+    #expect(current().transcription.localModelVersion == "ultra")
+    #expect(current().transcription.modelPath?.hasSuffix("/Speech-v1/Parakeet-Ultra") == true)
+    #expect(current().transcription.tailRescue)
+    settings.transcription.modelPath = "/explicit"
+    #expect(current().transcription.localModelVersion == "v3")
+    #expect(current().transcription.modelPath == "/explicit")
+    settings.transcription.modelPath = "/v3"
+    settings.transcription.fastLocalModels = false
+    #expect(current().transcription.localModelVersion == "v3")
+    settings.transcription.fastLocalModels = true
+    env.fileExists = { _ in false }
+    env.directoryExists = { _ in false }
+    #expect(current().transcription.localSpeed == nil)
+    #expect(current().transcription.localModelVersion == "v3")
+    settings.transcription.provider = "cohere"
+    settings.transcription.language = "en"
+    #expect(current().transcription.localModelVersion == "cohere-2-nano")
+  }
+
   static let repoRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
   static let fixtures = repoRoot.appendingPathComponent("tests/fixtures/settings")

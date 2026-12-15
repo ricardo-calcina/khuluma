@@ -35,6 +35,9 @@ enum StatsSnapshot {
       let cloud = try UISettingsFixture(provider: "elevenlabs", keyAvailable: true).model()
       let missingKey = try UISettingsFixture(provider: "elevenlabs").model()
       let cohere = try UISettingsFixture(provider: "cohere").model()
+      var fastFixture = UISettingsFixture(provider: "cohere")
+      try fastFixture.save("transcription.fast_local_models", value: "true")
+      let fast = try fastFixture.model()
       var labelsOffFixture = UISettingsFixture(provider: "elevenlabs", keyAvailable: true)
       try labelsOffFixture.save("transcription.scribe_tag_audio_events", value: "false")
       let labelsOff = try labelsOffFixture.model()
@@ -143,7 +146,8 @@ enum StatsSnapshot {
       save("settings-text-tools", view: AnyView(SettingsView(model: tools)), width: 560, height: 634)
       textSettings.setSidebarCollapsed(true)
       save("settings-text-compact", view: AnyView(SettingsView(model: textSettings)), width: 560, height: 420)
-      for (name, model) in [("transcription-cohere", cohere), ("transcription-cloud", cloud),
+      for (name, model) in [("transcription-cohere", cohere), ("transcription-fast", fast),
+                            ("transcription-cloud", cloud),
                             ("transcription-cloud-labels-off", labelsOff),
                             ("transcription-key-missing", missingKey)] {
         model.page = .transcription
@@ -533,6 +537,8 @@ private struct UISettingsFixture {
     case "transcription.provider":
       guard AppSettings.providers.contains(value) else { return }
       set("transcription", key: "provider", value: value)
+    case "transcription.fast_local_models":
+      set("transcription", key: "local_speed", value: ["enabled": value == "true", "nano": true, "ultra": true])
     case "transcription.scribe_tag_audio_events":
       set("transcription", key: "scribe_tag_audio_events", value: value == "true")
     case "history.typing_wpm":

@@ -21,6 +21,7 @@ struct NanoDraft {
   private let prompt: [Int]
   private let eos: Int
   private let guesses: [Int]
+  var narrow = false
   private var estimate = 0
   private(set) var consumed = 0
   private(set) var tokens: [Int] = []
@@ -62,12 +63,12 @@ struct NanoDraft {
       estimate += 1
       if i + 1 < block.count, token != block[i + 1] { break }
     }
-    estimate = Self.resync(tokens, in: guesses, expected: estimate)
+    estimate = Self.resync(tokens, in: guesses, expected: estimate, penalty: narrow ? 5 : 3)
   }
 
   /// After a disagreement, resume at a matching suffix near the expected
   /// position. A bad alignment only costs calls, never changes the answer.
-  static func resync(_ tokens: [Int], in draft: [Int], expected: Int) -> Int {
+  static func resync(_ tokens: [Int], in draft: [Int], expected: Int, penalty: Int = 3) -> Int {
     guard let last = tokens.last, !draft.isEmpty else { return 0 }
     var best = min(expected, draft.count)
     let low = max(0, expected - 14), high = min(draft.count, expected + 17)
@@ -78,7 +79,7 @@ struct NanoDraft {
       while length < min(10, tokens.count, i + 1), tokens[tokens.count - 1 - length] == draft[i - length] {
         length += 1
       }
-      let weight = length * 16 - abs(i + 1 - expected) * 3
+      let weight = length * 16 - abs(i + 1 - expected) * penalty
       if weight > score {
         best = i + 1
         score = weight

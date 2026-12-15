@@ -69,6 +69,7 @@ final class NanoBlock {
   private let writes: MLMultiArray
   private let keep: MLMultiArray
   private let initial: [String: MLFeatureValue]
+  var narrow = false
   private let prompt: [Int]
   private let masked = Float16(-10_000).bitPattern
   private let one = Float16(1).bitPattern
@@ -77,7 +78,7 @@ final class NanoBlock {
     self.model = model
     self.width = width
     self.frames = frames
-    guard (frames == 224 && width == 32) || (frames == 438 && width == 64) else {
+    guard ((frames == 112 || frames == 224) && width == 32) || (frames == 438 && width == 64) else {
       throw NanoBlockError.invalidModel
     }
     func array(_ shape: [Int], _ type: MLMultiArrayDataType = .float16) throws -> MLMultiArray {
@@ -118,6 +119,7 @@ final class NanoBlock {
     inputs["write_slots"] = MLFeatureValue(multiArray: writes)
     inputs["keep_slots"] = MLFeatureValue(multiArray: keep)
     var search = NanoDraft(prompt: prompt, eos: CohereAsrConfig.SpecialTokens.eosToken, guesses: draft)
+    search.narrow = narrow
     var calls = 0
     var nearby: [Int: Alternative] = [:]
     while search.consumed < 256 && !search.finished {

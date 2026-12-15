@@ -255,6 +255,9 @@ public struct SettingsStore: Sendable {
       }
     }
     switch key {
+    case "transcription.fast_local_models":
+      let enabled = try bool()
+      return { $0.transcription.fastLocalModels = enabled }
     case "transcription.provider":
       guard AppSettings.providers.contains(value) else {
         throw InvalidSetting("provider must be parakeet, cohere or elevenlabs")
