@@ -14,7 +14,7 @@ extension SettingsView {
         Toggle("Sentence undo", isOn: Binding(get: { model.voiceEditing }, set: model.setVoiceEditing))
           .labelsHidden().disabled(!model.editable)
       }
-      SettingsRow("Spoken formatting", note: "Say “new line” or “new paragraph”.") {
+      SettingsRow("Spoken formatting", note: "Say “new line” or “new paragraph”. Override this per app in Paste & send → App rules.") {
         Toggle("Spoken formatting",
                isOn: setting("clean.spoken_formatting", model.config?.cleanup.spokenFormattingEnabled ?? false))
           .labelsHidden()
@@ -80,14 +80,8 @@ extension SettingsView {
         smartCleanupModelRow
       }
       if clean {
-        let restarts = model.config?.cleanup.parakeetRestarts == "1"
-        SettingsRow("Parakeet restarts", note: restartNote) {
-          Toggle("Parakeet restarts", isOn: setting("clean.parakeet_restarts", restarts))
-            .labelsHidden()
-            .disabled(!model.editable)
-        }
         let repeats = RepetitionChoice(level: model.config?.cleanup.repeatsLevel ?? "0")
-        details("Repetition settings", summary: repetitionSummary(repeats)) {
+        details("Advanced cleanup", summary: repetitionSummary(repeats)) {
           SettingsRow("Repeated sentences",
                       note: "A sentence of five or more words said twice in a row is kept once.",
                       first: true) {
@@ -113,6 +107,14 @@ extension SettingsView {
                               }),
                             compact: true, maxWidth: Self.controlWidth)
               .disabled(!model.editable)
+          }
+          if model.provider == "parakeet" {
+            let restarts = model.config?.cleanup.parakeetRestarts == "1"
+            SettingsRow("Parakeet restarts", note: restartNote) {
+              Toggle("Parakeet restarts", isOn: setting("clean.parakeet_restarts", restarts))
+                .labelsHidden()
+                .disabled(!model.editable)
+            }
           }
         }
       }

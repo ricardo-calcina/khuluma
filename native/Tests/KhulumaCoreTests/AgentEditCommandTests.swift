@@ -16,8 +16,8 @@ import Testing
 
   @Test func finderOpensSecondarySettings() {
     for query in ["menu figures", "last 7 days"] {
-      #expect(SettingTopic.find(query).first?.page == "Theme")
-      #expect(SettingTopic.find(query).first?.card == "Menu bar")
+      #expect(SettingTopic.find(query).first?.page == "General")
+      #expect(SettingTopic.find(query).first?.card == "Stats")
       #expect(SettingTopic.find(query).first?.disclosure == nil)
     }
     #expect(SettingTopic.find("typing speed").first?.card == "Stats")

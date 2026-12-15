@@ -312,6 +312,7 @@ struct KhulumaSegments<Option: Hashable>: View {
   var compact = false
   /// The most this control may draw. Nil keeps the intrinsic width.
   var maxWidth: CGFloat?
+  var preview: ((Option?) -> Void)? = nil
 
   @Namespace private var pill
   @FocusState private var focused: Bool
@@ -348,6 +349,7 @@ struct KhulumaSegments<Option: Hashable>: View {
                 width: widths[min(index, widths.count - 1)], enabled: isEnabled, pill: pill) {
           select(option.value)
         }
+        .onHover { inside in preview?(inside ? option.value : nil) }
       }
     }
     .padding(2)

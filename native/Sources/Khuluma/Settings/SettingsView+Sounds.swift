@@ -35,7 +35,7 @@ extension SettingsView {
   @ViewBuilder var sounds: some View {
     let library = SoundLibrary(directory: model.soundsDirectory)
     let files = library.files()
-    SettingsCard("Sounds") {
+    SettingsCard("Audio cues") {
       SettingsRow("Play sounds", first: true) {
         Toggle("Play sounds", isOn: setting("audio.sounds.enabled", model.config?.soundsEnabled ?? true))
           .labelsHidden()
@@ -43,14 +43,16 @@ extension SettingsView {
           .help("Play sounds during dictation.")
       }
     }
-    SettingsCard("Events") {
-      ForEach(Array(soundEvents.enumerated()), id: \.offset) { index, item in
-        soundRow(item, first: index == 0, files: files)
+    if model.config?.soundsEnabled ?? true {
+      SettingsCard("Events") {
+        ForEach(Array(soundEvents.enumerated()), id: \.offset) { index, item in
+          soundRow(item, first: index == 0, files: files)
+        }
       }
     }
     SettingsCard("Files") {
       SettingsRow("Sounds folder",
-                  note: "Add your own sound files here, then choose them above.", first: true) {
+                  note: "Add your own sound files here.", first: true) {
         Button("Show in Finder") { showSoundsFolder(library) }
       }
     }

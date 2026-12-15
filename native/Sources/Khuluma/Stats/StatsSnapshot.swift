@@ -120,8 +120,17 @@ enum StatsSnapshot {
         model.page = page
         save("settings-\(page.rawValue)", view: AnyView(SettingsView(model: model)), width: 560, height: 634)
       }
+      var ruleFixture = UISettingsFixture()
+      try ruleFixture.save("inline.autosend", value: "false")
+      ruleFixture.set("inline", key: "app_rules", value: [
+        ["bundle_id": "com.example.draftpad", "name": "Draftpad", "autosend": true]
+      ])
+      let perApp = try ruleFixture.model()
+      perApp.page = .delivery
+      precondition(perApp.usesAutoSend)
+      save("settings-delivery-rule", view: AnyView(SettingsView(model: perApp)), width: 560, height: 420)
       let statistics = try UISettingsFixture().model()
-      statistics.page = .theme
+      statistics.page = .general
       statistics.setSidebarCollapsed(false)
       save("settings-menu-statistics", view: AnyView(SettingsView(model: statistics)), width: 560, height: 634)
       let shortcuts = try UISettingsFixture().model()
@@ -135,8 +144,9 @@ enum StatsSnapshot {
         let indicator = try indicatorFixture.model()
         indicator.page = .indicator
         indicator.setShowRecordingHUD(true)
+        if style == .snowGlobe { indicator.openDetails.insert("Holiday styles") }
         save("settings-indicator-\(style.rawValue)", view: AnyView(SettingsView(model: indicator)),
-             width: 560, height: 1240)
+             width: 560, height: style == .snowGlobe ? 1840 : 1300)
       }
       let searchSettings = try UISettingsFixture().model()
       searchSettings.search = "paste"

@@ -67,11 +67,19 @@ extension SettingsView {
     }
     SettingsCard("Microphone") {
       microphoneRow
+      Button { model.page = .labs } label: {
+        Label("Keep microphone ready in Labs", systemImage: "arrow.right.circle")
+          .font(.system(size: 12, weight: .medium))
+      }
+      .buttonStyle(.plain)
+      .foregroundStyle(Ember.accentText)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 14).padding(.bottom, 10)
     }
     SettingsCard("While recording") {
-      SettingsRow("Other audio", first: true) {
+      SettingsRow("Other audio", first: true, stacked: true) {
         KhulumaSegments(label: "Other audio while recording",
-                        options: AudioDucking.allCases.map { (value: $0, title: $0.title) },
+                        options: AudioDucking.allCases.map { (value: $0, title: $0 == .off ? "Keep playing" : $0.title) },
                         selection: Binding(get: { model.audioDucking }, set: model.selectAudioDucking),
                         compact: true, maxWidth: Self.controlWidth)
       }

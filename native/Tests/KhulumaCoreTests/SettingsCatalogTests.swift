@@ -14,7 +14,6 @@ import Testing
     "General/Needs approval",
     "Transcription/Scribe needs an ElevenLabs key.",
     "Paste & send/No app rules",
-    "Text/Tagger model",
   ]
 
   struct Sources {
@@ -56,6 +55,16 @@ import Testing
   @Test func cleanupSearchOpensThePreset() {
     #expect(SettingTopic.find("Remove fillers and repeats").first?.key == "cleanup.level")
     #expect(!SettingTopic.find("cleanup.enabled").contains { $0.key == "cleanup.enabled" })
+  }
+
+  @Test func commonSearchesOpenTheirIntendedControls() {
+    for (query, title) in [("autosend", "Auto-send"), ("paste only", "Paste without sending"),
+                           ("API key", "ElevenLabs key"), ("logs", "Log"), ("sound", "Play sounds"),
+                           ("keyboard shortcut", "Dictation shortcut"), ("brands", "Manage Vocabulary"),
+                           ("saved recordings", "Keep audio for"), ("window colour", "Window theme"),
+                           ("holiday themes", "Automatic holiday scenes"), ("privacy", "Keep audio for")] {
+      #expect(SettingTopic.find(query).first?.title == title, "Wrong match for \(query)")
+    }
   }
 
   @Test func groupedDestinations() {

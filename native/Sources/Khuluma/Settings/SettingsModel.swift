@@ -205,6 +205,7 @@ final class SettingsModel: ObservableObject {
     }
   }
 
+  var usesAutoSend: Bool { config?.inline.autosend == true || appRules.contains { $0.autosend == true } }
   var editable: Bool { config != nil && !saving && !recording }
   var provider: String { config?.transcription.provider ?? "parakeet" }
   /// Whether takes run on this Mac (Parakeet or Cohere), so the live

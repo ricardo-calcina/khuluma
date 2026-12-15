@@ -11,7 +11,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
   var groupHeading: String? {
     switch self {
     case .recording: "Dictation"
-    case .indicator: "Appearance"
+    case .indicator: "Appearance & Sound"
     case .general: "System"
     default: nil
     }
@@ -55,6 +55,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 /// a save toast. See `design/settings/r1-visible-choices.html`.
 struct SettingsView: View {
   @ObservedObject var model: SettingsModel
+  @StateObject var flamePreview = PreviewChoice<HUDStyle>()
   @FocusState private var sidebarFocused: Bool
   @FocusState private var searching: Bool
   private var hasQuery: Bool { !model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -151,13 +152,23 @@ struct SettingsView: View {
       return path + " · Turn on the indicator first"
     }
     if item.key == "hud.transcribing_casing" && model.hud.transcribingStyle != .word { return path + " · Choose Word first" }
-    if item.disclosure == "Repetition settings" && model.config?.cleanup.clean != "1" {
+    if item.disclosure == "Advanced cleanup" && model.config?.cleanup.clean != "1" {
       return path + " · Choose a cleanup level first"
     }
     if item.title == "Language" && !showsLanguage { return path + " · Cohere or Scribe only" }
     if item.title == "Label sounds" && model.provider != "elevenlabs" { return path + " · Scribe only" }
-    if item.title == "Paste without sending", model.config?.inline.autosend != true,
-       !model.appRules.contains(where: { $0.autosend == true }) { return path + " · Requires Auto-send" }
+    if ["Paste without sending", "Send delay"].contains(item.title), !model.usesAutoSend {
+      return path + " · Requires Auto-send"
+    }
+    if item.title == "Keep audio for", model.config?.transcription.keepLogs != true { return path + " · Turn on logging first" }
+    if item.card == "Events", model.config?.soundsEnabled == false { return path + " · Turn on Play sounds first" }
+    if item.title == "Double-tap to lock", model.holdHotkey.isEmpty { return path + " · Set Hold to talk first" }
+    if item.title == "Parakeet restarts", model.provider != "parakeet" { return path + " · Parakeet only" }
+    if item.title == "Tagger model", !model.smartCleanup { return path + " · Turn on Smart cleanup first" }
+    if item.title == "Flame", model.hud.style.family != .hearth { return path + " · Choose Hearth first" }
+    if ["Transcribe while recording", "Faster local models"].contains(item.title), !model.isLocalProvider {
+      return path + " · Local models only"
+    }
     return path
   }
 
@@ -193,32 +204,36 @@ struct SettingsView: View {
     let collapsed = model.sidebarCollapsed
     let label = collapsed ? "Expand sidebar" : "Collapse sidebar"
     return VStack(spacing: 0) {
-      ScrollViewReader { reader in
-        ScrollView {
-          VStack(alignment: .leading, spacing: 2) {
-            ForEach(SettingsPage.allCases) { page in
-              if let heading = page.groupHeading {
-                if !collapsed {
-                  Text(heading)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 8)
-                    .padding(.top, page == .recording ? 0 : 10)
-                    .padding(.bottom, 3)
-                    .accessibilityAddTraits(.isHeader)
-                } else if page != .recording {
-                  Rule().padding(.vertical, 5)
+      GeometryReader { bounds in
+        let compact = bounds.size.height < 452
+        ScrollViewReader { reader in
+          ScrollView {
+            VStack(alignment: .leading, spacing: compact ? 0 : 2) {
+              ForEach(SettingsPage.allCases) { page in
+                if let heading = page.groupHeading {
+                  if !collapsed {
+                    Text(heading)
+                      .font(.system(size: 11, weight: .semibold))
+                      .foregroundStyle(.secondary)
+                      .padding(.leading, 8)
+                      .padding(.top, page == .recording ? 0 : compact ? 4 : 10)
+                      .padding(.bottom, compact ? 1 : 3)
+                      .accessibilityAddTraits(.isHeader)
+                  } else if page != .recording {
+                    Rule().padding(.vertical, 5)
+                  }
                 }
+                SidebarRow(page: page, collapsed: collapsed, compact: compact, selected: !hasQuery && model.page == page,
+                           focused: sidebarFocused && model.page == page) { select(page) }
+                  .focusable(false)
+                  .id(page)
               }
-              SidebarRow(page: page, collapsed: collapsed, selected: !hasQuery && model.page == page,
-                         focused: sidebarFocused && model.page == page) { select(page) }
-                .focusable(false)
-                .id(page)
             }
           }
+          .scrollIndicators(.automatic)
+          .scrollIndicatorsFlash(onAppear: true)
+          .onChange(of: model.page, initial: true) { _, page in reader.scrollTo(page) }
         }
-        .scrollIndicators(.hidden)
-        .onChange(of: model.page, initial: true) { _, page in reader.scrollTo(page) }
       }
       // One Tab stop for the pages. The disclosure is independently reachable.
       .focusable()
@@ -297,6 +312,7 @@ struct SettingsView: View {
 private struct SidebarRow: View {
   let page: SettingsPage
   let collapsed: Bool
+  let compact: Bool
   let selected: Bool
   var focused = false
   let action: () -> Void
@@ -315,7 +331,7 @@ private struct SidebarRow: View {
         }
       }
       .padding(.horizontal, 8)
-      .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: collapsed ? .center : .leading)
+      .frame(maxWidth: .infinity, minHeight: compact ? 27 : 32, maxHeight: compact ? 27 : 32, alignment: collapsed ? .center : .leading)
       .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
         .fill(selected ? Ember.selection : hover.active ? Ink.track : .clear))
       .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)

@@ -19,7 +19,7 @@ extension SettingsView {
       HStack(spacing: 7) {
         if model.recording {
           Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
-          toastLine("Dictation controls are available when dictation finishes.")
+          toastLine("Some settings are locked until this dictation finishes.")
         } else if model.saving {
           ProgressView()
           Text("Saving…")

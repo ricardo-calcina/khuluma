@@ -36,29 +36,27 @@ extension SettingsView {
                         onSelect: { model.save("history.retention_days", $0) })
           .disabled(!model.editable)
       }
-      SettingsRow("Keep audio for",
-                  note: "Requires Diagnostic logging. Audio expires with History or sooner.") {
-        KhulumaDropdown(Self.audioDaysTitle(model.history.audioRetentionDays),
-                        items: Self.options([0, 1, 2, 7], current: model.history.audioRetentionDays).map { days in
-                          .choice(Self.audioDaysTitle(days), String(days),
-                                  enabled: HistoryRetention.clampedAudio(days, history: model.history.retentionDays) == days)
-                        },
-                        selected: String(model.history.audioRetentionDays),
-                        maxWidth: 130,
-                        accessibilityLabel: "Keep audio for",
-                        onSelect: { model.save("history.audio_retention_days", $0) })
-          .disabled(!model.editable)
-      }
     }
     SettingsCard("Stats") {
       SettingsRow("Typing speed", note: "For time saved in Stats.", first: true) {
         TypingSpeedField(model: model)
       }
+      SettingsRow("Menu figures") {
+        KhulumaSegments(label: "Menu figures",
+                        options: MenuFigures.allCases.map { (value: $0, title: $0.title) },
+                        selection: Binding(get: { model.menuFigures }, set: model.selectMenuFigures),
+                        compact: true, maxWidth: Self.controlWidth)
+          .help("Words, time saved and words per minute in the menu cover all time or today.")
+      }
+      SettingsRow("Show last 7 days in menu") {
+        Toggle("Show last 7 days in menu", isOn: Binding(get: { model.menuShowsWeek }, set: model.setMenuShowsWeek))
+          .labelsHidden()
+      }
     }
   }
 
   /// The menu's choices plus a hand-set value from settings.json.
-  private static func options(_ base: [Int], current: Int) -> [Int] {
+  static func options(_ base: [Int], current: Int) -> [Int] {
     base.contains(current) ? base : base + [current]
   }
 
@@ -66,7 +64,7 @@ extension SettingsView {
     days <= 0 ? "Forever" : days == 1 ? "1 day" : "\(days) days"
   }
 
-  private static func audioDaysTitle(_ days: Int) -> String {
+  static func audioDaysTitle(_ days: Int) -> String {
     days <= 0 ? "Off" : days == 1 ? "1 day" : "\(days) days"
   }
 }

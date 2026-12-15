@@ -6,8 +6,11 @@
 
 ## Unreleased
 
-- Settings now groups pages under Dictation, Appearance and System. Indicator, Theme, Labs and Diagnostics have dedicated pages. Search still recognises Delivery, Advanced and Cloud.
-- The recording indicator now defaults to a Terracotta outer glow. Under Indicator → Style, choose Solid edge, Outer glow, Inner glow or Recessed and a preset or custom hex colour. Monochrome keeps a silver border and holiday scenes keep their colours.
+- Preview six recording indicators by hovering or focusing a tile. Click an edge on the miniature screen to position the indicator. Automatic holiday scenes shows when your usual style returns.
+- Find menu figures in General → Stats and audio retention in Diagnostics → Logging. Send delay also works when only an app rule enables Auto-send.
+
+- Settings now groups pages under Dictation, Appearance & Sound and System. Indicator, Theme, Labs and Diagnostics have dedicated pages. Search still recognises Delivery, Advanced and Cloud.
+- The recording indicator now defaults to a Terracotta outer glow. Under Indicator → Colour & border, choose Solid edge, Outer glow, Inner glow or Recessed and a preset or custom hex colour. Monochrome keeps a silver border and holiday scenes keep their colours.
 - Choose Round face, Silhouette or Word under Indicator for the horizontal transcribing indicator. A green tick (silver in Monochrome) pulses inward after sending.
 - Adjust the Auto-send delay in Paste & send from 150 to 1,000 ms. Reset returns to 300 ms.
 

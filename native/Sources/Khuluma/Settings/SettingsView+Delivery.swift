@@ -148,37 +148,39 @@ extension SettingsView {
     let options = [("enter", "Return"), ("ctrl_j", "Control–J"), ("cmd_enter", "Command–Return")]
     let selected = model.config?.inline.sendMode ?? "enter"
     let keyTitle = options.first { $0.0 == selected }?.1 ?? "Return"
-    return SettingsCard("Paste and send") {
+    return SettingsCard("Delivery") {
       SettingsRow("Auto-send", note: rules.contains { $0.autosend != nil }
                   ? "App rules can override Auto-send." : "Send after pasting.", first: true) {
         Toggle("Auto-send", isOn: setting("inline.autosend", autosend))
           .labelsHidden()
           .disabled(!model.editable)
       }
-      let ms = model.sendDelayDraft ?? max(DeliveryPlan.minimumSendGapMs, model.config?.inline.sendDelayMs ?? 300)
-      SettingsRow("Send delay", note: "Wait after pasting.", child: true, stacked: true) {
-        HStack(spacing: 8) {
-          Slider(value: Binding(get: { Double(min(ms, 1000)) }, set: { value in
-            model.sendDelayDraft = Int((value / 25).rounded()) * 25
-            if !model.draggingSendDelay { model.commitSendDelay() }
-          }), in: 150...1000, onEditingChanged: { dragging in
-            model.draggingSendDelay = dragging
-            if !dragging { model.commitSendDelay() }
-          })
-          .frame(maxWidth: .infinity)
-          .accessibilityLabel("Send delay")
-          .accessibilityValue("\(ms) milliseconds")
-          .accessibilityAdjustableAction { direction in
-            let increment = direction == .increment ? 25 : -25
-            let next = min(1000, max(150, ((ms + 12) / 25) * 25 + increment))
-            if next != ms { model.save("inline.send_delay_ms", String(next)) }
+      if model.usesAutoSend {
+        let ms = model.sendDelayDraft ?? max(DeliveryPlan.minimumSendGapMs, model.config?.inline.sendDelayMs ?? 300)
+        SettingsRow("Send delay", note: "Wait after pasting.", child: true, stacked: true) {
+          HStack(spacing: 8) {
+            Slider(value: Binding(get: { Double(min(ms, 1000)) }, set: { value in
+              model.sendDelayDraft = Int((value / 25).rounded()) * 25
+              if !model.draggingSendDelay { model.commitSendDelay() }
+            }), in: 150...1000, onEditingChanged: { dragging in
+              model.draggingSendDelay = dragging
+              if !dragging { model.commitSendDelay() }
+            })
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Send delay")
+            .accessibilityValue("\(ms) milliseconds")
+            .accessibilityAdjustableAction { direction in
+              let increment = direction == .increment ? 25 : -25
+              let next = min(1000, max(150, ((ms + 12) / 25) * 25 + increment))
+              if next != ms { model.save("inline.send_delay_ms", String(next)) }
+            }
+            Text("\(ms) ms").monospacedDigit().frame(minWidth: 62, alignment: .trailing)
+            Button("Reset") { model.save("inline.send_delay_ms", "300") }
+              .disabled(ms == 300)
+              .help("Reset to 300 ms")
           }
-          Text("\(ms) ms").monospacedDigit().frame(minWidth: 62, alignment: .trailing)
-          Button("Reset") { model.save("inline.send_delay_ms", "300") }
-            .disabled(ms == 300)
-            .help("Reset to 300 ms")
+          .disabled(!model.editable)
         }
-        .disabled(!model.editable || !autosend)
       }
       let target = model.config?.inline.pasteTarget ?? "current"
       SettingsRow("Paste target", footnote: pasteTargetNote(target)) {
@@ -203,7 +205,7 @@ extension SettingsView {
             .disabled(!model.editable)
         }
         // Disclosed: paste-only only changes what auto-send does.
-        if autosend || rules.contains(where: { $0.autosend == true }) {
+        if model.usesAutoSend {
           SettingsRow("Paste without sending",
                       note: model.pasteOnlyModifier != .off ? pasteOnlyNote : nil,
                       child: true) {

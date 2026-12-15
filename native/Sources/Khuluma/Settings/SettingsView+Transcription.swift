@@ -56,17 +56,18 @@ extension SettingsView {
         }
       }
     }
-    SettingsCard("Dictation") {
-      SettingsRow("Transcribe while recording",
-                  note: "Finishes long dictation faster and saves the recording to disk as you speak. Local models only.",
-                  first: true) {
-        Toggle("Transcribe while recording", isOn: Binding(get: { model.liveTranscription },
-                                                           set: model.setLiveTranscription))
-          .labelsHidden()
-          .disabled(!model.isLocalProvider)
+    SettingsCard("Options") {
+      if model.isLocalProvider {
+        SettingsRow("Transcribe while recording",
+                    note: "Finishes long dictation faster and saves the recording to disk as you speak. Local models only.",
+                    first: true) {
+          Toggle("Transcribe while recording", isOn: Binding(get: { model.liveTranscription },
+                                                             set: model.setLiveTranscription))
+            .labelsHidden()
+        }
       }
       if showsLanguage {
-        SettingsRow("Language", note: languageNote) {
+        SettingsRow("Language", note: languageNote, first: !model.isLocalProvider) {
           KhulumaDropdown(languageTitle(model.config?.transcription.language ?? "en"),
                           items: (showsCohereLanguage ? cohereLanguageCodes : languageCodes)
                             .map { .choice(languageTitle($0), $0) },
