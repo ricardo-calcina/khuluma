@@ -2,6 +2,7 @@
 #if DEBUG
 import AppKit
 import KhulumaCore
+import KhulumaAudioLab
 import SwiftUI
 
 /// Renders fixed data without starting capture, recovery or a daemon.
@@ -23,6 +24,16 @@ enum StatsSnapshot {
         }
       }
     }
+    let audio = (0..<48_000).map { i -> Float in
+      let frame = i % 16_000
+      guard frame < 3_200 || (7680..<10880).contains(frame) else { return 0 }
+      return sin(Float(i) * 0.12) * (frame < 3_200 ? 0.45 : 0.78)
+    }
+    let game = GameSounds(pass: .init(text: "When I jump, land and jump."), audio: audio, marks: [])
+    save("lab-game-capture", view: AnyView(ExperimentCapture(kind: .game, elapsed: { 5_600 },
+      markers: SoundMarks(), stop: {}, cancel: {}).tint(LabPalette.accent)), width: 458)
+    save("lab-game-review", view: AnyView(GameSoundView(audio: ReviewAudio(audio), project: game)
+      .tint(LabPalette.accent)), width: 698)
     save("stats-history-apps", view: AnyView(
       HistoryInsightsView(updatedAt: updated, fixture: true, chartHeight: 240, previewApps: true).padding(20).background(Surface.canvas)
     ), width: 560)

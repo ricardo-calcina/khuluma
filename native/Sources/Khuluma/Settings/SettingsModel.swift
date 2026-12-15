@@ -89,6 +89,7 @@ final class SettingsModel: ObservableObject {
   private var microphoneChoiceObservers: [() -> Void] = []
   var onOpenLog: () -> Void = { NSWorkspace.shared.open(Log.fileURL) }
   var onOpenConfig: () -> Void = {}
+  var onAudioExperiment: (AudioExperiment) -> Void = { _ in }
   /// Shows the window's Vocabulary tab.
   var onManageVocabulary: () -> Void = {}
   var onLoadVocabulary: () throws -> VocabularySnapshot = { throw SettingsModel.NotReady() }

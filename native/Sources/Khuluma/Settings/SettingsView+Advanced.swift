@@ -26,6 +26,12 @@ extension SettingsView {
           .help("Read changes to your configuration and shell environment.")
       }
     }
+    SettingsCard("Labs") {
+      SettingsRow("Game mode", note: "Record one prompt with imitated sounds. Review the cuts and named WAVs before pasting into T3 Code.", first: true) {
+        Button("Record…") { model.onAudioExperiment(.game) }.disabled(model.recording || model.saving)
+          .accessibilityLabel("Record game sounds")
+      }
+    }
     SettingsCard("Experiments") {
       SettingsRow("Keep microphone ready",
                   note: "Starts recording instantly and keeps the first word. The microphone indicator stays on while Khuluma runs.",

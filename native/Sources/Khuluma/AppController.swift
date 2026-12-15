@@ -25,6 +25,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   }
   private lazy var settingsModel = MainActor.assumeIsolated { SettingsModel() }
   private let recorder = AudioRecorder()
+  private var audioWindow: AudioExperimentWindow?
   /// Keeps Settings' input list current; nil until launch.
   private var inputMonitor: AudioInputMonitor?
   private let sounds = SoundPlayer()
@@ -69,7 +70,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   private var quickAction: QuickActionService?
 
   /// A take is recording or its microphone is starting.
-  private var recordingOrStarting: Bool { take != nil || starter.isStarting }
+  private var recordingOrStarting: Bool { take != nil || starter.isStarting || audioWindow != nil }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     quit.snapshotLiveSpool()
@@ -144,7 +145,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     let service = QuickActionService(loadConfig: { load() })
     service.dictationBusy = { [weak self] in
       guard let self, !self.quit.quitting else { return false }
-      return self.pipeline == nil || self.take != nil || self.quit.inFlight.count > 0
+      return self.pipeline == nil || self.recordingOrStarting || self.quit.inFlight.count > 0
     }
     service.localDaemon = { [weak self] in self?.engine.daemon }
     service.prepareLocalModel = { [weak self] version in self?.engine.prepareLocalModel(version: version) }
@@ -276,6 +277,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     menu.onShowStats = { [weak self] in self?.showStats() }
     menu.onShowSettings = { [weak self] in self?.showStats(settings: true) }
     settingsModel.onReload = { [weak self] in self?.settingsFile.reload(feedback: true) }
+    settingsModel.onAudioExperiment = { [weak self] kind in
+      MainActor.assumeIsolated { self?.recordExperiment(kind) }
+    }
     settingsModel.onOpenConfig = { [weak self] in self?.settingsFile.openFile() }
     settingsModel.onToggleLogin = { [weak self] in self?.toggleStartAtLogin() }
     settingsModel.onDockIconPreferenceChange = { [weak self] preference in
@@ -341,6 +345,7 @@ final class AppController: NSObject, NSApplicationDelegate {
   /// See `QuitRecoveryCoordinator`: Quit never discards a dictation.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard MainActor.assumeIsolated({ ScratchpadController.shared.confirmQuit() }) else { return .terminateCancel }
+    guard MainActor.assumeIsolated({ audioWindow?.confirmQuit() ?? true }) else { return .terminateCancel }
     return quit.shouldTerminate()
   }
 
@@ -368,6 +373,28 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   // MARK: - Recording
 
+  @MainActor
+  private func recordExperiment(_ kind: AudioExperiment) {
+    if let audioWindow { audioWindow.bringForward(); return }
+    guard !recordingOrStarting, status.processing == 0, quit.inFlight.activeCount == 0, canStart(),
+          !recorder.isRecording else { NSSound.beep(); return }
+    switch starter.start(capture: { try recorder.start(metering: false) }) {
+    case .started:
+      audioWindow = AudioExperimentWindow(kind: kind, recorder: recorder, config: config, stopped: { [weak self] in
+        self?.status.recordingCancelled()
+      }, closed: { [weak self] in
+        guard let self else { return }
+        self.audioWindow = nil
+        self.refreshStatus()
+        self.hotkeys.applyPending()
+        self.drainPendingSoundReload()
+      })
+      status.recordingStarted()
+    case .failed(let error): fail("Could not start recording: \(error.localizedDescription)")
+    case .busy: NSSound.beep()
+    }
+  }
+
   private func toggle() {
     let hotkeyAt = monotonicMs()
     if take == nil {
@@ -385,6 +412,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   /// The shared start gate for the toggle and hold keys.
   private func canStart() -> Bool {
+    if let audioWindow {
+      MainActor.assumeIsolated { audioWindow.bringForward() }
+      return false
+    }
     guard !quit.quitting else { return false }
     guard !settingsModel.saving else { return false }
     guard !starter.isStarting else {
@@ -615,6 +646,10 @@ final class AppController: NSObject, NSApplicationDelegate {
   }
 
   private func cancelRecording() {
+    if let audioWindow, recorder.isRecording {
+      MainActor.assumeIsolated { audioWindow.close() }
+      return
+    }
     guard let take else { return }
     take.chime.cancel()
     environment.end()
@@ -632,6 +667,10 @@ final class AppController: NSObject, NSApplicationDelegate {
   }
 
   private func handleDeviceChange() {
+    if let audioWindow {
+      MainActor.assumeIsolated { audioWindow.stop(interrupted: true) }
+      return
+    }
     guard take != nil else { return }
     // An input interruption isn't a request to submit an unfinished prompt.
     Log.write("audio: input interrupted mid-recording; stopping without sending")
@@ -729,15 +768,15 @@ final class AppController: NSObject, NSApplicationDelegate {
 
   private func refreshStatus() {
     hud.update(phase: status.phase, recordingStartedAt: take?.startedAt,
-               enabled: settingsModel.showRecordingHUD,
+               enabled: settingsModel.showRecordingHUD && audioWindow == nil,
                position: settingsModel.hud.position, showTimer: settingsModel.hud.showTimer,
                style: recordingStyle(settingsModel.hud), palette: settingsModel.hud.palette,
                transcribingCasing: settingsModel.hud.transcribingCasing,
                cancelStyle: settingsModel.hud.cancelStyle,
                noSpeechStyle: settingsModel.hud.noSpeechStyle,
                locked: take?.locked ?? false)
-    menu.show(status, recording: take != nil)
-    settingsModel.recording = take != nil || starter.isStarting || status.processing > 0
+    menu.show(status, recording: take != nil || (audioWindow != nil && recorder.isRecording))
+    settingsModel.recording = recordingOrStarting || status.processing > 0
   }
 
   // MARK: - Settings

@@ -703,6 +703,9 @@ final class AudioRecorder {
     Log.write("audio: take input requested=\(requested) actual=\(inputName) fallback=\(fallbackReason ?? "none")")
   }
 
+  /// Position for an explicit sound mark without copying the live recording.
+  var capturedSamples: Int { lock.withLock { samples.count } }
+
   /// The take's samples from `offset` to the end (empty past the count), for
   /// the live-transcription spool. A copy under the lock, so the audio
   /// thread never waits on the caller.

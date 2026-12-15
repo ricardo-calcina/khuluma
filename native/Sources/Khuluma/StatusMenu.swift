@@ -156,6 +156,17 @@ final class StatusMenu: NSObject {
     self.microphone = microphone
     dropdown.addHosted(summary)
     dropdown.addNative(microphone.item)
+    let labs = NSMenuItem(title: "Labs", action: nil, keyEquivalent: "")
+    labs.image = NSImage(systemSymbolName: "flask", accessibilityDescription: nil)
+    let experiments = NSMenu(title: "Labs")
+    for kind in AudioExperiment.allCases {
+      let item = experiments.addItem(withTitle: "Record \(kind.rawValue)…", action: #selector(startExperiment(_:)),
+                                     keyEquivalent: "")
+      item.target = self
+      item.representedObject = kind.rawValue
+    }
+    labs.submenu = experiments
+    dropdown.addNative(labs)
     dropdown.addHosted(footer)
     dropdown.onNeedsUpdate = { [weak microphone] in microphone?.refresh() }
     settings.observeMicrophone { [weak microphone] in microphone?.refresh() }
@@ -462,6 +473,11 @@ final class StatusMenu: NSObject {
     previewTimers.forEach { RunLoop.main.add($0, forMode: .common) }
   }
   #endif
+
+  @objc private func startExperiment(_ item: NSMenuItem) {
+    guard !sampleData, let raw = item.representedObject as? String, let kind = AudioExperiment(rawValue: raw) else { return }
+    perform { settings.onAudioExperiment(kind) }
+  }
 
   private func perform(_ action: () -> Void) {
     dropdown?.dismiss()
