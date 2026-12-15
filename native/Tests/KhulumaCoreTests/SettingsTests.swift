@@ -496,6 +496,7 @@ import Testing
     try store.set("hud.holiday_themes", value: "false")
     #expect(!store.load().settings.hud.holidayThemes)
     // The refusal checks below use a known style, independent of menu order.
+    try store.set("hud.transcribing_style", value: "round_face")
     try store.set("hud.style", value: HUDStyle.yarnCat.rawValue)
     let bad: [(String, String)] = [
       ("hud.holiday_themes", "yes"), ("hud.position", "centre"), ("hud.position", "Bottom"), ("hud.position", ""),
@@ -504,6 +505,7 @@ import Testing
       ("hud.style", "oscilloscope "), ("hud.style", ""),
       ("hud.palette", "Monochrome"), ("hud.palette", "mono"), ("hud.palette", "ember "),
       ("hud.palette", ""),
+      ("hud.transcribing_style", "mouth"), ("hud.transcribing_style", ""),
       ("hud.transcribing_casing", "Title case"), ("hud.transcribing_casing", "Title"),
       ("hud.transcribing_casing", "caps"), ("hud.transcribing_casing", "Uppercase"),
       ("hud.transcribing_casing", "uppercase "), ("hud.transcribing_casing", ""),
