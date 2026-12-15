@@ -179,6 +179,13 @@ dialog button{float:right;margin-left:8px}
 .row:has(.delay) .ct{width:100%}
 .row:has(.delay) input{min-width:0}
 .tx{overflow-wrap:anywhere}
+.card h2:has(button){padding:0;border:0}
+.card h2 button{display:flex;align-items:center;gap:6px;width:100%;border:0;padding:10px 13px;cursor:pointer;background:transparent;text-align:left}
+.card h2 button:before{content:'';width:6px;height:6px;flex:none;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin-right:3px}
+.card h2 button[aria-expanded=true]:before{transform:rotate(45deg)}
+.card h2 button:hover{background:var(--hover)}
+.card h2 button:focus-visible{outline-offset:-3px}
+.card h2 small{font-size:12px;color:var(--ink2);font-weight:400;margin-left:auto;text-align:right}
 </style>
 </head>
 <body>
@@ -201,7 +208,7 @@ dialog button{float:right;margin-left:8px}
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const S={page:'indicator',hotkey:'⌃⌥Space',hold:'',doubleTap:false,pasteLast:'',cancel:'',mic:'default',ducking:'off',silence:false,awake:true,hud:true,hudPos:'bottom',hudStyle:'Oscilloscope',hudTimer:true,provider:'cohere',live:false,lang:'en',labelSounds:true,keySource:null,autosend:true,pasteOnly:'shift',restore:true,rules:[{name:'Messages',send:true},{name:'Draftpad',send:false}],clean:true,rSent:true,rWords:'words',spoken:false,hints:false,login:true,icons:'cursed',figures:'all',week:true,hist:30,audio:0,sounds:true,ev:{start:'default',process:'default',stop:'default',cancel:'default',error:'default'},logging:false,micReady:false,failNext:false};
+const S={page:'text',hotkey:'⌃⌥Space',hold:'',doubleTap:false,pasteLast:'',cancel:'',mic:'default',ducking:'off',silence:false,awake:true,hud:true,hudPos:'bottom',hudStyle:'Oscilloscope',hudTimer:true,provider:'cohere',live:false,lang:'en',labelSounds:true,keySource:null,autosend:true,pasteOnly:'shift',restore:true,rules:[{name:'Messages',send:true},{name:'Draftpad',send:false}],clean:true,rSent:true,rWords:'words',spoken:false,hints:false,login:true,icons:'cursed',figures:'all',week:true,hist:30,audio:0,sounds:true,ev:{start:'default',process:'default',stop:'default',cancel:'default',error:'default'},logging:false,micReady:false,failNext:false};
 const GLYPH={
 general:'<circle cx="5" cy="5" r="2.6"/><circle cx="5" cy="5" r=".9"/><path d="M5 1v1.2M5 7.8V9M1 5h1.2M7.8 5H9M2.2 2.2l.8.8M7 7l.8.8M7.8 2.2 7 3M3 7l-.8.8"/>',
 recording:'<rect x="3.6" y="1" width="2.8" height="5" rx="1.4"/><path d="M2 4.8a3 3 0 0 0 6 0M5 7.8V9.2"/>',
@@ -314,33 +321,48 @@ const action=(t,label,n='',act='noop')=>({t,label,n,act,c:'btn'})
 const section=(t,...rows)=>({t,rows:rows.filter(Boolean)})
 const states=['Recording','Transcribing','Sent','Cancelled','No speech']
 const capture=(k,t,n)=>({k,t,n,c:'short',clear:k!=='hotkey'})
-const link=(t,page,n)=>action(t,page+' ›',n,'go'+page)
+const expanded=new Set()
+const compact=(t,summary,...rows)=>({...section(t,...rows),summary})
+const repeats={Light:['Keep',false],Balanced:['Single words',false],Strong:['Words and short phrases',true]}
+S.rSent=false
+function card({t,rows,summary}){
+ const folded=summary!==undefined&&!expanded.has(t)
+ const heading=summary===undefined?esc(t):`<button data-fold="${esc(t)}" aria-expanded="${!folded}">${esc(t)}<small>${esc(summary)}</small></button>`
+ return `<section class="card"><h2>${heading}</h2>${folded?'':rows.map(row).join('')}</section>`
+}
 const vertical=()=>['Left','Right'].includes(S.hudPos)
 function settings(){
  const cloud=S.provider==='elevenlabs',cohere=S.provider==='cohere',clean=S.level!=='Off',local=!cloud
  const blocked=!clean?'Turn up the cleanup level.':S.smart?'Paused while Smart cleanup is on.':S.developer?'Paused in Developer mode.':S.provider!=='parakeet'?'Requires Parakeet in Transcription.':S.lang!=='en'?'Requires English. Choose English before switching to Parakeet.':''
  return {
  recording:[
- section('Microphone',pick('mic','Microphone input',[['default','System Default (MacBook Pro Microphone)'],['mac','MacBook Pro Microphone']])),
- section('Shortcuts',capture('hotkey','Dictation shortcut','Press to start and stop. Control–Escape cancels.'),capture('hold','Hold to talk','Release to finish.'),S.hold&&sw('doubleTap','Double-tap to lock'),capture('pasteLast','Paste last dictation','Paste again without sending.'),capture('cancel','Cancel recording')),
- section('While recording',choose('ducking','Other audio while recording',[['off','Off'],['duck','Lower to 20%'],['mute','Mute']]),sw('silence','Skip silent takes'),sw('awake','Keep Mac awake')),
- section('Related settings',link('On-screen indicator','Indicator'),link('Keep microphone ready','Labs'))],
+ section('Recording controls',pick('mic','Microphone input',[['default','System Default (MacBook Pro Microphone)'],['mac','MacBook Pro Microphone']]),capture('hotkey','Dictation shortcut','Press to start and stop. Control–Escape cancels.')),
+ compact('More shortcuts',[S.hold,S.pasteLast,S.cancel].filter(Boolean).length+' set',capture('hold','Hold to talk','Release to finish.'),S.hold&&sw('doubleTap','Double-tap to lock'),capture('pasteLast','Paste last dictation','Paste again without sending.'),capture('cancel','Cancel recording')),
+ section('While recording',choose('ducking','Other audio while recording',[['off','Off'],['duck','Lower to 20%'],['mute','Mute']]),sw('silence','Skip silent takes'),sw('awake','Keep Mac awake'))],
  transcription:[
  section('Dictation model',{t:'Model',choice:true,opts:[['parakeet','Parakeet'+(S.fast?' Ultra':' v3'),'On this Mac'],['cohere','Cohere Nano'+(S.fast&&S.lang==='en'?' Fast':''),'On this Mac'],['elevenlabs','ElevenLabs Scribe v2','Uploads new and recovered dictation to ElevenLabs and uses credits.']].map(([v,name,d])=>({v,name,d}))},
  local&&sw('fast','Faster local models','Use Parakeet Ultra and, for English, Cohere Nano Fast when installed.'),
- cloud&&!S.keySource&&action('Scribe needs a key','Set up…','','key'),
+
  cloud&&sw('labelSounds','Label sounds','Include sounds such as laughter.')),
  section('Recognition',(cloud||cohere)&&pick('lang','Language',Object.entries(LANG).filter(([code])=>cloud||!['zu','af','hi'].includes(code)),cohere?'Nano Fast uses standard Nano outside English.':''),sw('live','Transcribe while recording',local?'Saves audio to disk as you speak.':'Available with local models.',cloud)),
- section('Cloud transcription',action('ElevenLabs key',S.keySource?'Remove':'Add key…','Shared by Scribe and Finder’s Transcribe with Cloud. Saved in Keychain.','key'))],
+ {...section('Cloud transcription',action('ElevenLabs key',S.keySource?'Remove':'Add key…','Required for Scribe and Finder’s Transcribe with Cloud. Stored in Keychain.','key')),summary:cloud?undefined:S.keySource?'Key saved':'ElevenLabs'}],
  text:[
  section('Voice editing',sw('undo','Sentence undo','Pause around “Dictation undo” to remove the last sentence.'),sw('spoken','Spoken formatting','Say “new line” or “new paragraph”.')),
- section('Cleanup',sw('smart','Smart cleanup','Uses a local tagger for English dictation.'),S.smart&&action('Tagger model','Manage…','Installed on this Mac.'),choose('level','Cleanup level',['Off','Light','Balanced','Strong']),sw('restarts','Parakeet restarts',blocked||'Trim false starts such as “I, I think”.',!!blocked),sw('rSent','Repeated sentences',clean?'Keep one copy of a repeated sentence.':'Requires cleanup.',!clean),{...pick('repeat','Repeated words',['Keep','Single words','Words and short phrases']),dis:!clean}),
- section('Spelling & vocabulary',sw('british','British spelling'),sw('vocab','Vocabulary corrections'),action('Manage vocabulary','Vocabulary ›'),sw('hints','Use on-screen names as spelling hints','Reads the focused window locally with Accessibility access.'),sw('learn','Learn from corrections','Requires Accessibility and Auto-send off.',S.autosend),S.autosend&&{...link('Auto-send','Delivery'),label:'Paste & send ›'}),
- section('Dictation tools',sw('scratch','Scratchpad','Draft before pasting.'),sw('developer','Developer mode','Say “camel case user profile” for userProfile.'))],
+ section('Cleanup',
+   choose('level','Cleanup level',['Off','Light','Balanced','Strong',...(S.level==='Custom'?['Custom']:[])],({Off:'Keep fillers and repetitions.',Light:'Remove vocabulary fillers.',Balanced:'Remove fillers and repeated words, including deliberate repeats.',Strong:'Also remove repeated phrases and sentences.'})[S.level]||'Custom repetition settings.'),
+   sw('smart','Smart cleanup','Use a local model to remove false starts and spoken corrections.'),
+   S.smart&&action('Tagger model','Manage…','Installed on this Mac.')),
+ compact('Repetition',!clean?'Off':S.repeat+(S.rSent?' + sentences':''),
+   sw('restarts','Parakeet restarts',blocked||'Trim false starts such as “I, I think”.',!!blocked),
+   sw('rSent','Repeated sentences',clean?'Keep one copy of repeated sentences of five words or more.':'Requires cleanup.',!clean),
+   {...pick('repeat','Repeated words',['Keep','Single words','Words and short phrases']),dis:!clean}),
+ section('Spelling & vocabulary',sw('british','British spelling'),sw('vocab','Vocabulary corrections','Apply replacements from the Vocabulary tab.'),
+   sw('hints','Use on-screen names as spelling hints',S.developer?'Paused in Developer mode.':'Reads the focused window locally with Accessibility access.',!!S.developer),
+   sw('learn','Learn from corrections',S.autosend?'Available with Auto-send off in Paste & send.':'With Accessibility, check edits for 15 seconds after pasting. Review suggestions in Vocabulary.',S.autosend))],
  delivery:[
- section('Delivery',sw('autosend','Auto-send','Paste, then press your send key. App rules can override this.'),{k:'delay',t:'Send delay',wide:true,c:'delay',n:'How long to wait between pasting and pressing the send key.'},pick('target','Paste target',['Frontmost app','Starting app','Where I started','T3 or starting app'],S.target.startsWith('T3')?'Experimental. Background send requires an empty, idle local T3 Code chat and Auto-send.':''),choose('send','Send key',['Return','Control–J','⌘ Return']),pick('pasteOnly','Paste without sending',[...Object.entries(MOD).map(([v,k])=>[v,v[0].toUpperCase()+v.slice(1)+' '+k]),['off','Off']])),
- section('Clipboard',sw('restore','Restore clipboard after pasting','Keep the original clipboard contents.')),
- section('App rules',...S.rules.map((r,i)=>({t:r.name,c:'override',wide:true,i})),{t:'Add an app rule',c:'app'})],
+ section('Pasting',pick('target','Paste target',['Frontmost app','Starting app','Where I started','T3 or starting app'],S.target.startsWith('T3')?'Experimental. Background send requires an empty, idle local T3 Code chat and Auto-send.':''),sw('restore','Restore clipboard after pasting')),
+ section('Sending',sw('autosend','Auto-send',S.scratch||S.developer?'Paused while Scratchpad or Developer mode is on.':'App rules can override this setting.'),{k:'delay',t:'Send delay',wide:true,c:'delay',n:'How long to wait between pasting and pressing the send key.'},choose('send','Send key',['Return','Control–J','⌘ Return']),pick('pasteOnly','Paste without sending',[...Object.entries(MOD).map(([v,k])=>[v,v[0].toUpperCase()+v.slice(1)+' '+k]),['off','Off']])),
+ compact('App rules',S.rules.length+' apps',...S.rules.map((r,i)=>({t:r.name,c:'override',wide:true,i})),{t:'Add an app rule',c:'app'})],
  snippets:[section('Saved snippets',action('Spoken triggers','Add snippet…','Say a trigger to insert its saved text.','new'),...S.snippets.map(([t,n],i)=>action(t,'Edit…',n,'edit'+i)))],
  indicator:[
  section('Layout',sw('hud','Show on-screen indicator'),choose('hudPos','Position',['Bottom','Top','Left','Right']),sw('hudTimer','Show elapsed time')),
@@ -348,10 +370,14 @@ function settings(){
  section('Transcribing',choose('face','Transcribing indicator',['Round face','Silhouette','Word'],vertical()?'Side positions use a diamond. Your choice applies at the top and bottom.':''),S.face==='Word'&&choose('label','Transcribing label',['Title case','All caps'])),
  section('Feedback',{t:'Sent',n:'An inward pulse ends in a '+(S.palette==='Ember'?'green':'silver')+' tick.',c:'btn',act:'sent',label:'Preview'},pick('cancelled','Cancelled',['Pulse X','Wipe','Cross strike','Word']),pick('empty','No speech',['Flatline','Ellipsis','Word']))],
  appearance:[section('Window',pick('theme','Window theme',['Default','Dracula','Catppuccin Mocha','Ivory'],'Default follows your Mac.')),section('Menu bar',choose('icons','Icon style',['Cursed speech','Full emblem']),choose('figures','Menu bar statistics',['All time','Today']),sw('week','Show last 7 days in menu'))],
- sounds:[section('Feedback',sw('sounds','Play sounds')),section('Events',...['Start','Processing','Stop','Cancel','Error'].map((t,i)=>({...pick('ev.'+Object.keys(S.ev)[i],t,[['default','Default'],['none','None'],['choose','Choose File…']]),dis:!S.sounds,c:'sound',wide:false}))),section('Custom sounds',action('Sounds folder','Show in Finder'))],
- general:[section('Startup',sw('login','Start at login'),sw('dock','Show app icon in Dock')),section('History',pick('hist','Keep transcripts for',[[1,'1 day'],[7,'7 days'],[30,'30 days'],[90,'90 days'],[0,'Forever']]),pick('audio','Keep recordings for',[[0,'Off'],[1,'1 day'],[2,'2 days'],[7,'7 days']].filter(([n])=>!S.hist||n<=S.hist),'Audio is never kept longer than history.'),link('Diagnostic logging','Diagnostics')),section('Stats',{t:'Typing speed',n:'Used to calculate time saved.',c:'speed'})],
- labs:[section('One-off recordings',action('Game mode','Record…','Imitate sounds, trim the clips and attach named WAVs to your prompt.','game'),action('Whole recording as WAV','Record…','Attach the entire take as one WAV without transcribing it.','wav')),section('Microphone',sw('micReady','Keep microphone ready','The microphone stays active while Khuluma runs. Recording starts instantly.'))],
- diagnostics:[section('Logging',sw('logging','Diagnostic logging','Keeps audio and debug files. Check how long recordings are kept in General.'),link('History & audio retention','General')),section('Files',action('App log','Open Log','View usage counts and durations.'),action('Configuration file','Open Config'),action('Reload settings','Reload','Apply changes to the configuration file and shell environment.'))]
+ sounds:[section('Event sounds',sw('sounds','Play sounds'),...['Start','Processing','Stop','Cancel','Error'].map((t,i)=>({...pick('ev.'+Object.keys(S.ev)[i],t,[['default','Default'],['none','None'],['choose','Choose File…']]),dis:!S.sounds,c:'sound',wide:false}))),section('Custom sounds',action('Sounds folder','Show in Finder','Add audio files here to use them for events.'))],
+ general:[section('Startup',sw('login','Start at login'),sw('dock','Show app icon in Dock')),section('History',pick('hist','Keep transcripts for',[[1,'1 day'],[7,'7 days'],[30,'30 days'],[90,'90 days'],[0,'Forever']]),pick('audio','Keep recordings for',[[0,'Off'],[1,'1 day'],[2,'2 days'],[7,'7 days']].filter(([n])=>!S.hist||n<=S.hist),'Audio is never kept longer than history.')),section('Stats',{t:'Typing speed',n:'Used to calculate time saved.',c:'speed'})],
+ labs:[
+ section('Dictation tools',
+  sw('scratch','Scratchpad','Edit before pasting. Closing discards edits. Auto-send pauses.'),
+  sw('developer','Developer mode','Say “camel case user profile” for userProfile. Pauses screen hints and Auto-send.')),
+ section('One-off recordings',action('Game mode','Record…','Imitate sounds, trim the clips and attach named WAVs to your prompt. Draft attachments may upload immediately.','game'),action('Whole recording as WAV','Record…','Attach the entire take as one WAV without transcribing it. Draft attachments may upload immediately.','wav')),section('Microphone',sw('micReady','Keep microphone ready','The microphone stays active while Khuluma runs. Recording starts instantly.'))],
+ diagnostics:[section('Logging',sw('logging','Diagnostic logging','Keeps audio and debug files. Check how long recordings are kept in General.')),section('Files',action('App log','Open Log','View usage counts and durations.'),action('Configuration file','Open Config'),action('Reload settings','Reload','Apply changes to the configuration file and shell environment.'))]
  }
 }
 C.app=addApp
@@ -411,7 +437,7 @@ const aliases={
  face:'speaking pill casing title case all caps',cancelled:'cancel cancelation',empty:'silence',
  logging:'advanced debug troubleshooting logs tracking',hist:'keep history for retention',audio:'keep audio for retention wav',
  theme:'dark light mode',figures:'menu figures stats',speed:'wpm words per minute',
- micReady:'always on microphone instant start',game:'game mode sound clips',wav:'whole wav pure audio file',
+ scratch:'draft edit before paste',developer:'code camel case',micReady:'always on microphone instant start',game:'game mode sound clips',wav:'whole wav pure audio file',
  'ElevenLabs key':'api key cloud scribe credentials label sounds', 'App log':'logs log files debug troubleshooting',
  'Configuration file':'config settings json advanced', 'Spoken triggers':'shortcuts templates expansions'
 }
@@ -427,7 +453,7 @@ function results(all,query){
    const pageMatch=[id,normal(page),...(id==='diagnostics'?['advanced']:[])].includes(query)
    if(pageMatch||heading===query)hits.push({id,i,title:t,score:pageMatch?14:7})
    rows.forEach((r,j)=>{
-    if(r.act?.startsWith('go'))return
+
     const label=normal(r.t),terms=normal([label,aliases[r.k]||aliases[r.act]||aliases[r.t],r.opts?.map(o=>o.name||o.l).join(' '),r.label].join(' '))
     const full=[category,heading,terms,normal(r.n||'')].join(' ')
     if(!words.every(w=>full.includes(w)))return
@@ -452,12 +478,12 @@ function render(reset=false,focus=''){
   sc.innerHTML=results(all,query)||'<p class="intro" role="status">No settings found. Try a shorter search.</p>'
   sc.scrollTop=0;return
  }
- sc.innerHTML=(S.page==='indicator'?preview():S.page==='labs'?'<p class="intro">Experimental features may change. Adding a WAV to a draft can upload it immediately, even before you send.</p>':'')+all[S.page].map(({t,rows})=>`<section class="card"><h2>${t}</h2>${rows.map(row).join('')}</section>`).join('')
+ sc.innerHTML=(S.page==='indicator'?preview():S.page==='labs'?'<p class="intro">Switches stay on until you turn them off. Record buttons apply to one take.</p>':'')+all[S.page].map(card).join('')
  sc.scrollTop=reset?0:top
  if(focus)sc.querySelector('[data-k="'+focus+'"]:is([aria-checked=true],select,input,[role=switch])')?.focus({preventScroll:true})
 }
 function go(id,index,rowIndex){
- S.page=id;search.value='';cap=null;sidebar();render(true)
+ S.page=id;search.value='';cap=null;sidebar();const group=settings()[id]?.[index];if(group?.summary!==undefined)expanded.add(group.t);render(true)
  $('.sb.sel').scrollIntoView({block:'nearest'})
  const section=sc.querySelectorAll('section')[index]
  if(section){
@@ -470,6 +496,8 @@ function go(id,index,rowIndex){
 }
 function change(k,v){
  put(k,typeof get(k)==='number'?Number(v):v)
+ if(k==='level'&&repeats[v])[S.repeat,S.rSent]=repeats[v]
+ if(k==='repeat'||k==='rSent')S.level=Object.keys(repeats).find(t=>repeats[t][0]===S.repeat&&repeats[t][1]===S.rSent)||'Custom'
  if(k==='provider')sc.querySelector('[data-v="'+v+'"]')?.focus({preventScroll:true})
  if(k==='hist'&&S.hist&&S.audio>S.hist)S.audio=S.hist
  if(k==='theme'){setMode(v==='Default'?system():v==='Ivory'?'light':'dark');$('.win').dataset.theme=v}
@@ -484,11 +512,15 @@ $('#collapse').onclick=()=>{const on=$('.win').classList.toggle('closed');$('#co
 search.oninput=()=>render()
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return
- const {page,index,preview,act,k,v}=b.dataset
+ const {page,index,preview,act,k,v,fold}=b.dataset
+ if(fold){
+  if(expanded.has(fold))expanded.delete(fold);else expanded.add(fold)
+  render();sc.querySelector('[data-fold="'+fold+'"]').focus({preventScroll:true});return
+ }
  if(page)return go(page,index,b.dataset.row)
  if(preview){S.preview=preview;start=performance.now();render();return}
  if(!act)return
- if(act.startsWith('go'))return go(act.slice(2).toLowerCase())
+
  if(act==='toggle')return change(k,!get(k))
  if(act==='pick')return change(k,v)
  if(act==='reset')return change('delay',300)
@@ -527,7 +559,7 @@ document.addEventListener('keydown',e=>{
 const q=new URLSearchParams(location.search),system=()=>matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'
 setMode(q.get('mode')==='dark'?'dark':q.get('mode')==='light'?'light':system())
 setWidth(q.get('w')==='560'?560:660)
-go(q.get('page')==='advanced'?'diagnostics':pages.some(t=>t.toLowerCase()===q.get('page'))?q.get('page'):'indicator')
+go(q.get('page')==='advanced'?'diagnostics':pages.some(t=>t.toLowerCase()===q.get('page'))?q.get('page'):'text')
 </script>
 </body>
 </html>
