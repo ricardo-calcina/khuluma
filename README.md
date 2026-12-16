@@ -12,8 +12,8 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 
 ## Status
 
-- Installed: signed build 701 from `c0543eb` (16 Dec 2026). Settings → Labs is now **Experimental**, and **Words on screen** is on in the daily app (`screenWords`); build 697's settings are unchanged.
-- Rollback: build 697 (`a94f62f`) is the signed `previous.app` under `~/Applications/.khuluma-app.*/`; a verified ZIP of build 665 is in the private 15 Dec handoff. Turning off **Settings → Transcription → Faster local models** restores the standard models (keep Nano's original `q8` files).
+- Installed: signed build 704 from `9e0cd60` (16 Dec 2026). Settings → Labs is now **Experimental**, ordered Spelling, Microphone, Dictation tools, One-off recordings, and **Words on screen** is on in the daily app (`screenWords`); build 697's settings are unchanged.
+- Rollback: build 701 (`c0543eb`, same features in the earlier card order) is the signed `previous.app` under `~/Applications/.khuluma-app.*/`; a verified ZIP of build 665 is in the private 15 Dec handoff. Turning off **Settings → Transcription → Faster local models** restores the standard models (keep Nano's original `q8` files).
 - Not yet checked by hand: Experimental delivery's microphone, Accessibility, attachment upload and file-only Send in a real T3 conversation.
 - Private archive verification (Drive links, SHA-256 values, cleanup audit) is in `handoff/prompt-lab/December 15/`.
 - Pick up: installed locally · next: Ricardo dictates in T3 Code with a brand name on screen and checks `hints: … near=` in app.log (#4326), then tries Game mode (#4114) and Whole WAV (#4116) · branch: main.
@@ -33,7 +33,7 @@ Current truth only. The detail, dates and evidence behind each line are in [CONT
 - Transcribe while recording cuts at pauses and runs finished segments on the normal whole-clip path, not a streaming manager.
 - Delivery: per-app Auto-send rules, opt-in clipboard restore, Shift at the finish key to paste without sending. Tap to start and stop is the default; hold-to-talk is a second shortcut, off until set. The target is checked before each keystroke, and the paste-to-send gap stays.
 - Sends are never retried automatically. An unconfirmed target, route, draft or attachment sends the take to History instead.
-- Experimental and opt-in features start off: T3 routing, Where I started, Scratchpad, Developer mode, Learn from corrections, Words on screen, Game mode and Whole WAV. Ordinary hotkeys never attach audio.
+- Experimental and opt-in features start off: T3 routing, Where I started, Scratchpad, Developer mode, Learn from corrections, Words on screen, Game mode and Whole WAV. Ordinary hotkeys never attach audio. New features ship first in Settings → Experimental, whose cards run from likeliest to become a default (Spelling, then Microphone) to least (Dictation tools, One-off recordings).
 - Screen text is read only through Accessibility when it is already allowed, and is never logged, stored or sent.
 - Settings follows `design/settings/r2-grouped.html`, the recording HUD's styles and states are on `design/hud/index.html`, and [DESIGN.md](DESIGN.md) is the design system.
 - Not doing: unloading the speech model when idle, trimming the 150 ms delivery gap, pausing other apps instead of muting, in-model vocabulary boosting (parked), and Hex's cross-platform, meetings, Annotate, API/SDK and TypeScript config.
