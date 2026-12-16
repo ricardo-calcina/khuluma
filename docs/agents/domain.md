@@ -12,7 +12,7 @@ If these files do not exist, proceed silently. Do not flag their absence or sugg
 
 ## Layout
 
-This is a single-context repo. Khuluma is a native macOS dictation app (current work: `LOG.md`; [identity-rename outcome](../plans/archive/KHULUMA_IDENTITY_RENAME.md)). Everything lives in `native/`: the menu-bar app, the `khulumad` Parakeet daemon it bundles and supervises, and the bundled `khuluma` command-line helper (`khuluma transcribe`). The earlier bash CLI and its Homebrew formula were retired in 2026-11 (CHANGELOG, `docs/plans/archive/CLI_SUNSET.md`).
+This is a single-context repo. Khuluma is a native macOS dictation app (current state: `README.md` `## Status` and `## Decisions`; [identity-rename outcome](../plans/archive/KHULUMA_IDENTITY_RENAME.md)). Everything lives in `native/`: the menu-bar app, the `khulumad` Parakeet daemon it bundles and supervises, and the bundled `khuluma` command-line helper (`khuluma transcribe`). The earlier bash CLI and its Homebrew formula were retired in 2026-11 (CHANGELOG, `docs/plans/archive/CLI_SUNSET.md`).
 
 Use the repo's established terms:
 
