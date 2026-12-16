@@ -29,6 +29,9 @@ final class SettingsModel: ObservableObject {
   @Published private(set) var silenceGate: Bool
   /// Reads on-screen names as spelling hints (local only). Off by default.
   @Published private(set) var screenContextHints: Bool
+  /// Experimental › Words on screen: reads the target window's visible text
+  /// and respells near-miss names (local only). Off by default.
+  @Published private(set) var screenWords: Bool
   /// Smart cleanup's local tagger model: not installed, downloading, ready.
   @Published private(set) var cleanupState: CleanupTaggerModelState = .off
   @Published private(set) var keepAwakeWhileRecording: Bool
@@ -169,6 +172,7 @@ final class SettingsModel: ObservableObject {
   private static let holdDoubleTapLockKey = "holdDoubleTapLock"
   private static let silenceGateKey = "silenceGate"
   private static let screenContextHintsKey = "screenContextHints"
+  private static let screenWordsKey = "screenWords"
   private static let keepAwakeWhileRecordingKey = "keepAwakeWhileRecording"
   private static let showRecordingHUDKey = "showRecordingHUD"
   private static let liveTranscriptionKey = "liveTranscription"
@@ -196,6 +200,7 @@ final class SettingsModel: ObservableObject {
     learnCorrections = defaults.bool(forKey: "learnCorrections")
     silenceGate = defaults.bool(forKey: Self.silenceGateKey)
     screenContextHints = defaults.bool(forKey: Self.screenContextHintsKey)
+    screenWords = defaults.bool(forKey: Self.screenWordsKey)
     keepAwakeWhileRecording = defaults.bool(forKey: Self.keepAwakeWhileRecordingKey)
     showRecordingHUD = defaults.bool(forKey: Self.showRecordingHUDKey)
     liveTranscription = defaults.bool(forKey: Self.liveTranscriptionKey)
@@ -487,6 +492,12 @@ final class SettingsModel: ObservableObject {
   func setScreenContextHints(_ on: Bool) {
     screenContextHints = on
     if !preview || isolated { defaults.set(on, forKey: Self.screenContextHintsKey) }
+  }
+
+  /// Read when each take starts, so a change applies from the next take.
+  func setScreenWords(_ on: Bool) {
+    screenWords = on
+    if !preview || isolated { defaults.set(on, forKey: Self.screenWordsKey) }
   }
 
   /// Smart cleanup as settings.json has it (off when the key is absent).

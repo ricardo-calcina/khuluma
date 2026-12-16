@@ -171,4 +171,14 @@ struct ContextHintsTests {
     #expect(hints == ["wez-term", "snake_case", "node.js"])
     #expect(ContextHints.apply(hints, to: "a follow up please").text == "a follow up please")
   }
+
+  @Test func wholeWindowExtractionDropsOrdinaryTitleWords() {
+    let text = "open Settings now, then Settings again; ask Brevo and Brevo; use WezTerm"
+    let known: Set<String> = ["settings"]
+    #expect(ContextHints.extract(from: text).contains("Settings"))
+    let filtered = ContextHints.extract(from: text, maxChars: 32_000) { known.contains($0) }
+    #expect(!filtered.contains("Settings"))
+    #expect(filtered.contains("Brevo"))
+    #expect(filtered.contains("WezTerm"))
+  }
 }

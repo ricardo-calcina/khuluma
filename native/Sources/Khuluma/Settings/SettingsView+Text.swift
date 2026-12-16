@@ -139,7 +139,7 @@ extension SettingsView {
           .disabled(!model.editable)
       }
       SettingsRow("Use on-screen names as spelling hints",
-                  note: "Reads the focused window's visible text on this Mac when Accessibility is allowed. Nothing is stored or sent.") {
+                  note: "Reads the focused window's title and the field you're typing in when Accessibility is allowed. What it reads is never stored or sent.") {
         Toggle("Use on-screen names as spelling hints",
                isOn: Binding(get: { model.screenContextHints }, set: model.setScreenContextHints))
           .labelsHidden()

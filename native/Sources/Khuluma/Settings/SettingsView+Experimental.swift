@@ -3,6 +3,14 @@ import SwiftUI
 
 extension SettingsView {
   @ViewBuilder var experimental: some View {
+    SettingsCard("Spelling") {
+      SettingsRow("Words on screen",
+                  note: "Reads the text of the window you dictate into and fixes names heard a letter off, such as Telnix for Telnyx. Needs Accessibility. What it reads is never stored or sent.",
+                  first: true) {
+        Toggle("Words on screen", isOn: Binding(get: { model.screenWords }, set: model.setScreenWords))
+          .labelsHidden()
+      }
+    }
     SettingsCard("Dictation tools") {
       SettingsRow("Scratchpad", note: "Draft before pasting. Originals stay in History. Edits expire on close. No Auto-send.", first: true) {
         Button("Open") { ScratchpadController.shared.show() }.disabled(model.preview)

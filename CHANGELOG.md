@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Try **Words on screen** in Settings → Experimental. It reads the window you dictate into and fixes names heard a letter off, such as “Telnix” when the conversation says Telnyx. Nothing it reads is stored or sent.
+- The note under Text → “Use on-screen names as spelling hints” now says what it reads: the window title and the field you’re typing in.
 - Settings → Labs is now called Experimental, to keep it apart from the model-testing Khuluma Lab. Searching “Labs” still finds it.
 - Preview six recording indicators by hovering or focusing a tile. Click an edge on the miniature screen to position the indicator. Automatic holiday scenes shows when your usual style returns.
 - Find menu figures in General → Stats and audio retention in Diagnostics → Logging. Send delay also works when only an app rule enables Auto-send.

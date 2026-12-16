@@ -19,9 +19,13 @@ public enum ContextHints: Sendable {
 
   /// Candidate names from on-screen text, in first-seen order, at most
   /// `limit` of them. Case-insensitive duplicates keep the first spelling.
-  public static func extract(from text: String, limit: Int = 40) -> [String] {
+  /// Whole-window reads pass a larger `maxChars` and `isKnownWord`, which
+  /// drops plain Title-case dictionary words ("Settings") so a window's labels
+  /// never capitalise ordinary speech; identifier-like names always count.
+  public static func extract(from text: String, limit: Int = 40, maxChars: Int = maxInputChars,
+                             isKnownWord: ((String) -> Bool)? = nil) -> [String] {
     guard limit > 0, !text.isEmpty else { return [] }
-    let tokens = scan(String(text.prefix(maxInputChars)))
+    let tokens = scan(String(text.prefix(maxChars)))
 
     // A bare Title-case word only counts when it repeats away from a sentence
     // start (that is what tells "Ricardo" from "The").
@@ -35,7 +39,8 @@ public enum ContextHints: Sendable {
     for token in tokens {
       let surface = token.text
       let isCandidate = isIdentifierLike(surface)
-        || isPlausibleTitleWord(surface, counts: titleCounts)
+        || (isPlausibleTitleWord(surface, counts: titleCounts)
+            && !(isKnownWord?(surface.lowercased()) ?? false))
       guard isCandidate else { continue }
       guard seen.insert(surface.lowercased()).inserted else { continue }
       hints.append(surface)

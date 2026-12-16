@@ -559,8 +559,9 @@ final class AppController: NSObject, NSApplicationDelegate {
       take?.scratchpadEnabled = settingsModel.scratchpadEnabled
       take?.learnCorrections = settingsModel.learnCorrections
       take?.silenceGate = settingsModel.silenceGate
-      if settingsModel.screenContextHints {
-        take?.hints = ScreenContext.start(pid: original?.processIdentifier)
+      if settingsModel.screenContextHints || settingsModel.screenWords {
+        take?.hints = ScreenContext.start(pid: original?.processIdentifier,
+                                          wholeWindow: settingsModel.screenWords)
       }
       DispatchQueue.main.asyncAfter(deadline: .now() + Self.chimeFallback) {
         playChime("with no audio yet after \(Int(Self.chimeFallback * 1000))ms")

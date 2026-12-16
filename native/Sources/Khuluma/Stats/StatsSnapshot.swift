@@ -167,6 +167,7 @@ enum StatsSnapshot {
       tools.setScratchpadEnabled(true)
       tools.setLearnCorrections(true)
       tools.setScreenContextHints(true)
+      tools.setScreenWords(true)
       save("settings-experimental-tools", view: AnyView(SettingsView(model: tools)), width: 560, height: 634)
       textSettings.setSidebarCollapsed(true)
       save("settings-text-compact", view: AnyView(SettingsView(model: textSettings)), width: 560, height: 420)

@@ -79,6 +79,7 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Text", "Spelling and vocabulary", "Manage Vocabulary", hint: "Dictionary brands other words fillers"),
     .init("Text", "Cleanup", "Smart cleanup", hint: "Local model for restarts and natural corrections"),
     .init("Text", "Voice editing", "Spoken formatting", "cleanup.spoken_formatting", hint: "New line or new paragraph"),
+    .init("Experimental", "Spelling", "Words on screen", hint: "Labs screen names context spelling hints brands Accessibility"),
     .init("Experimental", "Dictation tools", "Scratchpad", hint: "Labs, collect a draft"),
     .init("Experimental", "Dictation tools", "Developer mode", hint: "Labs"),
     .init("Text", "Spelling and vocabulary", "Learn from corrections"),
