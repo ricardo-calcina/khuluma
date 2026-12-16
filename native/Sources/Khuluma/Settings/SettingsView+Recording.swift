@@ -67,8 +67,8 @@ extension SettingsView {
     }
     SettingsCard("Microphone") {
       microphoneRow
-      Button { model.page = .labs } label: {
-        Label("Keep microphone ready in Labs", systemImage: "arrow.right.circle")
+      Button { model.page = .experimental } label: {
+        Label("Keep microphone ready in Experimental", systemImage: "arrow.right.circle")
           .font(.system(size: 12, weight: .medium))
       }
       .buttonStyle(.plain)

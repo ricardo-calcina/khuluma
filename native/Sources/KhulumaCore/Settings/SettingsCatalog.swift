@@ -79,8 +79,8 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Text", "Spelling and vocabulary", "Manage Vocabulary", hint: "Dictionary brands other words fillers"),
     .init("Text", "Cleanup", "Smart cleanup", hint: "Local model for restarts and natural corrections"),
     .init("Text", "Voice editing", "Spoken formatting", "cleanup.spoken_formatting", hint: "New line or new paragraph"),
-    .init("Labs", "Dictation tools", "Scratchpad", hint: "Collect a draft"),
-    .init("Labs", "Dictation tools", "Developer mode"),
+    .init("Experimental", "Dictation tools", "Scratchpad", hint: "Labs, collect a draft"),
+    .init("Experimental", "Dictation tools", "Developer mode", hint: "Labs"),
     .init("Text", "Spelling and vocabulary", "Learn from corrections"),
     .init("Text", "Cleanup", "Cleanup level", "cleanup.level", ["off", "light", "balanced", "strong"], hint: "Remove fillers and repeats, or choose Off to keep both"),
     .init("Text", "Cleanup", "Remove fillers and repeats", "cleanup.enabled", helperOnly: true, hint: "Toggle cleanup without changing the repetition settings"),
@@ -103,9 +103,9 @@ public struct SettingTopic: Sendable, Identifiable {
     .init("Diagnostics", "Files", "Log", hint: "Diagnostic logs and usage stats"),
     .init("Diagnostics", "Files", "Configuration", hint: "Configuration file for advanced settings"),
     .init("Diagnostics", "Files", "Reload", hint: "Reload settings"),
-    .init("Labs", "One-off recordings", "Game mode", hint: "Experimental sound effects and WAV attachments for T3 Code"),
-    .init("Labs", "One-off recordings", "Whole WAV", hint: "Experimental audio only, no transcript, paste a recording into T3 Code"),
-    .init("Labs", "Microphone", "Keep microphone ready", hint: "Labs, instant recording first word latency")
+    .init("Experimental", "One-off recordings", "Game mode", hint: "Labs sound effects and WAV attachments for T3 Code"),
+    .init("Experimental", "One-off recordings", "Whole WAV", hint: "Labs audio only, no transcript, paste a recording into T3 Code"),
+    .init("Experimental", "Microphone", "Keep microphone ready", hint: "Labs, instant recording first word latency")
   ]
 
   public static func find(_ query: String, includeHelperOnly: Bool = false) -> [Self] {

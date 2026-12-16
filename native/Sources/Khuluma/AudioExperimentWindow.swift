@@ -28,7 +28,7 @@ final class AudioExperimentWindow: NSWindowController, NSWindowDelegate {
     let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.isRestorable = false
-    window.title = "Khuluma Labs"
+    window.title = "Khuluma Experimental"
     super.init(window: window)
     window.delegate = self
     display(ExperimentCapture(kind: kind, elapsed: { [weak self] in self?.elapsed ?? 0 },

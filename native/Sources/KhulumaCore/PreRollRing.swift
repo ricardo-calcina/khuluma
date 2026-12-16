@@ -1,5 +1,5 @@
 /// The last few hundred ms of idle 16 kHz audio, for "Keep microphone ready"
-/// (Settings › Labs). Fixed capacity: older samples are overwritten. At take
+/// (Settings › Experimental). Fixed capacity: older samples are overwritten. At take
 /// start `drain()` hands back the contents oldest first and empties the ring.
 public struct PreRollRing: Sendable {
   /// 500 ms at 16 kHz.

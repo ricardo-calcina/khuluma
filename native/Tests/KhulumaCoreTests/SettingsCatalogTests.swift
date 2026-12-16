@@ -69,7 +69,7 @@ import Testing
 
   @Test func groupedDestinations() {
     for (query, page) in [("Border colour", "Indicator"), ("Window theme", "Theme"),
-                          ("Scratchpad", "Labs"), ("Developer mode", "Labs"),
+                          ("Scratchpad", "Experimental"), ("Developer mode", "Experimental"),
                           ("Auto-send", "Paste & send"), ("Delivery", "Paste & send"),
                           ("Advanced", "Diagnostics"), ("Cloud", "Transcription"),
                           ("Typing speed", "General"), ("Learn from corrections", "Text")] {

@@ -162,12 +162,12 @@ enum StatsSnapshot {
       restarts.page = .text
       save("settings-text-restarts", view: AnyView(SettingsView(model: restarts)), width: 560, height: 920)
       let tools = try UISettingsFixture().model()
-      tools.page = .labs
+      tools.page = .experimental
       tools.setDeveloperMode(true)
       tools.setScratchpadEnabled(true)
       tools.setLearnCorrections(true)
       tools.setScreenContextHints(true)
-      save("settings-labs-tools", view: AnyView(SettingsView(model: tools)), width: 560, height: 634)
+      save("settings-experimental-tools", view: AnyView(SettingsView(model: tools)), width: 560, height: 634)
       textSettings.setSidebarCollapsed(true)
       save("settings-text-compact", view: AnyView(SettingsView(model: textSettings)), width: 560, height: 420)
       for (name, model) in [("transcription-cohere", cohere), ("transcription-fast", fast),

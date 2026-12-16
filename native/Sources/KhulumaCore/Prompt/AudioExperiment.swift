@@ -1,6 +1,6 @@
 import Foundation
 
-/// No saved value or implicit default. Only a Labs action creates one.
+/// No saved value or implicit default. Only an Experimental action creates one.
 package enum AudioExperiment: String, CaseIterable, Sendable {
   case game = "Game mode"
   case whole = "Whole WAV"

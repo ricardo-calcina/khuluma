@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// The Settings tab's pages, in sidebar order.
 enum SettingsPage: String, CaseIterable, Identifiable {
-  case recording, transcription, text, delivery, snippets, indicator, theme, sounds, general, labs, diagnostics
+  case recording, transcription, text, delivery, snippets, indicator, theme, sounds, general, experimental, diagnostics
   var id: String { rawValue }
 
   var groupHeading: String? {
@@ -27,7 +27,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .snippets: "Snippets"
     case .indicator: "Indicator"
     case .theme: "Theme"
-    case .labs: "Labs"
+    case .experimental: "Experimental"
     case .diagnostics: "Diagnostics"
     case .delivery: "Paste & send"
     }
@@ -43,7 +43,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .snippets: "text.quote"
     case .indicator: "capsule"
     case .theme: "circle.lefthalf.filled"
-    case .labs: "flask"
+    case .experimental: "flask"
     case .diagnostics: "stethoscope"
     case .delivery: "paperplane"
     }
@@ -299,7 +299,7 @@ struct SettingsView: View {
     case .snippets: SnippetsSettingsView(preview: model.preview)
     case .indicator: indicator
     case .theme: theme
-    case .labs: labs
+    case .experimental: experimental
     case .diagnostics: diagnostics
     case .delivery: deliveryCard
     }

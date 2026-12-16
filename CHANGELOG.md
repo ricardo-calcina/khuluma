@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- Settings → Labs is now called Experimental, to keep it apart from the model-testing Khuluma Lab. Searching “Labs” still finds it.
 - Preview six recording indicators by hovering or focusing a tile. Click an edge on the miniature screen to position the indicator. Automatic holiday scenes shows when your usual style returns.
 - Find menu figures in General → Stats and audio retention in Diagnostics → Logging. Send delay also works when only an app rule enables Auto-send.
 

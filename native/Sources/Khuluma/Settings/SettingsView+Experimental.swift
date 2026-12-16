@@ -2,7 +2,7 @@ import KhulumaCore
 import SwiftUI
 
 extension SettingsView {
-  @ViewBuilder var labs: some View {
+  @ViewBuilder var experimental: some View {
     SettingsCard("Dictation tools") {
       SettingsRow("Scratchpad", note: "Draft before pasting. Originals stay in History. Edits expire on close. No Auto-send.", first: true) {
         Button("Open") { ScratchpadController.shared.show() }.disabled(model.preview)
