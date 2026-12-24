@@ -52,7 +52,38 @@ How each part works and why, moved from `README.md` `## Decisions` on 16 Dec 202
 - Smart cleanup safeguards (2026-12-12) preserve “like” in phrases such as “I do like that” and keep the correction in “not Tuesday, sorry, Wednesday” when deleting it would leave “not Wednesday”. Ambiguous corrections stay visible so the speaker can resolve them.
 - Spoken-time normalization (2026-12-08): `SpokenTimeFormatting` in `KhulumaCore` normalizes only meridiem-anchored times (`a.m.`/`p.m.`/`am`/`pm`) in `CleanupOutcome.formatted` after `SpokenFormatting` when cleanup or spoken formatting is enabled, leaving bare numbers, `raw`, and `TextPipeline.process` CLI parity fixtures untouched.
 
+## Where work runs
+
+| Where | What runs there |
+|---|---|
+| Amp orb (Linux) | Editing, git, the `vb` board, `./tests/ci.sh`, `python3 -B -m unittest discover -s labs`, and `uv run tests/test_prompt_nano_training.py`, which fetches its own pinned packages. No Swift: the package needs macOS frameworks. |
+| Mac satellite | The Swift suite, UI snapshots, ad-hoc test builds, and the app with private data. File transcription works too. |
+| Ricardo's MacBook Air | Signed installs, and checks that need his microphone, Accessibility permission, private speech models or Neural Engine. |
+
+**On a satellite** the default image has everything; install no packages. The mirrored copy arrives without `.git`, which `test-affected.sh` and the build script both need, so add it once per satellite. Your orb changes then show up as working-tree changes against `main`:
+
+```bash
+git init -q . && git remote add origin https://github.com/ricardo-calcina/khuluma.git
+git fetch -q origin main && git reset -q origin/main
+tools/test-affected.sh           # add --full for the whole suite (about 80 s from cold)
+```
+
+To build and open a test app (about 2 minutes):
+
+```bash
+tools/build-khuluma-app.sh --no-install --ad-hoc --allow-dirty --out ~/kh/Khuluma.app
+mkdir -m 700 ~/kh/run ~/kh/run/support ~/kh/run/logs
+open -n --env KHULUMA_SUPPORT_DIR="$HOME/kh/run/support" --env KHULUMA_LOG_DIR="$HOME/kh/run/logs" \
+  --env KHULUMA_DEFAULTS_SUITE=com.ricardo-nth.khuluma.satellite ~/kh/Khuluma.app
+```
+
+Answer the microphone prompt, then run `open ~/kh/Khuluma.app` to show the window. Use a path under your home folder, because the script refuses `/tmp`, which is a symlink on macOS. `--out` must not exist yet.
+
+`--ad-hoc` skips the certificate and only works with `--no-install`. An installed app always needs the certificate, which stays on the Air; never copy it or its key to a satellite. Don't use a satellite for transcription speed figures: it has no Neural Engine, and tests that need the private or Nano models skip there. Stop the satellite when you finish.
+
 ## Development Setup
+
+On your own Mac:
 
 ```bash
 git clone https://github.com/ricardo-calcina/khuluma.git
@@ -76,12 +107,12 @@ Pick work from the shared `vb` board (`vb tasks --label project=khuluma`) and co
 
 ## Validation Requirements
 
-Run the checks your change affects, not the whole suite. Do that with `tools/test-affected.sh`, the default for every agent and contributor:
+Run the checks your change affects, not the whole suite. Do that with `tools/test-affected.sh`, the default for every agent and contributor. It needs macOS, so from an orb run it on a satellite:
 
 ```bash
 tools/test-affected.sh --plan                     # what it would run, and why
 tools/test-affected.sh                            # run it: commits not on origin/main + working tree
-tools/test-affected.sh --paths <your files...>    # only these paths (use this in a shared checkout)
+tools/test-affected.sh --paths <your files...>    # only these paths (use this in the Air's shared checkout)
 tools/test-affected.sh --base <ref>               # diff against another ref
 ```
 
@@ -103,9 +134,9 @@ It prints each changed file, what it chose for it and why, then each step's time
 
 It fails safe: anything it can't place widens the set, never empties it. `OVERRIDES` at the top of `tools/test_affected.py` holds the links it can't derive (for example a test that reads repo files by path). Add one there when you find another. Swift steps build into the shared `native/.build` with half the cores, at low priority (`nice`, `taskpolicy -c utility`) and a 20-minute hard timeout that stops the whole process group, so the Mac stays usable. The snapshot render runs the just-built app with private support, log and defaults overrides under `native/.build`, so it never touches the daily app's data; the previous render moves to `native/.build/khuluma-snapshots.prev` for comparison. `--snapshot` adds the render to any run, `--no-snapshot` skips it and `--jobs N` (or `KHULUMA_JOBS`) sets the parallelism.
 
-**The full suite** is CI's job: `.github/workflows/swift.yml` runs it on every push to `main`. Run it locally (`tools/test-affected.sh --full`) only for `Package.swift` or cross-cutting changes, or before an install when CI isn't available. Compiling is most of the cost: the whole Swift test run takes about 10 s, while `swift build --build-tests` takes a minute or more. So the big saving comes from UI and docs changes, which skip building the tests.
+**The full suite** is CI's job: `.github/workflows/swift.yml` runs it on every push to `main`. Run it yourself (`tools/test-affected.sh --full`, on a satellite when you have one) only for `Package.swift` or cross-cutting changes, or before an install when CI isn't available. Compiling is most of the cost: the whole Swift test run takes about 10 s, while `swift build --build-tests` takes a minute or more. So the big saving comes from UI and docs changes, which skip building the tests.
 
-**One checkout, one `.build`.** Work in the main checkout and share `native/.build` (~1.4 GB); SwiftPM waits if another session is building. A git worktree needs its own `.build`, so use one only when two sessions must edit the same files (README, `## Decisions`).
+**On the Air: one checkout, one `.build`.** Work in the main checkout and share `native/.build` (~1.4 GB); SwiftPM waits if another session is building. A git worktree needs its own `.build`, so use one only when two sessions must edit the same files (README, `## Decisions`).
 
 Running Swift by hand: build first with `swift build --build-tests`, then `swift test --skip-build`, which avoids "TestingMacros not found". With the Command Line Tools toolchain, add `-Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing` to both.
 
@@ -113,7 +144,7 @@ Running Swift by hand: build first with `swift build --build-tests`, then `swift
 
 **Repo tool checks:** `./tests/ci.sh` syntax-checks `tools/*.sh` and runs `tests/test_app_build_helpers.py` and `tests/test_test_affected.py`; `.github/workflows/ci.yml` runs it on every push.
 
-**Runtime changes** need a real-use check when installing or restarting the daily app is authorized. These commands change the installed app; they are not required for every task or documentation edit:
+**Runtime changes** need a real-use check on the Air when installing or restarting the daily app is authorized. These commands change the installed app; they are not required for every task or documentation edit:
 
 ```bash
 tools/build-khuluma-app.sh      # waits for a take in progress, then relaunches Khuluma

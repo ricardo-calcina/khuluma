@@ -16,7 +16,8 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 - Rollback: build 701 (`c0543eb`, same features in the earlier card order) is the signed `previous.app` under `~/Applications/.khuluma-app.*/`; a verified ZIP of build 665 is in the private 15 Dec handoff. Turning off **Settings → Transcription → Faster local models** restores the standard models (keep Nano's original `q8` files).
 - Not yet checked by hand: Experimental delivery's microphone, Accessibility, attachment upload and file-only Send in a real T3 conversation.
 - Private archive verification (Drive links, SHA-256 values, cleanup audit) is in `handoff/prompt-lab/December 15/`.
-- Pick up: installed locally · next: Ricardo dictates in T3 Code with a brand name on screen and checks `hints: … near=` in app.log (#4326), then tries Game mode (#4114) and Whole WAV (#4116) · branch: main.
+- Development runs from Amp orbs and Mac satellites: on 24 Dec 2026 the full Swift suite passed on a satellite and an ad-hoc test build opened there with private data. See [Where work runs](CONTRIBUTING.md#where-work-runs).
+- Pick up: installed on the Air · next: Ricardo dictates in T3 Code with a brand name on screen and checks `hints: … near=` in app.log (#4326), then tries Game mode (#4114) and Whole WAV (#4116) · branch: main.
 - Other work remains on `vb tasks proj/khuluma`, including experimental target routing (#2893). Ricardo’s checks are on `proj/waiting-on-ricardo` with the `project=khuluma` label. Further model training, optimisation and permanent mode design are deferred.
 
 ## Decisions
@@ -37,6 +38,7 @@ Current truth only. The detail, dates and evidence behind each line are in [CONT
 - Screen text is read only through Accessibility when it is already allowed, and is never logged, stored or sent.
 - Settings follows `design/settings/r2-grouped.html`, the recording HUD's styles and states are on `design/hud/index.html`, and [DESIGN.md](DESIGN.md) is the design system.
 - Not doing: unloading the speech model when idle, trimming the 150 ms delivery gap, pausing other apps instead of muting, in-model vocabulary boosting (parked), and Hex's cross-platform, meetings, Annotate, API/SDK and TypeScript config.
+- Work happens in Amp orbs and Mac satellites; the MacBook Air is for signed installs and checks that need its microphone, permissions, private models or Neural Engine. The signing certificate never leaves it, and ad-hoc builds can't be installed.
 - Identity: the native Mac look; name Khuluma, bundle `com.ricardo-nth.khuluma` with a dedicated local signing identity.
 - Distribution: a notarised .dmg from khuluma.app with Sparkle, no Homebrew cask; Mac App Store parked.
 
