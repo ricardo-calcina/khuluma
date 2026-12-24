@@ -355,6 +355,12 @@ def main() -> int:
         assert all(event["args"][event["args"].index("--sign") + 1] == HASH_A for event in signatures), "signing did not select exact hash"
         assert list((root / "tmp").glob("khuluma-app-build.*")), "build workspace was not retained"
 
+    def ad_hoc_bundle(root, output, events, result):
+        assert inspect_bundle(output) == "new", "new output was not published"
+        signers = [event["args"][event["args"].index("--sign") + 1] for event in events
+                   if event["command"] == "codesign" and event["args"][0] == "--force"]
+        assert signers == ["-"] * 3, "ad-hoc build used another signer: " + repr(signers)
+
     def rejected_before_build(root, output, events, result):
         assert not any(event["command"] == "swift" for event in events), "rejection happened after Swift seam"
         assert not output.exists() or output.is_symlink() or inspect_bundle(output) == "original", "rejected output changed"
@@ -459,6 +465,9 @@ def main() -> int:
     case("preview-old-name-rejected", identity=OLD_NAME, expected=1, verify=rejected_before_build)
     case("preview-old-hash-rejected", identity=HASH_OLD, settings={"identities": f' 1) {HASH_OLD} "{OLD_NAME}"'}, expected=1, verify=rejected_before_build)
     case("preview-ad-hoc-rejected", identity="-", expected=1, verify=rejected_before_build)
+    case("preview-ad-hoc-flag-without-certificate", extra_args=("--ad-hoc",), settings={"identities": "0 identities found"}, verify=ad_hoc_bundle)
+    case("preview-ad-hoc-daily-path-rejected", output_kind="daily", extra_args=("--ad-hoc",), expected=1, verify=rejected_before_build)
+    case("install-ad-hoc-flag-rejected", mode="install", existing="com.ricardo-nth.khuluma", extra_args=("--ad-hoc",), expected=1, verify=rejected_before_build)
     case("preview-needs-explicit-output", explicit_out=False, expected=1, verify=rejected_before_build)
     case("preview-daily-path-rejected", output_kind="daily", expected=1, verify=rejected_before_build)
     case("preview-existing-output-rejected", existing="com.ricardo-nth.khuluma", expected=1, verify=rejected_before_build)

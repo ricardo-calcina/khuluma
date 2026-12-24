@@ -13,7 +13,8 @@ OUT="$HOME/Applications/Khuluma.app"
 INSTALL=1
 EXPLICIT_OUT=0
 ALLOW_DIRTY=0
-usage() { echo "usage: $0 [--out PATH.app] [--no-install] [--identity NAME] [--allow-dirty]" >&2; }
+AD_HOC=0
+usage() { echo "usage: $0 [--out PATH.app] [--no-install] [--identity NAME | --ad-hoc] [--allow-dirty]" >&2; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --out|--identity)
@@ -22,11 +23,15 @@ while [[ $# -gt 0 ]]; do
       if [[ "$option" == --out ]]; then OUT="$1"; EXPLICIT_OUT=1; else IDENTITY="$1"; fi ;;
     --no-install) INSTALL=0 ;;
     --allow-dirty) ALLOW_DIRTY=1 ;;
+    --ad-hoc) AD_HOC=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage; exit 2 ;;
   esac
   shift
 done
+# Test builds on a Mac without the certificate (CONTRIBUTING.md, "Where work
+# runs"). Never for an install: macOS permissions follow the signing identity.
+[[ "$AD_HOC" == 0 || "$INSTALL" == 0 ]] || { echo "--ad-hoc requires --no-install" >&2; exit 2; }
 APP_ICON="$ROOT/assets/icons/app/Khuluma.icns"
 APP_CATALOG="$ROOT/assets/icons/app/Assets.car"
 MENU_ICON="$ROOT/assets/icons/menu-bar/khuluma-menu-template.pdf"
@@ -107,6 +112,10 @@ if os.path.realpath(output) in {os.path.realpath(path) for path in protected}:
 PY
 fi
 [[ "$IDENTITY" != - && "$IDENTITY" != "Lowkey Local Code Signing" ]] || { echo "Select the new Khuluma signing identity; the legacy certificate is retained for rollback." >&2; exit 2; }
+if [[ "$AD_HOC" == 1 ]]; then
+  IDENTITY="ad-hoc, test build only"
+  IDENTITY_HASH=-
+else
 # find-identity requires a usable private key, unlike find-certificate. Signing
 # fails closed; ad-hoc output cannot silently become an accepted installation.
 identity_listing="$(security find-identity -p codesigning "$KEYCHAIN")"
@@ -130,6 +139,7 @@ if len(found) != 1:
     raise SystemExit("Signing identity missing or ambiguous; see tools/make-signing-identity.sh")
 print(next(iter(found)))
 ' "$IDENTITY")" || exit 2
+fi
 
 bundle_executable() { plutil -extract CFBundleExecutable raw -o - "$1/Contents/Info.plist"; }
 verify_existing_bundle() {
