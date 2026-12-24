@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Amp orb setup: installs what ./tests/ci.sh needs on a fresh Debian 12 orb.
-# Idempotent; a warm orb only runs the command checks below.
+# Amp orb setup: installs what ./tests/ci.sh and the uv-run tests need. The app
+# itself builds and tests on a Mac satellite (CONTRIBUTING.md, "Where work runs").
+# Safe to run again, including in an orb that has already joined the board.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -27,16 +28,20 @@ else
   echo "all present"
 fi
 
+# The model-training tests declare pinned Python packages that uv fetches.
+if ! command -v uv >/dev/null 2>&1; then
+  step "Installing uv"
+  curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+fi
+
 step "Writing orb agent notes"
 mkdir -p "$HOME/.config/amp"
 cat >"$HOME/.config/amp/AGENTS.md" <<'NOTES'
 # Orb notes (Khuluma)
 
-- Linux orb: `./tests/ci.sh` is the validation that runs here (bash + python3): the
-  repo tool checks only.
-- The Swift package (`native/`, Khuluma, KhulumaDaemonKit) targets macOS 14 only
-  (AppKit, CoreML). `swift test` and `tools/build-khuluma-app.sh` cannot run in the orb;
-  rely on the `Swift` GitHub workflow (macos-latest) for those.
+- The orb runs the repo tool checks (`./tests/ci.sh`). The Swift package needs macOS:
+  test and build it on this thread's Mac satellite.
+- Commands and limits: `CONTRIBUTING.md`, "Where work runs".
 NOTES
 
 step "Done in ${SECONDS}s"
@@ -82,4 +87,8 @@ if ! command -v tailscale >/dev/null 2>&1; then
     sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tailscale
   )
 fi
-sudo systemctl disable --now tailscaled.service
+# Leave it running if .agents/resume has already joined: stopping it here would
+# cut a live orb off from the board.
+if ! systemctl is-active --quiet tailscaled.service; then
+  sudo systemctl disable tailscaled.service
+fi
