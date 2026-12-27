@@ -34,43 +34,14 @@ struct TakeLogTests {
 }
 
 struct TakeDaemonStateTests {
-  private func status(loaded: Bool = true, active: Int? = 0, pid: Int? = 1) -> DaemonStatus {
-    DaemonStatus(version: "0.3.0", pid: pid, generation: "g",
-                 modelLoaded: loaded ? .init(path: "/m", version: "v3") : nil, activeRequests: active)
-  }
-
-  @Test func classifiesTheDaemonAtStop() {
-    func classify(_ status: DaemonStatus?) -> TakeDaemonState {
-      TakeDaemonState.classify(status, modelPath: "/m", modelVersion: "v3")
-    }
-    #expect(classify(status()) == .warm)
-    #expect(classify(status(active: 1)) == .contended)
-    #expect(classify(status(loaded: false)) == .cold)
-    #expect(classify(nil) == .cold)
-    // Before 0.3.0 a daemon reports neither its pid nor its model.
-    #expect(classify(DaemonStatus(version: "0.2.0")) == .unknown)
-    #expect(TakeDaemonState.classify(status(), modelPath: "/m", modelVersion: "v2") == .cold)
-  }
-
-  @Test func probeSettlesOnTheFirstAnswer() {
-    let probe = TakeProbe { self.status() }
-    #expect(probe.state(waiting: 5, modelPath: "/m", modelVersion: "v3") == .warm)
-    #expect(probe.waitedMs < 5000)
-  }
-
-  @Test func lateProbeIsUnknownAndStaysSo() {
-    let release = DispatchSemaphore(value: 0)
-    let answered = DispatchSemaphore(value: 0)
-    let probe = TakeProbe {
-      release.wait()
-      defer { answered.signal() }
-      return self.status()
-    }
-    #expect(probe.state(waiting: 0.01, modelPath: "/m", modelVersion: "v3") == .unknown)
-    release.signal()
-    answered.wait()
-    // The answer came after the take's request was sent: still unknown.
-    #expect(probe.state(waiting: 1, modelPath: "/m", modelVersion: "v3") == .unknown)
+  @Test func parsesServerReportedDaemonStates() {
+    #expect(TakeDaemonState.parse("warm") == .warm)
+    #expect(TakeDaemonState.parse("cold") == .cold)
+    #expect(TakeDaemonState.parse("contended") == .contended)
+    #expect(TakeDaemonState.parse("unknown") == .unknown)
+    #expect(TakeDaemonState.parse(nil) == .unknown)
+    #expect(TakeDaemonState.parse("unexpected") == .unknown)
+    #expect(TakeDaemonState.parse("") == .unknown)
   }
 }
 
@@ -116,6 +87,34 @@ struct TranscriberTimingTests {
     let result = try NativeTranscriber(settings: settings).transcribe(samples: [0.1]) { _, _ in "x" }
     #expect(result.timings.passes.map(\.flow) == ["inline"])
     #expect(result.timings.pass("inline")?.daemonMs == nil)
+    #expect(result.timings.daemonState == nil)
+  }
+
+  @Test func recordsInlineDaemonStateWithoutLettingTailOverwriteIt() throws {
+    let samples = [Float](repeating: 0, count: 16_000 * 13)
+    let pcmResult = try NativeTranscriber(settings: settings).transcribeTimed(
+      samples: samples,
+      pcmPasses: { _, flow in
+        NativeTranscriber.Pass(
+          text: flow == "inline" ? "full" : "tail",
+          daemonMs: 10,
+          daemonState: flow == "inline" ? "cold" : "warm")
+      },
+      wavFallback: { _, _ in
+        Issue.record("unexpected wav fallback")
+        return NativeTranscriber.Pass(text: "")
+      })
+    #expect(pcmResult.timings.daemonState == "cold")
+
+    let wavResult = try NativeTranscriber(settings: settings).transcribeTimed(
+      samples: samples,
+      passes: { _, flow in
+        NativeTranscriber.Pass(
+          text: flow == "inline" ? "full" : "tail",
+          daemonMs: 10,
+          daemonState: flow == "inline" ? "contended" : "warm")
+      })
+    #expect(wavResult.timings.daemonState == "contended")
   }
 }
 

@@ -121,6 +121,10 @@ public struct DaemonResponse: Codable, Sendable, Equatable {
   /// Word spans as [startMs, endMs] in the WAV (transcribe only; since
   /// 0.4.0). Omitted when the model gave no timings.
   public let wordSpansMs: [[Int]]?
+  /// Daemon's state at the instant this transcribe request arrived
+  /// ("warm", "contended", or "cold"; since 0.5.0). Replaces the client's
+  /// pre-flight ping socket.
+  public let daemonState: String?
 
   public struct LoadedModel: Codable, Sendable, Equatable {
     public let path: String
@@ -146,7 +150,8 @@ public struct DaemonResponse: Codable, Sendable, Equatable {
     pid: Int? = nil,
     generation: String? = nil,
     modelLoaded: LoadedModel? = nil,
-    wordSpansMs: [[Int]]? = nil
+    wordSpansMs: [[Int]]? = nil,
+    daemonState: String? = nil
   ) {
     self.id = id
     self.ok = ok
@@ -162,6 +167,7 @@ public struct DaemonResponse: Codable, Sendable, Equatable {
     self.generation = generation
     self.modelLoaded = modelLoaded
     self.wordSpansMs = wordSpansMs
+    self.daemonState = daemonState
   }
 
   /// Reads every field strictly except `word_spans_ms`: a metric only, so
@@ -182,6 +188,7 @@ public struct DaemonResponse: Codable, Sendable, Equatable {
     generation = try c.decodeIfPresent(String.self, forKey: .generation)
     modelLoaded = try c.decodeIfPresent(LoadedModel.self, forKey: .modelLoaded)
     wordSpansMs = (try? c.decodeIfPresent([[Int]].self, forKey: .wordSpansMs)) ?? nil
+    daemonState = try c.decodeIfPresent(String.self, forKey: .daemonState)
   }
 
   public static func failure(id: String, code: String, message: String) -> DaemonResponse {
@@ -203,6 +210,7 @@ public struct DaemonResponse: Codable, Sendable, Equatable {
     case generation
     case modelLoaded = "model_loaded"
     case wordSpansMs = "word_spans_ms"
+    case daemonState = "daemon_state"
   }
 }
 

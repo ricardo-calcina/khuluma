@@ -33,10 +33,6 @@ final class TakePipeline {
     self.onUnreachable = onUnreachable
   }
 
-  /// How long a take waits, after WAV prep, for the ping that tags it
-  /// warm/cold/contended before sending its own request.
-  private static let probeWait: TimeInterval = 0.05
-
   /// Parakeet runs far faster than real time; allow a cold model load.
   static func timeout(_ transcription: TranscriptionSettings, sampleCount: Int) -> TimeInterval {
     min(transcription.maxTimeout, 30 + 2 * Double(sampleCount) / Double(AudioPrep.sampleRate))
@@ -53,9 +49,6 @@ final class TakePipeline {
     let startedAt = monotonicMs()
 
     let client = DaemonClient(socketPath: transcription.socketPath)
-    let modelVersion = transcription.modelVersion ?? "v3"
-    let probe = TakeProbe { client.status(timeout: DaemonSupervisor.probeTimeout) }
-    let probeState = { probe.state(waiting: Self.probeWait, modelPath: modelPath, modelVersion: modelVersion) }
     // The take's one log line: transcript-free, for tools/khuluma-report.sh.
     func logTake(_ outcome: String, endedAt: Double, transcribed: NativeTranscriber.Result? = nil,
                  _ extra: (inout TakeLog) -> Void = { _ in }) {
@@ -63,16 +56,22 @@ final class TakePipeline {
       line.add("path", "native")
       line.add("model", transcription.modelLabel)
       line.add("outcome", outcome)
-      line.add("state", probeState().rawValue)
+      let daemonState: TakeDaemonState
+      if let raw = transcribed?.timings.daemonState {
+        daemonState = TakeDaemonState.parse(raw)
+      } else if livePrefix != nil, transcribed?.timings.passes.isEmpty == true {
+        daemonState = .warm
+      } else {
+        daemonState = .unknown
+      }
+      line.add("state", daemonState.rawValue)
       line.add("record", recordMs)
       line.add("total", ms: endedAt - stopAt)
       line.add("queue", ms: startedAt - stopAt)
       if let timings = transcribed?.timings {
         line.add("prep", ms: timings.prepMs)
-        line.add("probe", ms: probe.waitedMs)
         if let full = timings.pass("inline") {
-          // The probe wait happens inside the first pass's timing.
-          line.add("full", ms: full.elapsedMs - probe.waitedMs)
+          line.add("full", ms: full.elapsedMs)
           line.add("full_daemon", full.daemonMs)
         }
         line.add("tail_window", transcribed?.tailRescueMs)
@@ -152,8 +151,6 @@ final class TakePipeline {
           try NativeTranscriber(settings: settings).transcribeTimed(
             samples: Array(samples[from...]),
             pcmPasses: { pcm, flow in
-              // Tag the take before its own request can count as contention.
-              if flow == "inline" { _ = probeState() }
               let pass = try client.transcribePass(
                 samples: pcm, language: transcription.language, flow: flow,
                 modelPath: modelPath, modelVersion: transcription.modelVersion, timeout: timeout)
@@ -161,7 +158,6 @@ final class TakePipeline {
               return pass
             },
             wavFallback: { wav, flow in
-              if flow == "inline" { _ = probeState() }
               let pass = try client.transcribePass(
                 wav: wav, language: transcription.language, flow: flow,
                 modelPath: modelPath, modelVersion: transcription.modelVersion, timeout: timeout)
@@ -199,6 +195,7 @@ final class TakePipeline {
             result = try pass(from: covered, spans: tailSpans, settings: transcription)
             result.timings.prepMs += prior.prepMs
             result.timings.passes += prior.passes
+            result.timings.daemonState = prior.daemonState ?? result.timings.daemonState
             let joined = LiveTranscript.join(livePrefix.parts + [
               .init(text: result.transcript, wordSpansMs: tailSpans.value, startMs: coveredMs)])
             result.transcript = joined.text
@@ -215,15 +212,12 @@ final class TakePipeline {
         transcribed = try NativeTranscriber(settings: transcription, keepWAV: transcription.keepLogs).transcribeTimed(
           samples: samples,
           pcmPasses: { pcm, flow in
-            // Tag the take before its own request can count as contention.
-            if flow == "inline" { _ = probeState() }
-            return try client.transcribePass(
+            try client.transcribePass(
               samples: pcm, language: transcription.language, flow: flow, modelPath: modelPath,
               modelVersion: transcription.modelVersion, timeout: timeout)
           },
           wavFallback: { wav, flow in
-            if flow == "inline" { _ = probeState() }
-            return try client.transcribePass(
+            try client.transcribePass(
               wav: wav, language: transcription.language, flow: flow, modelPath: modelPath,
               modelVersion: transcription.modelVersion, timeout: timeout)
           }

@@ -85,7 +85,7 @@ public struct DaemonClient: Sendable {
     }
     guard let text = response.text else { throw ClientError.protocolError("missing transcript") }
     return NativeTranscriber.Pass(text: text, daemonMs: response.durationMs,
-                                  wordSpansMs: response.wordSpansMs)
+                                  wordSpansMs: response.wordSpansMs, daemonState: response.daemonState)
   }
 
   /// Transcribes raw 16 kHz mono Float32 PCM directly over the Unix socket,
@@ -106,7 +106,7 @@ public struct DaemonClient: Sendable {
     }
     guard let text = response.text else { throw ClientError.protocolError("missing transcript") }
     return NativeTranscriber.Pass(text: text, daemonMs: response.durationMs,
-                                  wordSpansMs: response.wordSpansMs)
+                                  wordSpansMs: response.wordSpansMs, daemonState: response.daemonState)
   }
 
   /// One request; reconnects once if the socket was unreachable.

@@ -21,11 +21,14 @@ public struct NativeTranscriber: Sendable {
     public let daemonMs: Int?
     /// Word spans [startMs, endMs] in the WAV; nil from daemons before 0.4.0.
     public let wordSpansMs: [[Int]]?
+    /// Daemon state at request entry ("warm", "contended", "cold"); nil from daemons before 0.5.0.
+    public let daemonState: String?
 
-    public init(text: String, daemonMs: Int? = nil, wordSpansMs: [[Int]]? = nil) {
+    public init(text: String, daemonMs: Int? = nil, wordSpansMs: [[Int]]? = nil, daemonState: String? = nil) {
       self.text = text
       self.daemonMs = daemonMs
       self.wordSpansMs = wordSpansMs
+      self.daemonState = daemonState
     }
   }
 
@@ -41,6 +44,8 @@ public struct NativeTranscriber: Sendable {
     /// Converting, padding and writing the WAVs.
     public var prepMs: Double = 0
     public var passes: [PassTiming] = []
+    /// Daemon state reported on the first `"inline"` pass, or nil when absent.
+    public var daemonState: String? = nil
 
     public init() {}
 
@@ -150,7 +155,12 @@ public struct NativeTranscriber: Sendable {
       _ = lap()
       do {
         let pass = try transcribePCM(pcm, flow)
-        if flow == "inline" { inlineSpans = pass.wordSpansMs } else { tailSpans = pass.wordSpansMs }
+        if flow == "inline" {
+          inlineSpans = pass.wordSpansMs
+          if timings.daemonState == nil { timings.daemonState = pass.daemonState }
+        } else {
+          tailSpans = pass.wordSpansMs
+        }
         timings.passes.append(.init(flow: flow, elapsedMs: lap(), daemonMs: pass.daemonMs))
         return pass.text
       } catch {
@@ -227,7 +237,12 @@ public struct NativeTranscriber: Sendable {
       _ = lap()
       do {
         let pass = try transcribe(url, flow)
-        if flow == "inline" { inlineSpans = pass.wordSpansMs } else { tailSpans = pass.wordSpansMs }
+        if flow == "inline" {
+          inlineSpans = pass.wordSpansMs
+          if timings.daemonState == nil { timings.daemonState = pass.daemonState }
+        } else {
+          tailSpans = pass.wordSpansMs
+        }
         timings.passes.append(.init(flow: flow, elapsedMs: lap(), daemonMs: pass.daemonMs))
         return pass.text
       } catch {

@@ -43,6 +43,7 @@ public actor TranscriptionService: DaemonRequestHandling {
       )
     }
 
+    let priorActive = activeRequests
     activeRequests += 1
     defer { activeRequests -= 1 }
 
@@ -68,12 +69,16 @@ public actor TranscriptionService: DaemonRequestHandling {
       case .transcribe:
         let result: TranscriptionResult
         let modelVersion: String
+        let stateAtEntry: String
         if let samples = pcmSamples {
           guard !samples.isEmpty else {
             throw DaemonServiceError.invalidRequest("empty pcm payload")
           }
           let (modelURL, resolvedVersion) = try resolveModelRequest(request)
           modelVersion = resolvedVersion
+          stateAtEntry = Self.classifyState(
+            loaded: loadedModel(), requestedPath: request.modelPath,
+            modelVersion: modelVersion, priorActive: priorActive)
           result = try await engine.transcribe(
             samples: samples, modelURL: modelURL, modelVersion: modelVersion,
             language: request.language, requestedPath: request.modelPath)
@@ -87,6 +92,9 @@ public actor TranscriptionService: DaemonRequestHandling {
           }
           let (modelURL, resolvedVersion) = try resolveModelRequest(request)
           modelVersion = resolvedVersion
+          stateAtEntry = Self.classifyState(
+            loaded: loadedModel(), requestedPath: request.modelPath,
+            modelVersion: modelVersion, priorActive: priorActive)
           result = try await engine.transcribe(
             audioURL: wavURL, modelURL: modelURL, modelVersion: modelVersion,
             language: request.language, requestedPath: request.modelPath)
@@ -98,7 +106,8 @@ public actor TranscriptionService: DaemonRequestHandling {
           engine: DaemonInfo.engineName(forModelVersion: modelVersion),
           model: result.model,
           durationMs: result.durationMs,
-          wordSpansMs: result.wordSpansMs
+          wordSpansMs: result.wordSpansMs,
+          daemonState: stateAtEntry
         )
       }
     } catch let error as DaemonServiceError {
@@ -111,6 +120,19 @@ public actor TranscriptionService: DaemonRequestHandling {
   /// What the engine holds right now (set when a load commits).
   private func loadedModel() -> DaemonResponse.LoadedModel? {
     engine.loadedModel.map { DaemonResponse.LoadedModel(path: $0.path, version: $0.version) }
+  }
+
+  /// Classifies whether a request arrived warm, contended, or cold without an
+  /// extra client-side ping socket.
+  static func classifyState(
+    loaded: DaemonResponse.LoadedModel?, requestedPath: String?,
+    modelVersion: String, priorActive: Int
+  ) -> String {
+    guard let loaded, let requestedPath,
+          loaded.path == requestedPath, loaded.version == modelVersion else {
+      return "cold"
+    }
+    return priorActive > 0 ? "contended" : "warm"
   }
 
   private func resolveModelRequest(_ request: DaemonRequest) throws -> (URL, String) {

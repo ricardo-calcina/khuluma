@@ -88,6 +88,29 @@ struct ProtocolTests {
     #expect(throws: DaemonServiceError.self) { try ASREngine.parseModelVersion("v9") }
     _ = try ASREngine.parseModelVersion("V3")
   }
+
+  @Test func daemonStateRoundTripsAsSnakeCaseAndStaysOptional() throws {
+    let plain = String(decoding: try JSONEncoder().encode(DaemonResponse(id: "a", ok: true, text: "hi")), as: UTF8.self)
+    #expect(!plain.contains("daemon_state"))
+
+    let tagged = DaemonResponse(id: "a", ok: true, text: "hi", daemonState: "warm")
+    let data = try JSONEncoder().encode(tagged)
+    #expect(String(decoding: data, as: UTF8.self).contains(#""daemon_state":"warm""#))
+    #expect(try JSONDecoder().decode(DaemonResponse.self, from: data) == tagged)
+
+    let older = try JSONDecoder().decode(DaemonResponse.self, from: Data(#"{"id":"a","ok":true,"text":"hi"}"#.utf8))
+    #expect(older.daemonState == nil)
+  }
+
+  @Test func classifiesRequestEntryState() {
+    let loaded = DaemonResponse.LoadedModel(path: "/models/v3", version: "v3")
+    #expect(TranscriptionService.classifyState(loaded: loaded, requestedPath: "/models/v3", modelVersion: "v3", priorActive: 0) == "warm")
+    #expect(TranscriptionService.classifyState(loaded: loaded, requestedPath: "/models/v3", modelVersion: "v3", priorActive: 1) == "contended")
+    #expect(TranscriptionService.classifyState(loaded: nil, requestedPath: "/models/v3", modelVersion: "v3", priorActive: 0) == "cold")
+    #expect(TranscriptionService.classifyState(loaded: loaded, requestedPath: "/models/other", modelVersion: "v3", priorActive: 0) == "cold")
+    #expect(TranscriptionService.classifyState(loaded: loaded, requestedPath: "/models/v3", modelVersion: "v2", priorActive: 0) == "cold")
+    #expect(TranscriptionService.classifyState(loaded: loaded, requestedPath: nil, modelVersion: "v3", priorActive: 0) == "cold")
+  }
 }
 
 struct SerialGateTests {
