@@ -534,6 +534,67 @@ final class CohereNanoRunner: @unchecked Sendable {
     }
   }
 
+  /// Reusable Core ML input provider for `decodeGreedy`: avoids allocating a
+  /// dictionary, interpolated cache keys, `MLFeatureValue` wrappers and an
+  /// `MLDictionaryFeatureProvider` on every autoregressive token step.
+  private final class GreedyDecoderInputs: NSObject, MLFeatureProvider {
+    let featureNames: Set<String>
+    let inputId: MLFeatureValue
+    let positionId: MLFeatureValue
+    let encoderHidden: MLFeatureValue
+    let crossMask: MLFeatureValue
+    var attentionMask: MLFeatureValue
+    var kCaches: [MLFeatureValue]
+    var vCaches: [MLFeatureValue]
+    private let cacheIndices: [String: (isKey: Bool, layer: Int)]
+
+    init(
+      inputId: MLFeatureValue,
+      positionId: MLFeatureValue,
+      encoderHidden: MLFeatureValue,
+      crossMask: MLFeatureValue,
+      attentionMask: MLFeatureValue,
+      kCaches: [MLFeatureValue],
+      vCaches: [MLFeatureValue]
+    ) {
+      self.inputId = inputId
+      self.positionId = positionId
+      self.encoderHidden = encoderHidden
+      self.crossMask = crossMask
+      self.attentionMask = attentionMask
+      self.kCaches = kCaches
+      self.vCaches = vCaches
+      var names: Set<String> = [
+        "input_id", "position_id", "encoder_hidden_states", "cross_attention_mask", "attention_mask",
+      ]
+      var indices: [String: (isKey: Bool, layer: Int)] = [:]
+      indices.reserveCapacity(kCaches.count * 2)
+      for i in 0..<kCaches.count {
+        let kName = "k_cache_\(i)"
+        let vName = "v_cache_\(i)"
+        names.insert(kName)
+        names.insert(vName)
+        indices[kName] = (true, i)
+        indices[vName] = (false, i)
+      }
+      self.featureNames = names
+      self.cacheIndices = indices
+    }
+
+    func featureValue(for featureName: String) -> MLFeatureValue? {
+      switch featureName {
+      case "input_id": return inputId
+      case "position_id": return positionId
+      case "encoder_hidden_states": return encoderHidden
+      case "cross_attention_mask": return crossMask
+      case "attention_mask": return attentionMask
+      default:
+        guard let slot = cacheIndices[featureName] else { return nil }
+        return slot.isKey ? kCaches[slot.layer] : vCaches[slot.layer]
+      }
+    }
+  }
+
   private func decodeGreedy(
     decoder: MLModel,
     encoderHidden: MLMultiArray,
@@ -561,9 +622,20 @@ final class CohereNanoRunner: @unchecked Sendable {
     let hiddenValue = MLFeatureValue(multiArray: encoderHidden)
     let crossMaskValue = MLFeatureValue(multiArray: crossMask)
     let staticSelfMaskValue = selfMask.map { MLFeatureValue(multiArray: $0) }
+    let initialSelfMask = staticSelfMaskValue ?? crossMaskValue
 
-    var kCaches = initialK
-    var vCaches = initialV
+    let provider = GreedyDecoderInputs(
+      inputId: inputIdValue,
+      positionId: posIdValue,
+      encoderHidden: hiddenValue,
+      crossMask: crossMaskValue,
+      attentionMask: initialSelfMask,
+      kCaches: initialK.map { MLFeatureValue(multiArray: $0) },
+      vCaches: initialV.map { MLFeatureValue(multiArray: $0) }
+    )
+    let kOutNames = (0..<numLayers).map { "k_cache_\($0)_out" }
+    let vOutNames = (0..<numLayers).map { "v_cache_\($0)_out" }
+
     var outputTokens: [Int] = []
     outputTokens.reserveCapacity(min(effectiveMax, 128))
     var currentToken = prompt[0]
@@ -573,50 +645,40 @@ final class CohereNanoRunner: @unchecked Sendable {
       inPtr[0] = Int32(currentToken)
       posPtr[0] = Int32(step)
 
-      let selfMaskValue: MLFeatureValue
-      if let selfMask, let staticSelfMaskValue {
-        Self.clearMaskSlot(selfMask, at: step)
-        selfMaskValue = staticSelfMaskValue
-      } else {
-        let dyn = try MLMultiArray(shape: [1, 1, 1, NSNumber(value: step + 1)], dataType: dtype)
-        Self.zeroFill(dyn)
-        selfMaskValue = MLFeatureValue(multiArray: dyn)
-      }
+      let finished: Bool = try autoreleasepool {
+        if let selfMask, let staticSelfMaskValue {
+          Self.clearMaskSlot(selfMask, at: step)
+          provider.attentionMask = staticSelfMaskValue
+        } else {
+          let dyn = try MLMultiArray(shape: [1, 1, 1, NSNumber(value: step + 1)], dataType: dtype)
+          Self.zeroFill(dyn)
+          provider.attentionMask = MLFeatureValue(multiArray: dyn)
+        }
 
-      var inputs: [String: MLFeatureValue] = [
-        "input_id": inputIdValue,
-        "position_id": posIdValue,
-        "encoder_hidden_states": hiddenValue,
-        "cross_attention_mask": crossMaskValue,
-        "attention_mask": selfMaskValue,
-      ]
-      for i in 0..<numLayers {
-        inputs["k_cache_\(i)"] = MLFeatureValue(multiArray: kCaches[i])
-        inputs["v_cache_\(i)"] = MLFeatureValue(multiArray: vCaches[i])
-      }
+        let out = try decoder.prediction(from: provider)
 
-      let provider = try MLDictionaryFeatureProvider(dictionary: inputs)
-      let out = try decoder.prediction(from: provider)
+        // Prompt-feeding steps before the last prompt token discard logits;
+        // only advance the KV caches.
+        if step < prompt.count - 1 {
+          try updateCaches(from: out, kOutNames: kOutNames, vOutNames: vOutNames, provider: provider)
+          currentToken = prompt[step + 1]
+          return false
+        }
 
-      // Prompt-feeding steps before the last prompt token discard logits;
-      // only advance the KV caches.
-      if step < prompt.count - 1 {
-        try updateCaches(from: out, numLayers: numLayers, kCaches: &kCaches, vCaches: &vCaches)
-        currentToken = prompt[step + 1]
-        continue
-      }
+        guard let logits = out.featureValue(for: "logits")?.multiArrayValue else {
+          throw CohereAsrError.decodingFailed("Decoder output missing 'logits'")
+        }
+        let nextToken = Self.argmax(logits)
+        if nextToken == CohereAsrConfig.SpecialTokens.eosToken {
+          return true
+        }
+        outputTokens.append(nextToken)
 
-      guard let logits = out.featureValue(for: "logits")?.multiArrayValue else {
-        throw CohereAsrError.decodingFailed("Decoder output missing 'logits'")
+        try updateCaches(from: out, kOutNames: kOutNames, vOutNames: vOutNames, provider: provider)
+        currentToken = nextToken
+        return false
       }
-      let nextToken = Self.argmax(logits)
-      if nextToken == CohereAsrConfig.SpecialTokens.eosToken {
-        break
-      }
-      outputTokens.append(nextToken)
-
-      try updateCaches(from: out, numLayers: numLayers, kCaches: &kCaches, vCaches: &vCaches)
-      currentToken = nextToken
+      if finished { break }
     }
 
     return outputTokens
@@ -624,18 +686,20 @@ final class CohereNanoRunner: @unchecked Sendable {
 
   private func updateCaches(
     from output: MLFeatureProvider,
-    numLayers: Int,
-    kCaches: inout [MLMultiArray],
-    vCaches: inout [MLMultiArray]
+    kOutNames: [String],
+    vOutNames: [String],
+    provider: GreedyDecoderInputs
   ) throws {
-    for i in 0..<numLayers {
-      guard let kOut = output.featureValue(for: "k_cache_\(i)_out")?.multiArrayValue,
-            let vOut = output.featureValue(for: "v_cache_\(i)_out")?.multiArrayValue
+    for i in 0..<kOutNames.count {
+      guard let kOut = output.featureValue(for: kOutNames[i]),
+            let vOut = output.featureValue(for: vOutNames[i]),
+            kOut.multiArrayValue != nil,
+            vOut.multiArrayValue != nil
       else {
         throw CohereAsrError.decodingFailed("Missing updated cache for layer \(i)")
       }
-      kCaches[i] = kOut
-      vCaches[i] = vOut
+      provider.kCaches[i] = kOut
+      provider.vCaches[i] = vOut
     }
   }
 
@@ -729,16 +793,46 @@ final class CohereNanoRunner: @unchecked Sendable {
       return Int(maxIdx)
     case .float16:
       let ptr = logits.dataPointer.bindMemory(to: Float16.self, capacity: count)
-      var bestIdx = 0
-      var bestVal = ptr[0]
-      for i in 1..<count {
+      let first = ptr[0]
+      if count < 16 || first.isNaN {
+        var bestIdx = 0
+        var bestVal = first
+        for i in 1..<count {
+          let v = ptr[i]
+          if v > bestVal {
+            bestVal = v
+            bestIdx = i
+          }
+        }
+        return bestIdx
+      }
+      let raw = UnsafeRawPointer(ptr)
+      let vecCount = count / 8
+      var vecMax = SIMD8<Float16>(repeating: first)
+      for v in 0..<vecCount {
+        let chunk = raw.loadUnaligned(fromByteOffset: v * 16, as: SIMD8<Float16>.self)
+        vecMax.replace(with: chunk, where: chunk .> vecMax)
+      }
+      var bestVal = vecMax.max()
+      let tailStart = vecCount * 8
+      for i in tailStart..<count {
         let v = ptr[i]
-        if v > bestVal {
-          bestVal = v
-          bestIdx = i
+        if v > bestVal { bestVal = v }
+      }
+      let target = SIMD8<Float16>(repeating: bestVal)
+      for v in 0..<vecCount {
+        let chunk = raw.loadUnaligned(fromByteOffset: v * 16, as: SIMD8<Float16>.self)
+        if any(chunk .== target) {
+          let base = v * 8
+          for lane in 0..<8 where chunk[lane] == bestVal {
+            return base + lane
+          }
         }
       }
-      return bestIdx
+      for i in tailStart..<count where ptr[i] == bestVal {
+        return i
+      }
+      return 0
     default:
       var bestIdx = 0
       var bestVal = logits[0].floatValue
