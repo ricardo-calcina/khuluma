@@ -65,7 +65,8 @@ let package = Package(
         "KhulumaProtocol",
         .product(name: "FluidAudio", package: "FluidAudio"),
       ],
-      path: "Sources/KhulumaDaemonKit"
+      path: "Sources/KhulumaDaemonKit",
+      cSettings: [.define("ACCELERATE_NEW_LAPACK")]
     ),
     .executableTarget(
       name: "khulumad",

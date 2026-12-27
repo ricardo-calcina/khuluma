@@ -199,4 +199,147 @@ struct FastNanoTests {
     let invalid = [Int32(1024), Int32.max, 4, 0].withUnsafeBytes { Data($0) }
     #expect(throws: NanoBlockError.self) { _ = try NanoHead(data: Data("KHD1".utf8) + invalid) }
   }
+
+  @Test func nanoWeightsInputMatchesScalarNormalizationAndRejectsNonFinite() throws {
+    let frames = 3, width = 5
+    let array = try MLMultiArray(shape: [1, NSNumber(value: frames), NSNumber(value: width)], dataType: .float16)
+    let raw = array.dataPointer.assumingMemoryBound(to: Float16.self)
+    let source: [Float16] = [
+      -20, -1, 0, 2.5, 40,
+      0.5, 1.25, -3.5, 0.125, -15,
+      10, -10, 0.25, -0.75, 3,
+    ]
+    for (i, v) in source.enumerated() { raw[i] = v }
+    let mean: [Float] = [1.0, -0.5, 0.25, 0.5, -2.0]
+    let scale: [Float] = [0.5, 2.0, 4.0, 1.5, 0.25]
+
+    let actual = try #require(NanoWeights.input(array, frames: frames, mean: mean, scale: scale))
+    var expected = [Float](repeating: 0, count: frames * width)
+    for i in 0..<frames {
+      for j in 0..<width {
+        let v = (Float(source[i * width + j]) - mean[j]) * scale[j]
+        expected[i * width + j] = min(6, max(-6, v))
+      }
+    }
+    for i in expected.indices {
+      #expect(abs(actual[i] - expected[i]) < 1e-5)
+    }
+
+    // Any NaN or ±Inf (including both +Inf and -Inf together) must be rejected.
+    for bad: [Float16] in [[.nan], [.infinity], [-.infinity], [.infinity, -.infinity]] {
+      for (i, v) in source.enumerated() { raw[i] = v }
+      for (offset, v) in bad.enumerated() { raw[frames * width - 1 - offset] = v }
+      #expect(NanoWeights.input(array, frames: frames, mean: mean, scale: scale) == nil)
+    }
+  }
+
+  @Test func nanoLinearMatchesScalarReferenceForAsymmetricShapes() {
+    let frames = 5, rows = 7, cols = 11
+    let data = (0..<(frames * rows)).map { Float(($0 * 13) % 19 - 9) * 0.25 }
+    // Weight is stored row-major as [cols, rows] (PyTorch nn.Linear layout).
+    let weight = (0..<(cols * rows)).map { Float(($0 * 7) % 17 - 8) * 0.125 }
+    let bias = (0..<cols).map { Float($0 - 5) * 0.3 }
+    let layer = NanoLinear(rows: rows, cols: cols, weight: weight, bias: bias)
+    let actual = layer.run(data, frames: frames)
+
+    var expected = [Float](repeating: 0, count: frames * cols)
+    for t in 0..<frames {
+      for j in 0..<cols {
+        var sum = bias[j]
+        for k in 0..<rows { sum += data[t * rows + k] * weight[j * rows + k] }
+        expected[t * cols + j] = sum
+      }
+    }
+    #expect(actual.count == expected.count)
+    for i in expected.indices {
+      #expect(abs(actual[i] - expected[i]) < 1e-4)
+    }
+  }
+
+  @Test func nanoHeadPredictMatchesScalarForwardPass() throws {
+    let inputSize = 1024, hidden = 16, count = 6, frames = 4
+    let labels: [Int32] = [0, -1, 10, 20, 30, 40]
+    let mean = (0..<inputSize).map { Float($0 % 7 - 3) * 0.1 }
+    let scale = (0..<inputSize).map { 0.5 + Float($0 % 5) * 0.1 }
+    let liftW = (0..<(hidden * inputSize)).map { Float(($0 * 11) % 23 - 11) * 0.01 }
+    let liftB = (0..<hidden).map { Float($0 - 8) * 0.05 }
+    let gain = (0..<hidden).map { 0.8 + Float($0 % 4) * 0.1 }
+    let offset = (0..<hidden).map { Float($0 % 3 - 1) * 0.05 }
+    let mixW = (0..<(hidden * 3 * hidden)).map { Float(($0 * 5) % 19 - 9) * 0.02 }
+    let mixB = (0..<hidden).map { Float($0 % 5 - 2) * 0.03 }
+    let outW = (0..<(count * hidden)).map { Float(($0 * 17) % 29 - 14) * 0.15 }
+    let outB: [Float] = [-0.2, 0.1, 0.3, -0.1, 0.4, 0.0]
+
+    var blob = Data("KHD1".utf8)
+    func appendInts(_ values: [Int32]) { values.withUnsafeBytes { blob.append(contentsOf: $0) } }
+    func appendFloats(_ values: [Float]) { values.withUnsafeBytes { blob.append(contentsOf: $0) } }
+    appendInts([Int32(inputSize), Int32(hidden), Int32(count), 1])
+    appendInts(labels)
+    appendFloats(mean)
+    appendFloats(scale)
+    appendFloats(liftW)
+    appendFloats(liftB)
+    appendFloats(gain)
+    appendFloats(offset)
+    appendFloats(mixW)
+    appendFloats(mixB)
+    appendFloats(outW)
+    appendFloats(outB)
+
+    let head = try NanoHead(data: blob)
+    let hiddenStates = try MLMultiArray(shape: [1, NSNumber(value: frames), NSNumber(value: inputSize)], dataType: .float16)
+    let ptr = hiddenStates.dataPointer.assumingMemoryBound(to: Float16.self)
+    for i in 0..<(frames * inputSize) {
+      ptr[i] = Float16(Float((i * 31 + (i / inputSize) * 101) % 41 - 20) * 0.125)
+    }
+
+    // Independent scalar reference forward pass.
+    var x = [Float](repeating: 0, count: frames * inputSize)
+    for t in 0..<frames {
+      for j in 0..<inputSize {
+        x[t * inputSize + j] = min(6, max(-6, (Float(ptr[t * inputSize + j]) - mean[j]) * scale[j]))
+      }
+    }
+    func matmul(_ a: [Float], _ w: [Float], _ b: [Float], _ inW: Int, _ outW: Int) -> [Float] {
+      var out = [Float](repeating: 0, count: frames * outW)
+      for t in 0..<frames {
+        for j in 0..<outW {
+          var s = b[j]
+          for k in 0..<inW { s += a[t * inW + k] * w[j * inW + k] }
+          out[t * outW + j] = s
+        }
+      }
+      return out
+    }
+    func scalarGelu(_ v: Float) -> Float { v * 0.5 * (1 + erff(v * 0.7071067812)) }
+    var a = matmul(x, liftW, liftB, inputSize, hidden)
+    for t in 0..<frames {
+      let at = t * hidden
+      let m = a[at..<(at + hidden)].reduce(0, +) / Float(hidden)
+      let sq = a[at..<(at + hidden)].reduce(0) { $0 + ($1 - m) * ($1 - m) }
+      let inv = 1 / sqrt(sq / Float(hidden) + 1e-5)
+      for j in 0..<hidden { a[at + j] = (a[at + j] - m) * inv * gain[j] + offset[j] }
+    }
+    let b = a.map(scalarGelu)
+    var neighbors = [Float](repeating: 0, count: frames * 3 * hidden)
+    for t in 0..<frames {
+      for tap in 0..<3 where (0..<frames).contains(t + tap - 1) {
+        for j in 0..<hidden { neighbors[(3 * t + tap) * hidden + j] = b[(t + tap - 1) * hidden + j] }
+      }
+    }
+    let residual = matmul(neighbors, mixW, mixB, 3 * hidden, hidden)
+    for i in a.indices { a[i] = scalarGelu(a[i] + residual[i]) }
+    let logits = matmul(a, outW, outB, hidden, count)
+    var expected = [Int]()
+    var last = -1
+    for t in 0..<frames {
+      let row = logits[(t * count)..<((t + 1) * count)]
+      let winner = row.enumerated().max(by: { $0.element < $1.element })!.offset
+      let label = Int(labels[winner])
+      if label > 0 && last != label { expected.append(label) }
+      last = label
+    }
+
+    #expect(head.predict(hiddenStates: hiddenStates, frames: frames) == expected)
+  }
 }

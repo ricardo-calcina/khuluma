@@ -149,23 +149,59 @@ struct NanoTiming {
     let copies = sequence.count + repeats > frames ? 2 : 1
     guard frames * copies >= sequence.count + repeats else { return [] }
     let width = Self.columns, n = rows.count
-    var matrix = [Float](repeating: 0, count: width * n)
+    var matrix = [Float](unsafeUninitializedCapacity: n * width) { dst, initializedCount in
+      dst.initialize(repeating: 0)
+      initializedCount = n * width
+    }
     var bias = [Float](repeating: 0, count: n)
     weights.withUnsafeBytes { bytes in
       let all = bytes.bindMemory(to: Float16.self)
-      for (j, row) in rows.enumerated() {
-        let base = (width + 1) * row
-        for i in 0..<width { matrix[i * n + j] = Float(all[base + i]) }
-        bias[j] = Float(all[base + width])
+      guard let allBase = all.baseAddress else { return }
+      matrix.withUnsafeMutableBufferPointer { dst in
+        let dstBase = dst.baseAddress!
+        for (j, row) in rows.enumerated() {
+          let base = (width + 1) * row
+          var src = vImage_Buffer(
+            data: UnsafeMutableRawPointer(mutating: allBase.advanced(by: base)),
+            height: 1,
+            width: vImagePixelCount(width),
+            rowBytes: width * MemoryLayout<Float16>.stride
+          )
+          var out = vImage_Buffer(
+            data: dstBase.advanced(by: j * width),
+            height: 1,
+            width: vImagePixelCount(width),
+            rowBytes: width * MemoryLayout<Float>.stride
+          )
+          if vImageConvert_Planar16FtoPlanarF(&src, &out, 0) != kvImageNoError {
+            for i in 0..<width { dstBase[j * width + i] = Float(all[base + i]) }
+          }
+          bias[j] = Float(all[base + width])
+        }
       }
     }
     let ptr = layer.dataPointer.assumingMemoryBound(to: Float16.self)
-    let x = UnsafeBufferPointer(start: ptr, count: frames * width).map(Float.init)
-    var scores = [Float](repeating: 0, count: frames * n)
-    vDSP_mmul(x, 1, matrix, 1, &scores, 1, vDSP_Length(frames), vDSP_Length(n), vDSP_Length(width))
-    for t in 0..<frames {
-      for i in 0..<n { scores[t*n+i] += bias[i] }
+    let x = NanoWeights.float16ToFloat(ptr, count: frames * width)
+    let biasBytes = n * MemoryLayout<Float>.stride
+    var scores = [Float](unsafeUninitializedCapacity: frames * n) { dst, initializedCount in
+      let outBase = dst.baseAddress!
+      bias.withUnsafeBufferPointer { biasBuf in
+        let biasBase = biasBuf.baseAddress!
+        for t in 0..<frames {
+          memcpy(outBase.advanced(by: t * n), biasBase, biasBytes)
+        }
+      }
+      initializedCount = frames * n
     }
+    cblas_sgemm(
+      CblasRowMajor, CblasNoTrans, CblasTrans,
+      Int32(frames), Int32(n), Int32(width),
+      1.0,
+      x, Int32(width),
+      matrix, Int32(width),
+      1.0,
+      &scores, Int32(n)
+    )
     if copies == 2 {
       var pairs = [Float]()
       pairs.reserveCapacity(scores.count * 2)
