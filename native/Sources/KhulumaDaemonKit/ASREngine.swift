@@ -141,12 +141,36 @@ public actor ASREngine {
     }
   }
 
+  private enum AudioInput: Sendable {
+    case url(URL)
+    case samples([Float])
+  }
+
   /// `language` is the client's ISO code or "auto"; Parakeet ignores it (its
   /// model is multilingual by itself) and Cohere uses it as the prompt's
   /// language, with "auto"/nil/missing letting the model detect it.
   public func transcribe(
     audioURL: URL, modelURL: URL, modelVersion: String, language: String? = nil,
     requestedPath: String? = nil
+  ) async throws -> TranscriptionResult {
+    try await transcribe(
+      input: .url(audioURL), modelURL: modelURL, modelVersion: modelVersion,
+      language: language, requestedPath: requestedPath)
+  }
+
+  /// Direct 16 kHz mono Float32 PCM entry point (skips disk read and WAV decoding).
+  public func transcribe(
+    samples: [Float], modelURL: URL, modelVersion: String, language: String? = nil,
+    requestedPath: String? = nil
+  ) async throws -> TranscriptionResult {
+    try await transcribe(
+      input: .samples(samples), modelURL: modelURL, modelVersion: modelVersion,
+      language: language, requestedPath: requestedPath)
+  }
+
+  private func transcribe(
+    input: AudioInput, modelURL: URL, modelVersion: String, language: String?,
+    requestedPath: String?
   ) async throws -> TranscriptionResult {
     let kind = try Self.parseModelVersion(modelVersion)
     // Settings selects multilingual Nano for Auto and other languages.
@@ -156,13 +180,13 @@ public actor ASREngine {
     }
     return try await gate.withExclusiveAccess {
       try await self.runTranscription(
-        audioURL: audioURL, modelURL: modelURL, kind: kind, versionLabel: modelVersion,
+        input: input, modelURL: modelURL, kind: kind, versionLabel: modelVersion,
         language: language, requestedPath: requestedPath)
     }
   }
 
   private func runTranscription(
-    audioURL: URL,
+    input: AudioInput,
     modelURL: URL,
     kind: ModelKind,
     versionLabel: String,
@@ -178,10 +202,17 @@ public actor ASREngine {
         throw DaemonServiceError.invalidRequest("ASR engine was not initialized")
       }
       let started = ContinuousClock.now
+      // Reuse direct Float32 samples (or fast-read 16 kHz mono 16-bit WAV) so
+      // FluidAudio skips AVAudioFile + AudioConverter on normal dictation takes.
+      let directSamples: [Float]?
+      switch input {
+      case .samples(let s): directSamples = s
+      case .url(let url): directSamples = CohereNanoRunner.fastReadPCM16Mono16kWAV(url)
+      }
       // A fresh decoder state per take, as the per-source state was before.
       var decoderState = TdtDecoderState.make(decoderLayers: version.decoderLayers)
       if version == .ultra, !shortUltra.isEmpty,
-         let samples = CohereNanoRunner.fastReadPCM16Mono16kWAV(audioURL),
+         let samples = directSamples,
          let width = ShortUltra.bucket(samples: samples.count), let short = shortUltra[width],
          ShortUltra.hasQuietEnding(samples) {
         do {
@@ -199,7 +230,14 @@ public actor ASREngine {
           LocalSpeechPack.log("Ultra \(width) failed, using full encoder")
         }
       }
-      let result = try await manager.transcribe(audioURL, decoderState: &decoderState)
+      let result: ASRResult
+      if let samples = directSamples {
+        result = try await manager.transcribe(samples, decoderState: &decoderState)
+      } else if case .url(let audioURL) = input {
+        result = try await manager.transcribe(audioURL, decoderState: &decoderState)
+      } else {
+        throw DaemonServiceError.invalidRequest("missing audio input")
+      }
       return TranscriptionResult(
         text: result.text,
         model: DaemonInfo.modelName(forModelVersion: versionLabel, path: modelURL.path),
@@ -209,8 +247,14 @@ public actor ASREngine {
 
     case .cohereNano, .fastNano:
       let started = ContinuousClock.now
-      let samples = try CohereNanoRunner.fastReadPCM16Mono16kWAV(audioURL)
-        ?? AudioConverter().resampleAudioFile(audioURL)
+      let samples: [Float]
+      switch input {
+      case .samples(let s):
+        samples = s
+      case .url(let audioURL):
+        samples = try CohereNanoRunner.fastReadPCM16Mono16kWAV(audioURL)
+          ?? AudioConverter().resampleAudioFile(audioURL)
+      }
       if case .fastNano(let runner) = loaded {
         do {
           let text = try runner.transcribe(samples)

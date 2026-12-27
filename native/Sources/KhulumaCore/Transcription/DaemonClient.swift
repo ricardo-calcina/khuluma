@@ -32,6 +32,8 @@ public struct DaemonClient: Sendable {
   /// Delay before the one reconnect attempt after an unreachable socket.
   public var retryDelay: TimeInterval = 0.1
   static let maxResponseBytes = 4 << 20
+  /// Largest inline Float32 PCM payload sent over the socket (matches `UnixSocketServer.Limits.maxPCMBytes`).
+  public static let maxInlinePCMBytes = 64 << 20
 
   public init(socketPath: String) {
     self.socketPath = socketPath
@@ -83,20 +85,41 @@ public struct DaemonClient: Sendable {
     }
     guard let text = response.text else { throw ClientError.protocolError("missing transcript") }
     return NativeTranscriber.Pass(text: text, daemonMs: response.durationMs,
-                                wordSpansMs: response.wordSpansMs)
+                                  wordSpansMs: response.wordSpansMs)
+  }
+
+  /// Transcribes raw 16 kHz mono Float32 PCM directly over the Unix socket,
+  /// skipping temp WAV encoding, disk I/O and daemon-side WAV decoding.
+  public func transcribePass(
+    samples: [Float], language: String, flow: String, modelPath: String, modelVersion: String?, timeout: TimeInterval
+  ) throws -> NativeTranscriber.Pass {
+    let byteCount = samples.count * MemoryLayout<Float>.size
+    guard byteCount > 0, byteCount <= Self.maxInlinePCMBytes else {
+      throw ClientError.protocolError("inline pcm size out of range: \(byteCount)")
+    }
+    let request = DaemonRequest(
+      id: UUID().uuidString, op: .transcribe, language: language, flow: flow,
+      modelPath: modelPath, modelVersion: modelVersion, pcmBytes: byteCount)
+    let response = try send(request, pcmSamples: samples, timeout: timeout)
+    guard response.ok else {
+      throw ClientError.daemon(code: response.errorCode ?? "unknown", message: response.message ?? "unknown error")
+    }
+    guard let text = response.text else { throw ClientError.protocolError("missing transcript") }
+    return NativeTranscriber.Pass(text: text, daemonMs: response.durationMs,
+                                  wordSpansMs: response.wordSpansMs)
   }
 
   /// One request; reconnects once if the socket was unreachable.
-  func send(_ request: DaemonRequest, timeout: TimeInterval) throws -> DaemonResponse {
+  func send(_ request: DaemonRequest, pcmSamples: [Float]? = nil, timeout: TimeInterval) throws -> DaemonResponse {
     do {
-      return try sendOnce(request, timeout: timeout)
+      return try sendOnce(request, pcmSamples: pcmSamples, timeout: timeout)
     } catch ClientError.unreachable {
       Thread.sleep(forTimeInterval: retryDelay)
-      return try sendOnce(request, timeout: timeout)
+      return try sendOnce(request, pcmSamples: pcmSamples, timeout: timeout)
     }
   }
 
-  private func sendOnce(_ request: DaemonRequest, timeout: TimeInterval) throws -> DaemonResponse {
+  private func sendOnce(_ request: DaemonRequest, pcmSamples: [Float]? = nil, timeout: TimeInterval) throws -> DaemonResponse {
     let deadline = Date().addingTimeInterval(timeout)
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { throw ClientError.unreachable("socket: \(String(cString: strerror(errno)))") }
@@ -132,15 +155,14 @@ public struct DaemonClient: Sendable {
     line.append(0x0A)
     try setTimeout(fd, SO_SNDTIMEO, seconds: max(0.05, deadline.timeIntervalSinceNow))
     try line.withUnsafeBytes { raw in
-      var offset = 0
-      while offset < raw.count {
-        let written = Darwin.send(fd, raw.baseAddress!.advanced(by: offset), raw.count - offset, 0)
-        if written < 0 {
-          if errno == EINTR { continue }
-          if errno == EAGAIN || errno == EWOULDBLOCK { throw ClientError.timedOut(timeout) }
-          throw ClientError.protocolError("send: \(String(cString: strerror(errno)))")
-        }
-        offset += written
+      try sendAll(fd: fd, raw: raw, timeout: timeout)
+    }
+    if let pcmSamples, !pcmSamples.isEmpty {
+      let remaining = deadline.timeIntervalSinceNow
+      guard remaining > 0 else { throw ClientError.timedOut(timeout) }
+      try setTimeout(fd, SO_SNDTIMEO, seconds: max(0.05, remaining))
+      try pcmSamples.withUnsafeBytes { raw in
+        try sendAll(fd: fd, raw: raw, timeout: timeout)
       }
     }
 
@@ -170,6 +192,20 @@ public struct DaemonClient: Sendable {
       return try JSONDecoder().decode(DaemonResponse.self, from: body)
     } catch {
       throw ClientError.protocolError("bad response")
+    }
+  }
+
+  private func sendAll(fd: Int32, raw: UnsafeRawBufferPointer, timeout: TimeInterval) throws {
+    guard let base = raw.baseAddress else { return }
+    var offset = 0
+    while offset < raw.count {
+      let written = Darwin.send(fd, base.advanced(by: offset), raw.count - offset, 0)
+      if written < 0 {
+        if errno == EINTR { continue }
+        if errno == EAGAIN || errno == EWOULDBLOCK { throw ClientError.timedOut(timeout) }
+        throw ClientError.protocolError("send: \(String(cString: strerror(errno)))")
+      }
+      offset += written
     }
   }
 

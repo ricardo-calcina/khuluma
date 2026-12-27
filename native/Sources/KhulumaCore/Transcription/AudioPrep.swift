@@ -22,6 +22,18 @@ public enum AudioPrep {
     return out
   }
 
+  /// Float32 equivalent of `padded(_:tailPadMs:)`, with the exact same sample
+  /// count for direct in-memory PCM handoff to the daemon.
+  public static func padded(samples: [Float], tailPadMs: Int) -> [Float] {
+    let padSamples = max(0, tailPadMs) * sampleRate / 1000
+    let targetCount = max(minimumSamples, samples.count + padSamples)
+    guard targetCount > samples.count else { return samples }
+    var out = samples
+    out.reserveCapacity(targetCount)
+    out.append(contentsOf: repeatElement(Float(0), count: targetCount - samples.count))
+    return out
+  }
+
   /// `audio_duration_ms`: ffprobe prints seconds with 6 decimals, awk
   /// multiplies by 1000 and rounds with printf "%.0f".
   public static func ffprobeDurationMs(sampleCount: Int) -> Int {
@@ -48,5 +60,10 @@ public enum AudioPrep {
   /// `ffmpeg -sseof -<window>`: the last `windowMs` of audio.
   public static func tail(_ pcm: [Int16], windowMs: Int) -> [Int16] {
     Array(pcm.suffix(windowMs * sampleRate / 1000))
+  }
+
+  /// Float32 equivalent of `tail(_:windowMs:)`.
+  public static func tail(samples: [Float], windowMs: Int) -> [Float] {
+    Array(samples.suffix(windowMs * sampleRate / 1000))
   }
 }

@@ -7,7 +7,7 @@ import Foundation
 
 /// Version reported by `khulumad version` and in ping responses.
 public enum DaemonInfo {
-  public static let daemonVersion = "0.4.0"
+  public static let daemonVersion = "0.5.0"
   public static let engineName = "swift_parakeet"
   /// Reported for Cohere Transcribe 2.0 Nano takes (`cohere-2-nano`), so a
   /// log or a CLI `--format json` line names the model that actually ran.
@@ -48,7 +48,8 @@ public enum DaemonOperation: String, Codable, Sendable {
   case transcribe
 }
 
-/// One newline-terminated JSON request per connection.
+/// One newline-terminated JSON request per connection, optionally followed
+/// immediately by `pcmBytes` of raw little-endian 16 kHz mono Float32 audio.
 public struct DaemonRequest: Codable, Sendable {
   public let id: String
   public let op: DaemonOperation
@@ -57,6 +58,9 @@ public struct DaemonRequest: Codable, Sendable {
   public let flow: String?
   public let modelPath: String?
   public let modelVersion: String?
+  /// Length in bytes of raw 16 kHz mono Float32 PCM following the newline,
+  /// avoiding a temp WAV roundtrip when set.
+  public let pcmBytes: Int?
 
   public init(
     id: String,
@@ -65,7 +69,8 @@ public struct DaemonRequest: Codable, Sendable {
     language: String? = nil,
     flow: String? = nil,
     modelPath: String? = nil,
-    modelVersion: String? = nil
+    modelVersion: String? = nil,
+    pcmBytes: Int? = nil
   ) {
     self.id = id
     self.op = op
@@ -74,6 +79,7 @@ public struct DaemonRequest: Codable, Sendable {
     self.flow = flow
     self.modelPath = modelPath
     self.modelVersion = modelVersion
+    self.pcmBytes = pcmBytes
   }
 
   enum CodingKeys: String, CodingKey {
@@ -84,6 +90,7 @@ public struct DaemonRequest: Codable, Sendable {
     case flow
     case modelPath = "model_path"
     case modelVersion = "model_version"
+    case pcmBytes = "pcm_bytes"
   }
 }
 

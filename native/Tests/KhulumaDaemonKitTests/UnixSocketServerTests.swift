@@ -319,4 +319,60 @@ struct UnixSocketServerTests {
       server.stop()
     }
   }
+
+  @Test func readsInlinePCMPayloadSmallAndMultiBufferAndRejectsMalformed() async throws {
+    actor CapturePCM: DaemonRequestHandling {
+      var received: [[Float]] = []
+      func handle(_ request: DaemonRequest) async -> DaemonResponse {
+        DaemonResponse(id: request.id, ok: true, text: "wav")
+      }
+      func handle(_ request: DaemonRequest, pcmSamples: [Float]?) async -> DaemonResponse {
+        if let pcmSamples { received.append(pcmSamples) }
+        return DaemonResponse(id: request.id, ok: true, text: "pcm:\(pcmSamples?.count ?? 0)")
+      }
+    }
+
+    let path = socketPath
+    let handler = CapturePCM()
+    let limits = UnixSocketServer.Limits(maxPCMBytes: 128 * 1024)
+    let server = UnixSocketServer(socketPath: path, handler: handler, limits: limits)
+    try server.start()
+    defer { server.stop() }
+
+    // Small payload arrives in the same recv chunk as the JSON header;
+    // large payload (16,000 floats = 64 KB) spans multiple 4 KB recv chunks.
+    for samples in [[Float(0.25), -0.5, 0.75, -1.0], (0..<16_000).map { Float($0 % 97 - 48) / 64.0 }] {
+      let fd = try TestClient.connect(to: path)
+      defer { close(fd) }
+      let req = DaemonRequest(id: "p", op: .transcribe, pcmBytes: samples.count * 4)
+      var wire = try JSONEncoder().encode(req) + Data([0x0A])
+      samples.withUnsafeBytes { wire.append(contentsOf: $0) }
+      TestClient.send(fd, wire)
+      let response = try TestClient.readLine(fd)
+      #expect(response.ok && response.text == "pcm:\(samples.count)")
+    }
+    let captured = await handler.received
+    #expect(captured.count == 2)
+    #expect(captured[0] == [0.25, -0.5, 0.75, -1.0])
+    #expect(captured[1].count == 16_000 && captured[1][12345] == Float(12345 % 97 - 48) / 64.0)
+
+    // Invalid pcm_bytes: zero, misaligned, oversized, and truncated on EOF.
+    for badBytes in [0, -4, 3, 256 * 1024] {
+      let fd = try TestClient.connect(to: path)
+      defer { close(fd) }
+      let req = DaemonRequest(id: "bad", op: .transcribe, pcmBytes: badBytes)
+      TestClient.send(fd, try JSONEncoder().encode(req) + Data([0x0A]))
+      let response = try TestClient.readLine(fd)
+      #expect(!response.ok && response.errorCode == "protocol_error")
+    }
+    do {
+      let fd = try TestClient.connect(to: path)
+      defer { close(fd) }
+      let req = DaemonRequest(id: "trunc", op: .transcribe, pcmBytes: 16)
+      TestClient.send(fd, try JSONEncoder().encode(req) + Data([0x0A, 1, 2, 3, 4]))
+      shutdown(fd, SHUT_WR)
+      let response = try TestClient.readLine(fd)
+      #expect(!response.ok && response.errorCode == "protocol_error")
+    }
+  }
 }

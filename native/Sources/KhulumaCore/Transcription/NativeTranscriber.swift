@@ -10,6 +10,8 @@ public struct NativeTranscriber: Sendable {
   public typealias Transcribe = @Sendable (_ wav: URL, _ flow: String) throws -> String
   /// `Transcribe`, also reporting the daemon's own time.
   public typealias TranscribePass = @Sendable (_ wav: URL, _ flow: String) throws -> Pass
+  /// Transcribes padded 16 kHz mono Float32 PCM directly without a temp WAV.
+  public typealias TranscribePCMPass = @Sendable (_ samples: [Float], _ flow: String) throws -> Pass
 
   /// One daemon request's answer.
   public struct Pass: Equatable, Sendable {
@@ -107,6 +109,107 @@ public struct NativeTranscriber: Sendable {
 
   public func transcribe(samples: [Float], using transcribeText: Transcribe) throws -> Result {
     try transcribeTimed(samples: samples, passes: { Pass(text: try transcribeText($0, $1)) })
+  }
+
+  /// Fast path for callers talking to `khulumad`: streams padded Float32 PCM
+  /// directly over the Unix socket (skipping temp WAV creation and decoding)
+  /// unless the clip exceeds `DaemonClient.maxInlinePCMBytes` or an older
+  /// external daemon rejects inline PCM with `wav_path_missing`.
+  public func transcribeTimed(
+    samples: [Float],
+    pcmPasses transcribePCM: TranscribePCMPass,
+    wavFallback transcribeWAV: TranscribePass
+  ) throws -> Result {
+    let padded = AudioPrep.padded(samples: samples, tailPadMs: settings.tailPad ?? 0)
+    guard padded.count * MemoryLayout<Float>.size <= DaemonClient.maxInlinePCMBytes else {
+      return try transcribeTimed(samples: samples, passes: transcribeWAV)
+    }
+
+    var timings = Timings()
+    var mark = Self.nowMs()
+    func lap() -> Double {
+      let now = Self.nowMs()
+      defer { mark = now }
+      return now - mark
+    }
+
+    let kept: URL?
+    if keepWAV {
+      let stem = "khuluma-\(UUID().uuidString)"
+      let fullURL = directory.appendingPathComponent("\(stem).wav")
+      try writeWAV(WAVEncoder.pcm16(padded), to: fullURL)
+      kept = fullURL
+    } else {
+      kept = nil
+    }
+    timings.prepMs += lap()
+
+    var inlineSpans: [[Int]]?
+    var tailSpans: [[Int]]?
+    func run(_ pcm: [Float], _ flow: String) throws -> String {
+      _ = lap()
+      do {
+        let pass = try transcribePCM(pcm, flow)
+        if flow == "inline" { inlineSpans = pass.wordSpansMs } else { tailSpans = pass.wordSpansMs }
+        timings.passes.append(.init(flow: flow, elapsedMs: lap(), daemonMs: pass.daemonMs))
+        return pass.text
+      } catch {
+        timings.passes.append(.init(flow: flow, elapsedMs: lap(), daemonMs: nil))
+        throw error
+      }
+    }
+
+    let full: String
+    do {
+      full = PerlText.bashCapture(try run(padded, "inline"))
+    } catch DaemonClient.ClientError.daemon(code: "wav_path_missing", _) {
+      // Backwards-compatibility fallback for an older external daemon (< 0.5.0).
+      if let kept { try? FileManager.default.removeItem(at: kept) }
+      return try transcribeTimed(samples: samples, passes: transcribeWAV)
+    } catch {
+      throw Failure(underlying: error, keptWAV: kept)
+    }
+
+    let paddedMs = padded.count * 1000 / AudioPrep.sampleRate
+    let inlineValid = inlineSpans.flatMap { Self.spans($0, withinMs: paddedMs) }
+    var speechMs = inlineValid.flatMap { SpeechTime.speechMs(spans: $0) }
+    guard let window = AudioPrep.tailRescueWindowMs(paddedSampleCount: padded.count, settings: settings) else {
+      return Result(transcript: full, captureSamples: samples.count, paddedSamples: padded.count,
+                    tailRescueMs: nil, tailRescueFailed: false, keptWAV: kept, timings: timings, speechMs: speechMs)
+    }
+
+    var tailText: String?
+    let tailSamples = AudioPrep.tail(samples: padded, windowMs: window)
+    do {
+      _ = lap()
+      timings.prepMs += lap()
+      tailText = PerlText.bashCapture(try run(tailSamples, "inline-tail"))
+    } catch {
+      tailText = nil
+    }
+    guard let tail = tailText else {
+      return Result(transcript: full, captureSamples: samples.count, paddedSamples: padded.count,
+                    tailRescueMs: window, tailRescueFailed: true, keptWAV: kept, timings: timings, speechMs: speechMs)
+    }
+    let spaced = String(String.UnicodeScalarView(tail.unicodeScalars.map { $0 == "\n" ? " " : $0 }))
+    let merged = !PerlText.isBlank(spaced)
+    let transcript = merged
+      ? PerlText.bashCapture(TranscriptMerge.mergeTailAnchored(full: full, tail: spaced))
+      : full
+    if merged {
+      let tailCount = tailSamples.count
+      let offsetMs = (padded.count - tailCount) * 1000 / AudioPrep.sampleRate
+      let moved = tailSpans
+        .flatMap { Self.spans($0, withinMs: tailCount * 1000 / AudioPrep.sampleRate) }
+        .flatMap { Self.offset($0, by: offsetMs) }
+      if let inlineValid, let moved {
+        speechMs = SpeechTime.speechMs(spans: inlineValid + moved)
+      } else {
+        speechMs = nil
+      }
+    }
+    return Result(transcript: transcript, captureSamples: samples.count, paddedSamples: padded.count,
+                  tailRescueMs: window, tailRescueFailed: false, keptWAV: kept, timings: timings, speechMs: speechMs)
   }
 
   public func transcribeTimed(samples: [Float], passes transcribe: TranscribePass) throws -> Result {

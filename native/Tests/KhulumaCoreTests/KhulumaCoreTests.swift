@@ -57,6 +57,27 @@ struct WAVEncoderTests {
     #expect(readLE(Int16.self, data, 48) == 0)
   }
 
+  @Test func vectorizedPCM16MatchesScalarAcrossEdgesAndLengths() {
+    func scalar(_ samples: [Float]) -> [Int16] {
+      samples.map { sample in
+        let clamped = max(-1, min(1, sample.isFinite ? sample : 0))
+        return Int16((clamped * 32767).rounded())
+      }
+    }
+    let edges: [Float] = [
+      0, -0.0, 0.5, -0.5, 1, -1, 4, -4, .nan, .infinity, -.infinity,
+      1.0 / 65534.0, -1.0 / 65534.0, 3.0 / 65534.0, -3.0 / 65534.0,
+      Float.leastNonzeroMagnitude, -Float.leastNonzeroMagnitude, 0.99999, -0.99999,
+    ]
+    for count in [0, 1, 7, 8, 9, 15, 16, 17, 1003] {
+      let input = (0..<count).map { i -> Float in
+        if i < edges.count { return edges[i] }
+        return Float((i * 37) % 2001 - 1000) / 800.0
+      }
+      #expect(WAVEncoder.pcm16(input) == scalar(input))
+    }
+  }
+
   private func readLE<T: FixedWidthInteger>(_: T.Type, _ data: Data, _ offset: Int) -> T {
     var value: T = 0
     _ = withUnsafeMutableBytes(of: &value) { data.copyBytes(to: $0, from: offset..<(offset + MemoryLayout<T>.size)) }

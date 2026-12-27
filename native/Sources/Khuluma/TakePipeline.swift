@@ -149,16 +149,26 @@ final class TakePipeline {
         var windowSettings = transcription
         windowSettings.tailRescue = false
         func pass(from: Int, spans: SpansBox, settings: TranscriptionSettings) throws -> NativeTranscriber.Result {
-          try NativeTranscriber(settings: settings)
-            .transcribeTimed(samples: Array(samples[from...])) { wav, flow in
-            // Tag the take before its own request can count as contention.
-            if flow == "inline" { _ = probeState() }
-            let pass = try client.transcribePass(wav: wav, language: transcription.language, flow: flow,
-                                                 modelPath: modelPath,
-                                                 modelVersion: transcription.modelVersion, timeout: timeout)
-            if flow == "inline" { spans.value = pass.wordSpansMs }
-            return pass
-          }
+          try NativeTranscriber(settings: settings).transcribeTimed(
+            samples: Array(samples[from...]),
+            pcmPasses: { pcm, flow in
+              // Tag the take before its own request can count as contention.
+              if flow == "inline" { _ = probeState() }
+              let pass = try client.transcribePass(
+                samples: pcm, language: transcription.language, flow: flow,
+                modelPath: modelPath, modelVersion: transcription.modelVersion, timeout: timeout)
+              if flow == "inline" { spans.value = pass.wordSpansMs }
+              return pass
+            },
+            wavFallback: { wav, flow in
+              if flow == "inline" { _ = probeState() }
+              let pass = try client.transcribePass(
+                wav: wav, language: transcription.language, flow: flow,
+                modelPath: modelPath, modelVersion: transcription.modelVersion, timeout: timeout)
+              if flow == "inline" { spans.value = pass.wordSpansMs }
+              return pass
+            }
+          )
         }
         if covered < samples.count {
           let windowSpans = SpansBox()
@@ -202,13 +212,22 @@ final class TakePipeline {
             speechMs: prefix.wordSpansMs.flatMap { SpeechTime.speechMs(spans: $0) })
         }
       } else {
-        transcribed = try NativeTranscriber(settings: transcription, keepWAV: transcription.keepLogs)
-          .transcribeTimed(samples: samples) { wav, flow in
-          // Tag the take before its own request can count as contention.
-          if flow == "inline" { _ = probeState() }
-          return try client.transcribePass(wav: wav, language: transcription.language, flow: flow, modelPath: modelPath,
-                                           modelVersion: transcription.modelVersion, timeout: timeout)
-        }
+        transcribed = try NativeTranscriber(settings: transcription, keepWAV: transcription.keepLogs).transcribeTimed(
+          samples: samples,
+          pcmPasses: { pcm, flow in
+            // Tag the take before its own request can count as contention.
+            if flow == "inline" { _ = probeState() }
+            return try client.transcribePass(
+              samples: pcm, language: transcription.language, flow: flow, modelPath: modelPath,
+              modelVersion: transcription.modelVersion, timeout: timeout)
+          },
+          wavFallback: { wav, flow in
+            if flow == "inline" { _ = probeState() }
+            return try client.transcribePass(
+              wav: wav, language: transcription.language, flow: flow, modelPath: modelPath,
+              modelVersion: transcription.modelVersion, timeout: timeout)
+          }
+        )
       }
     } catch let failure as NativeTranscriber.Failure {
       if let reason = DaemonReadiness.notReadyReason(

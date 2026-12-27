@@ -4,6 +4,13 @@ import Foundation
 /// protocol so it can be tested without loading a model.
 public protocol DaemonRequestHandling: Sendable {
   func handle(_ request: DaemonRequest) async -> DaemonResponse
+  func handle(_ request: DaemonRequest, pcmSamples: [Float]?) async -> DaemonResponse
+}
+
+public extension DaemonRequestHandling {
+  func handle(_ request: DaemonRequest, pcmSamples: [Float]?) async -> DaemonResponse {
+    await handle(request)
+  }
 }
 
 /// Maps daemon requests onto the shared `ASREngine`.
@@ -18,6 +25,10 @@ public actor TranscriptionService: DaemonRequestHandling {
   }
 
   public func handle(_ request: DaemonRequest) async -> DaemonResponse {
+    await handle(request, pcmSamples: nil)
+  }
+
+  public func handle(_ request: DaemonRequest, pcmSamples: [Float]?) async -> DaemonResponse {
     if request.op == .ping {
       return DaemonResponse(
         id: request.id,
@@ -55,18 +66,31 @@ public actor TranscriptionService: DaemonRequestHandling {
         )
 
       case .transcribe:
-        guard let wavPath = request.wavPath, !wavPath.isEmpty else {
-          throw DaemonServiceError.wavPathMissing
+        let result: TranscriptionResult
+        let modelVersion: String
+        if let samples = pcmSamples {
+          guard !samples.isEmpty else {
+            throw DaemonServiceError.invalidRequest("empty pcm payload")
+          }
+          let (modelURL, resolvedVersion) = try resolveModelRequest(request)
+          modelVersion = resolvedVersion
+          result = try await engine.transcribe(
+            samples: samples, modelURL: modelURL, modelVersion: modelVersion,
+            language: request.language, requestedPath: request.modelPath)
+        } else {
+          guard let wavPath = request.wavPath, !wavPath.isEmpty else {
+            throw DaemonServiceError.wavPathMissing
+          }
+          let wavURL = URL(fileURLWithPath: wavPath)
+          guard FileManager.default.fileExists(atPath: wavURL.path) else {
+            throw DaemonServiceError.wavPathInvalid(wavURL.path)
+          }
+          let (modelURL, resolvedVersion) = try resolveModelRequest(request)
+          modelVersion = resolvedVersion
+          result = try await engine.transcribe(
+            audioURL: wavURL, modelURL: modelURL, modelVersion: modelVersion,
+            language: request.language, requestedPath: request.modelPath)
         }
-        let wavURL = URL(fileURLWithPath: wavPath)
-        guard FileManager.default.fileExists(atPath: wavURL.path) else {
-          throw DaemonServiceError.wavPathInvalid(wavURL.path)
-        }
-
-        let (modelURL, modelVersion) = try resolveModelRequest(request)
-        let result = try await engine.transcribe(
-          audioURL: wavURL, modelURL: modelURL, modelVersion: modelVersion,
-          language: request.language, requestedPath: request.modelPath)
         return DaemonResponse(
           id: request.id,
           ok: true,

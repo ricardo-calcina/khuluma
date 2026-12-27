@@ -9,9 +9,35 @@ public enum WAVEncoder {
 
   /// Float32 (-1...1) → 16-bit PCM, as written to the WAV.
   public static func pcm16(_ samples: [Float]) -> [Int16] {
-    samples.map { sample in
-      let clamped = max(-1, min(1, sample.isFinite ? sample : 0))
-      return Int16((clamped * 32767).rounded())
+    let count = samples.count
+    guard count > 0 else { return [] }
+    return [Int16](unsafeUninitializedCapacity: count) { dst, initializedCount in
+      samples.withUnsafeBufferPointer { src in
+        let srcBase = src.baseAddress!
+        let dstBase = dst.baseAddress!
+        let rawSrc = UnsafeRawPointer(srcBase)
+        let rawDst = UnsafeMutableRawPointer(dstBase)
+        let zero = SIMD8<Float>(repeating: 0)
+        let low = SIMD8<Float>(repeating: -1)
+        let high = SIMD8<Float>(repeating: 1)
+        let scale = SIMD8<Float>(repeating: 32767)
+        let vecCount = count / 8
+        for v in 0..<vecCount {
+          let x = rawSrc.loadUnaligned(fromByteOffset: v * 32, as: SIMD8<Float>.self)
+          // For any finite Float, x - x == 0; for NaN and ±Inf, x - x is NaN.
+          let finite = (x - x) .== zero
+          let clean = zero.replacing(with: x, where: finite)
+          let clamped = clean.clamped(lowerBound: low, upperBound: high)
+          let rounded = (clamped * scale).rounded(.toNearestOrAwayFromZero)
+          rawDst.storeBytes(of: SIMD8<Int16>(rounded), toByteOffset: v * 16, as: SIMD8<Int16>.self)
+        }
+        for i in (vecCount * 8)..<count {
+          let sample = srcBase[i]
+          let clamped = max(-1, min(1, sample.isFinite ? sample : 0))
+          dstBase[i] = Int16((clamped * 32767).rounded())
+        }
+      }
+      initializedCount = count
     }
   }
 

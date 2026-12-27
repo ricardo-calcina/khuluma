@@ -28,10 +28,19 @@ extension TakePipeline {
     let client = DaemonClient(socketPath: transcription.socketPath)
     let timeout = Self.timeout(transcription, sampleCount: samples.count)
     do {
-      let transcribed = try NativeTranscriber(settings: transcription).transcribeTimed(samples: samples) { wav, flow in
-        try client.transcribePass(wav: wav, language: transcription.language, flow: flow, modelPath: modelPath,
-                              modelVersion: transcription.modelVersion, timeout: timeout)
-      }
+      let transcribed = try NativeTranscriber(settings: transcription).transcribeTimed(
+        samples: samples,
+        pcmPasses: { pcm, flow in
+          try client.transcribePass(
+            samples: pcm, language: transcription.language, flow: flow, modelPath: modelPath,
+            modelVersion: transcription.modelVersion, timeout: timeout)
+        },
+        wavFallback: { wav, flow in
+          try client.transcribePass(
+            wav: wav, language: transcription.language, flow: flow, modelPath: modelPath,
+            modelVersion: transcription.modelVersion, timeout: timeout)
+        }
+      )
       var record = TakeRecord(takeId: takeId, status: "recovered", delivered: false)
       record.app = app
       record.model = transcription.modelLabel

@@ -102,12 +102,23 @@ final class AudioExperimentWindow: NSWindowController, NSWindowDelegate {
     let client = DaemonClient(socketPath: settings.socketPath)
     let timeout = TakePipeline.timeout(settings, sampleCount: samples.count)
     do {
-      _ = try NativeTranscriber(settings: settings).transcribeTimed(samples: samples) { wav, flow in
-        let pass = try client.transcribePass(wav: wav, language: native.transcription.language, flow: flow,
-          modelPath: native.modelPath, modelVersion: native.transcription.modelVersion, timeout: timeout)
-        answer.withLock { $0 = pass }
-        return pass
-      }
+      _ = try NativeTranscriber(settings: settings).transcribeTimed(
+        samples: samples,
+        pcmPasses: { pcm, flow in
+          let pass = try client.transcribePass(
+            samples: pcm, language: native.transcription.language, flow: flow,
+            modelPath: native.modelPath, modelVersion: native.transcription.modelVersion, timeout: timeout)
+          answer.withLock { $0 = pass }
+          return pass
+        },
+        wavFallback: { wav, flow in
+          let pass = try client.transcribePass(
+            wav: wav, language: native.transcription.language, flow: flow,
+            modelPath: native.modelPath, modelVersion: native.transcription.modelVersion, timeout: timeout)
+          answer.withLock { $0 = pass }
+          return pass
+        }
+      )
       return answer.withLock { $0 } ?? empty
     } catch { return empty }
   }

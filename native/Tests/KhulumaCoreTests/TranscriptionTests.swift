@@ -243,17 +243,69 @@ struct NativeTranscriberTests {
       #expect(FileManager.default.fileExists(atPath: url.path))
     }
   }
+
+  @Test func inlinePCMSkipsTempWAVsAndFallsBackForOlderDaemons() throws {
+    let dir = TestFixtures.root.appendingPathComponent("inline-pcm-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let samples = [Float](repeating: 0.25, count: 16_000 * 13)
+
+    final class Seen: @unchecked Sendable {
+      var pcmFlows: [(String, Int)] = []
+      var wavFlows: [String] = []
+    }
+    let seen = Seen()
+    let result = try NativeTranscriber(settings: settings, directory: dir).transcribeTimed(
+      samples: samples,
+      pcmPasses: { pcm, flow in
+        seen.pcmFlows.append((flow, pcm.count))
+        return NativeTranscriber.Pass(text: flow == "inline" ? "one two three four" : "two three four five", daemonMs: 12)
+      },
+      wavFallback: { _, flow in
+        seen.wavFlows.append(flow)
+        return NativeTranscriber.Pass(text: "wav")
+      }
+    )
+    #expect(result.transcript == "one two three four five")
+    #expect(seen.pcmFlows.map(\.0) == ["inline", "inline-tail"])
+    #expect(seen.pcmFlows[0].1 == 16_000 * 13 + 500 * 16)
+    #expect(seen.pcmFlows[1].1 == 8_000 * 16)
+    #expect(seen.wavFlows.isEmpty)
+    // No temp WAV files were created on disk.
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+
+    // If an older daemon rejects inline PCM with wav_path_missing, fall back to WAV.
+    let fallbackSeen = Seen()
+    let fallback = try NativeTranscriber(settings: settings, directory: dir).transcribeTimed(
+      samples: [0.1, 0.2],
+      pcmPasses: { _, _ in
+        throw DaemonClient.ClientError.daemon(code: "wav_path_missing", message: "missing wav_path")
+      },
+      wavFallback: { wav, flow in
+        fallbackSeen.wavFlows.append(flow)
+        #expect(FileManager.default.fileExists(atPath: wav.path))
+        return NativeTranscriber.Pass(text: "from wav", daemonMs: 9)
+      }
+    )
+    #expect(fallback.transcript == "from wav")
+    #expect(fallbackSeen.wavFlows == ["inline"])
+  }
 }
 
 /// Answers like khulumad without a model, recording requests.
 private actor FakeDaemon: DaemonRequestHandling {
   var requests: [DaemonRequest] = []
+  var lastPCM: [Float]?
   let delay: Duration
 
   init(delay: Duration = .zero) { self.delay = delay }
 
   func handle(_ request: DaemonRequest) async -> DaemonResponse {
+    await handle(request, pcmSamples: nil)
+  }
+
+  func handle(_ request: DaemonRequest, pcmSamples: [Float]?) async -> DaemonResponse {
     requests.append(request)
+    lastPCM = pcmSamples
     switch request.op {
     case .ping:
       return DaemonResponse(id: request.id, ok: true, message: "ok", version: DaemonInfo.daemonVersion)
@@ -316,6 +368,17 @@ struct DaemonClientTests {
     #expect(request.language == "en")
     #expect(request.modelPath == "/models/parakeet")
     #expect(request.modelVersion == "v3")
+
+    let pcmInput: [Float] = (0..<4096).map { Float($0 % 31 - 15) / 16.0 }
+    let pcmPass = try await offPool {
+      try client.transcribePass(
+        samples: pcmInput, language: "en", flow: "inline",
+        modelPath: "/models/parakeet", modelVersion: "v3", timeout: 5)
+    }
+    #expect(pcmPass == NativeTranscriber.Pass(text: "café \u{1F600} transcript", daemonMs: 42))
+    let pcmRequest = try #require(await daemon.requests.last)
+    #expect(pcmRequest.wavPath == nil && pcmRequest.pcmBytes == pcmInput.count * 4)
+    #expect(await daemon.lastPCM == pcmInput)
 
     await #expect(throws: DaemonClient.ClientError.daemon(code: "model_path_invalid", message: "bad model")) {
       _ = try await offPool {

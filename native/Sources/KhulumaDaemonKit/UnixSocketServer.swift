@@ -16,17 +16,21 @@ public final class UnixSocketServer: @unchecked Sendable {
     public var writeTimeout: TimeInterval
     /// Clients served at once; further connections get an immediate "busy".
     public var maxClients: Int
+    /// Largest inline Float32 PCM payload after the JSON header line (64 MiB ≈ 17 min at 16 kHz).
+    public var maxPCMBytes: Int
 
     public init(
       maxRequestBytes: Int = 1 << 20,
       readTimeout: TimeInterval = 10,
       writeTimeout: TimeInterval = 30,
-      maxClients: Int = 32
+      maxClients: Int = 32,
+      maxPCMBytes: Int = 64 << 20
     ) {
       self.maxRequestBytes = maxRequestBytes
       self.readTimeout = readTimeout
       self.writeTimeout = writeTimeout
       self.maxClients = maxClients
+      self.maxPCMBytes = maxPCMBytes
     }
   }
 
@@ -258,9 +262,15 @@ public final class UnixSocketServer: @unchecked Sendable {
 
     let response: DaemonResponse
     do {
-      let line = try readRequestLine(from: fd, maxBytes: limits.maxRequestBytes)
+      let (line, trailing) = try readRequestHeader(from: fd, maxBytes: limits.maxRequestBytes)
       let request = try JSONDecoder().decode(DaemonRequest.self, from: line)
-      response = awaitResponse(handler: handler, request: request)
+      let pcmSamples: [Float]?
+      if let pcmBytes = request.pcmBytes {
+        pcmSamples = try readPCMPayload(from: fd, trailing: trailing, byteCount: pcmBytes, maxBytes: limits.maxPCMBytes)
+      } else {
+        pcmSamples = nil
+      }
+      response = awaitResponse(handler: handler, request: request, pcmSamples: pcmSamples)
     } catch {
       response = .failure(id: "unknown", code: "protocol_error", message: error.localizedDescription)
     }
@@ -270,14 +280,16 @@ public final class UnixSocketServer: @unchecked Sendable {
   }
 
   /// Bridges the async handler onto this client's dedicated thread.
-  private static func awaitResponse(handler: any DaemonRequestHandling, request: DaemonRequest) -> DaemonResponse {
+  private static func awaitResponse(
+    handler: any DaemonRequestHandling, request: DaemonRequest, pcmSamples: [Float]?
+  ) -> DaemonResponse {
     final class Box: @unchecked Sendable {
       var response: DaemonResponse?
     }
     let box = Box()
     let done = DispatchSemaphore(value: 0)
     Task {
-      box.response = await handler.handle(request)
+      box.response = await handler.handle(request, pcmSamples: pcmSamples)
       done.signal()
     }
     done.wait()
@@ -285,8 +297,13 @@ public final class UnixSocketServer: @unchecked Sendable {
   }
 
   static func readRequestLine(from fd: Int32, maxBytes: Int) throws -> Data {
+    try readRequestHeader(from: fd, maxBytes: maxBytes).line
+  }
+
+  private static func readRequestHeader(from fd: Int32, maxBytes: Int) throws -> (line: Data, trailing: Data) {
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 4096)
+    var trailing = Data()
 
     while true {
       let readCount = recv(fd, &buffer, buffer.count, 0)
@@ -304,8 +321,18 @@ public final class UnixSocketServer: @unchecked Sendable {
       }
       data.append(buffer, count: readCount)
       if let newline = data.firstIndex(of: 0x0A) {
-        data = data.prefix(upTo: newline)
-        break
+        let line = Data(data.prefix(upTo: newline))
+        let after = data.index(after: newline)
+        if after < data.endIndex {
+          trailing = Data(data[after...])
+        }
+        if line.count > maxBytes {
+          throw DaemonServiceError.invalidRequest("request exceeds \(maxBytes) bytes")
+        }
+        if line.isEmpty {
+          throw DaemonServiceError.invalidRequest("empty request")
+        }
+        return (line, trailing)
       }
       if data.count > maxBytes {
         throw DaemonServiceError.invalidRequest("request exceeds \(maxBytes) bytes")
@@ -318,7 +345,50 @@ public final class UnixSocketServer: @unchecked Sendable {
     if data.isEmpty {
       throw DaemonServiceError.invalidRequest("empty request")
     }
-    return data
+    return (data, trailing)
+  }
+
+  private static func readPCMPayload(
+    from fd: Int32, trailing: Data, byteCount: Int, maxBytes: Int
+  ) throws -> [Float] {
+    guard byteCount > 0, byteCount.isMultiple(of: MemoryLayout<Float>.size) else {
+      throw DaemonServiceError.invalidRequest("invalid pcm_bytes: \(byteCount)")
+    }
+    guard byteCount <= maxBytes else {
+      throw DaemonServiceError.invalidRequest("pcm payload exceeds \(maxBytes) bytes")
+    }
+    guard trailing.count <= byteCount else {
+      throw DaemonServiceError.invalidRequest("unexpected bytes after pcm payload")
+    }
+    let sampleCount = byteCount / MemoryLayout<Float>.size
+    var samples = [Float](repeating: 0, count: sampleCount)
+    try samples.withUnsafeMutableBytes { raw in
+      guard let base = raw.baseAddress else { return }
+      var received = 0
+      if !trailing.isEmpty {
+        trailing.withUnsafeBytes { src in
+          if let srcBase = src.baseAddress {
+            memcpy(base, srcBase, trailing.count)
+          }
+        }
+        received = trailing.count
+      }
+      while received < byteCount {
+        let n = recv(fd, base.advanced(by: received), byteCount - received, 0)
+        if n < 0 {
+          if errno == EINTR { continue }
+          if errno == EAGAIN || errno == EWOULDBLOCK {
+            throw DaemonServiceError.invalidRequest("timed out reading pcm payload")
+          }
+          throw ServerError.posix("recv", errno)
+        }
+        if n == 0 {
+          throw DaemonServiceError.invalidRequest("truncated pcm payload (\(received)/\(byteCount) bytes)")
+        }
+        received += n
+      }
+    }
+    return samples
   }
 
   private static func writeAll(fd: Int32, data: Data) throws {

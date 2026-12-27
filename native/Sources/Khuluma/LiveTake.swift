@@ -135,14 +135,25 @@ extension LiveTake {
     let session = LiveSession(config: segmenterConfig) { samples in
       let started = ContinuousClock.now
       let spans = SpansBox()
-      let result = try NativeTranscriber(settings: settings).transcribeTimed(samples: samples) { wav, _ in
-        let pass = try client.transcribePass(
-          wav: wav, language: settings.language, flow: "inline-live",
-          modelPath: modelPath, modelVersion: settings.modelVersion,
-          timeout: TakePipeline.timeout(settings, sampleCount: samples.count))
-        spans.value = pass.wordSpansMs
-        return pass
-      }
+      let result = try NativeTranscriber(settings: settings).transcribeTimed(
+        samples: samples,
+        pcmPasses: { pcm, _ in
+          let pass = try client.transcribePass(
+            samples: pcm, language: settings.language, flow: "inline-live",
+            modelPath: modelPath, modelVersion: settings.modelVersion,
+            timeout: TakePipeline.timeout(settings, sampleCount: samples.count))
+          spans.value = pass.wordSpansMs
+          return pass
+        },
+        wavFallback: { wav, _ in
+          let pass = try client.transcribePass(
+            wav: wav, language: settings.language, flow: "inline-live",
+            modelPath: modelPath, modelVersion: settings.modelVersion,
+            timeout: TakePipeline.timeout(settings, sampleCount: samples.count))
+          spans.value = pass.wordSpansMs
+          return pass
+        }
+      )
       let elapsed = started.duration(to: ContinuousClock.now)
       return .init(text: result.transcript, wordSpansMs: spans.value,
                    asrMs: Int(elapsed.components.seconds * 1000)
