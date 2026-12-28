@@ -12,8 +12,8 @@ The bash `khuluma` CLI, `install.sh` and the Homebrew formula were retired in 20
 
 ## Status
 
-- Installed: signed build 704 from `9e0cd60` (16 Dec 2026). Settings → Labs is now **Experimental**, ordered Spelling, Microphone, Dictation tools, One-off recordings, and **Words on screen** is on in the daily app (`screenWords`); build 697's settings are unchanged.
-- Rollback: build 701 (`c0543eb`, same features in the earlier card order) is the signed `previous.app` under `~/Applications/.khuluma-app.*/`; a verified ZIP of build 665 is in the private 15 Dec handoff. Turning off **Settings → Transcription → Faster local models** restores the standard models (keep Nano's original `q8` files).
+- Installed: signed build 713 from `2220394` (28 Dec 2026). Includes Swift hot-path optimizations (Accelerate BLAS/vDSP in Nano Fast, zero-churn Cohere Nano greedy decode, raw Float32 PCM over `khulumad` 0.5.0 with direct Parakeet handoff, and server-reported `daemon_state` replacing the 50 ms pre-flight ping wait).
+- Rollback: build 704 (`9e0cd60`) is the signed `previous.app` under `~/Applications/.khuluma-app.*/`; a verified ZIP of build 665 is in the private 15 Dec handoff. Turning off **Settings → Transcription → Faster local models** restores the standard models (keep Nano's original `q8` files).
 - Not yet checked by hand: Experimental delivery's microphone, Accessibility, attachment upload and file-only Send in a real T3 conversation.
 - Private archive verification (Drive links, SHA-256 values, cleanup audit) is on Ricardo's Mac in `~/Developer/handoff/khuluma-prompt-lab/December 15/`.
 - Development runs from Amp orbs and Mac satellites: on 24 Dec 2026 the full Swift suite passed on a satellite and an ad-hoc test build opened there with private data. See [Where work runs](CONTRIBUTING.md#where-work-runs).
