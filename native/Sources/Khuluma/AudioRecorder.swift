@@ -144,21 +144,34 @@ final class AudioRecorder {
   }
 
   /// Lets the drain thread see that the recorder is gone and exit.
-  deinit { wake.signal() }
+  deinit {
+    stopObservingConfiguration()
+    wake.signal()
+  }
 
-  private func observeConfiguration() {
+  private func stopObservingConfiguration() {
     if let configurationObserver {
       NotificationCenter.default.removeObserver(configurationObserver)
+      self.configurationObserver = nil
     }
+  }
+
+  private func observeConfiguration() {
+    // NotificationCenter waits for a queued observer to finish. The engine
+    // can post while main waits for its internal queue during deallocation.
+    // Return immediately, carrying only the generation across queues.
     let generation = self.generation
     configurationObserver = NotificationCenter.default.addObserver(
-      forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+      forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
     ) { [weak self] _ in
-      self?.configurationChanged(generation: generation)
+      DispatchQueue.main.async { [weak self] in
+        self?.configurationChanged(generation: generation)
+      }
     }
   }
 
   private func configurationChanged(generation: Int) {
+    guard generation == self.generation else { return }
     let change = InputEnginePolicy.configurationChanged(notifiedGeneration: generation, built: built,
                                                         observed: observe(), recording: isRecording || idleRunning)
     switch change {
@@ -245,6 +258,7 @@ final class AudioRecorder {
   }
 
   private func retire(_ old: AVAudioEngine) {
+    stopObservingConfiguration()
     sinkRing?.disarm()
     teardown(old, reset: true, context: "retiring engine")
     retireTap()
